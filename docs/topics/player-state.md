@@ -55,7 +55,7 @@ pending
   └─ LOAD_FAILED → failed
 
 matching
-  ├─ MATCH_DONE   → ready
+  ├─ LOAD_START   → loading
   └─ MATCH_FAILED → failed
 
 任意状态
@@ -104,8 +104,8 @@ LOAD_START → LOAD_READY → ready
 #### 没有歌词，后台匹配
 
 ```text
-LOAD_START → LOAD_PENDING → MATCH_START → MATCHING
-  → MATCH_DONE → ready
+LOAD_START → LOAD_PENDING → MATCH_START → matching
+  → LOAD_START（重新读取）→ LOAD_READY → ready
   → MATCH_FAILED → failed
 ```
 

@@ -196,6 +196,11 @@ t 是毫秒。
 ## 5. 行身份与 `i`
 
 ```text
+完整身份规则见 [nhlrc-token-ids](nhlrc-token-ids.md)。
+本节只列尾部字段的含义，不重复 lid/tid 的编辑规则。
+```
+
+```text
 i = rows 中的 body 行号
 ```
 
@@ -593,5 +598,5 @@ V1 nhlrc
 tlyric 来源/时间配对 → lyrics-matching.md
 翻译列编辑 → lrc-editor.md
 行/token ID → nhlrc-token-ids.md
-单一行模型 → ../歌词数据模型.md
+单一行模型 → 歌词数据模型.md
 ```

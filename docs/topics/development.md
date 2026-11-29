@@ -169,7 +169,7 @@ api_slow     请求耗时 ≥ 300ms
 loop_lag     事件循环延迟 ≥ 300ms
 input_lag    pointerdown → 下一帧 ≥ 300ms
 http_slow    HTTP handler 耗时 ≥ 300ms
-audio_*      AudioContext 创建/statechange/生命周期
+native_* / playback_*  原生音频、helper 与播放层错误
 ```
 
 ```text

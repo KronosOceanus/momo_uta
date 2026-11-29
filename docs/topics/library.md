@@ -295,7 +295,7 @@ data/curated/imports.json
   → nhlrc 优先
   → 校验 valid_import
   → LRC.import_text 写 nhlrc
-  → 显式 V1 输入不再读取
+  → V1 / 其他文件按正文读取
 ```
 
 ```text

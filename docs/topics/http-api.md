@@ -114,12 +114,6 @@ Accept-Ranges: bytes
 ```
 
 ```text
-SoundTouch 缓存：?st=0.80&key=2
-key 为 -6..+6；key=0 可省略。
-只读缓存，不触发生成。
-```
-
-```text
 前端 abort 时服务端捕获 BrokenPipe/Reset，
 不写错误日志。
 ```
@@ -261,9 +255,9 @@ save 带 version；冲突 → 409 {ok:false, conflict:true}
 
 ```text
 load:
-  有 nhlrc 文档：model:2 + rows
-  有 V1 文档：不支持的 nhlrc 版本
-  没有 nhlrc：缓存/旧路径返回 lines
+  有效 V2 文档：model:2 + rows
+  V1 / 其他文件：按普通 LRC 读正文，忽略旧尾部
+  没有本地文档：缓存/旧路径返回 lines
   nhlrc 文档的 rows 与 version 来自同一次读取
   每行：id/kind/text/t/lid/tokens/trans
 

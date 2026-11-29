@@ -46,7 +46,6 @@ Python 只接受：
 
 ```text
 /audio/<uid>
-/audio/<uid>?st=...&key=...
 ```
 
 不把任意本地路径暴露给前端。
@@ -71,7 +70,7 @@ player.lastRenderTime
 Swift helper   实际播放、解码、循环、TimePitch
 Python bridge  helper 生命周期、路径解析、错误分类
 JS facade      UI 时间插值、freeze/resync、命令队列
-Playback 层    进度/波形/seek 的唯一时间来源（迁移中）
+Playback 层    进度/波形/seek 的唯一时间来源
 ```
 
 ## 5. 失败处理

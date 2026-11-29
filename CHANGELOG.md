@@ -9,6 +9,11 @@
 - 快照按文件名时间戳排序，不再依赖被 `copy2` 保留的 mtime。
 - 快照 mtime 改为创建时间；补 5 个上限、冲突覆盖、重置读音测试。
 
+### 文档
+
+- 修正 topics 的 MATCH_DONE、SoundTouch、AudioContext、V1、打包体积等过时内容。
+- 修复歌词数据模型断链，新增 snapshot 专题。
+
 ## [1.3.3] - 2026-11-29
 
 ### 音频
