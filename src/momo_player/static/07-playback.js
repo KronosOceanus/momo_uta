@@ -77,9 +77,14 @@ async function seekSong(t){
     }
     if(seekPromise) await seekPromise;
     if(!same()) return false;
+    if(NH.loop && au._loop && au._loopEnd > au._loopStart){
+      const span=au._loopEnd-au._loopStart;
+      const end=Math.min(au.duration || (target+span), target+span);
+      await setLoop(target,end);
+      if(!same()) return false;
+    }
     if(wantPlaying) await au.play();
     if(!same()) return false;
-    if(NH.loop && typeof NH.syncNativeLoop==='function') NH.syncNativeLoop();
     if(typeof NH.paintTransport==='function') NH.paintTransport();
     return true;
   }catch(e){
