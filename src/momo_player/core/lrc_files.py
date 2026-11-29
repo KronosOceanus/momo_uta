@@ -110,7 +110,7 @@ def _snapshot(sp: Path) -> Path | None:
     out = bak_dir / f"{sp.name}.{stamp}.bak"
     shutil.copy2(sp, out)
     snapshots = sorted(bak_dir.glob(f"{sp.name}.*.bak"),
-                       key=lambda p: p.stat().st_mtime, reverse=True)
+                       key=lambda p: p.name, reverse=True)
     for old in snapshots[SNAPSHOT_KEEP:]:
         try:
             old.unlink()
@@ -525,14 +525,37 @@ def current_version(audio: str | Path, uid: str | None = None,
     return _version(text) if exists else None
 
 
+def snapshot_candidates(audio: str | Path, uid: str | None = None,
+                        title: str | None = None, artist: str | None = None) -> list[Path]:
+    """只返回时间戳快照，按文件名时间戳从新到旧。"""
+    u = uid or uid_of(audio)
+    sp = store_path(audio, u, title, artist)
+    return sorted((sp.parent / "bak").glob(f"{sp.name}.*.bak"),
+                  key=lambda p: p.name, reverse=True)
+
+
+def snapshot_current(audio: str | Path, uid: str | None = None,
+                     title: str | None = None, artist: str | None = None,
+                     reason: str = "") -> dict:
+    """在破坏性操作前显式创建当前文档快照。"""
+    audio = Path(audio)
+    u = uid or uid_of(audio)
+    sp = store_path(audio, u, title, artist)
+    with LOCK, FS.locked(lock_path()):
+        out = _snapshot(sp)
+    if not out:
+        return {"ok": False, "error": "没有可快照的歌词"}
+    if reason:
+        diag.log("lrc", f"snapshot {reason} {sp.name}")
+    return {"ok": True, "path": str(out), "size": out.stat().st_size,
+            "mtime": out.stat().st_mtime}
+
+
 def backup_candidates(audio: str | Path, uid: str | None = None,
                       title: str | None = None, artist: str | None = None) -> list[Path]:
     u = uid or uid_of(audio)
-    sp = store_path(audio, u, title, artist)
-    snaps = sorted((sp.parent / "bak").glob(f"{sp.name}.*.bak"),
-                   key=lambda p: p.stat().st_mtime, reverse=True)
     original = store_backup(audio, u, title, artist)
-    return snaps + ([original] if original.is_file() else [])
+    return snapshot_candidates(audio, uid, title, artist) + ([original] if original.is_file() else [])
 
 
 def _backup_lines(text: str) -> int:
@@ -546,8 +569,11 @@ def _backup_lines(text: str) -> int:
 
 
 def backup_status(audio: str | Path, uid: str | None = None,
-                  title: str | None = None, artist: str | None = None) -> dict:
-    b = next((x for x in backup_candidates(audio, uid, title, artist) if x.is_file()), None)
+                  title: str | None = None, artist: str | None = None,
+                  snapshots_only: bool = False) -> dict:
+    cands = (snapshot_candidates(audio, uid, title, artist)
+             if snapshots_only else backup_candidates(audio, uid, title, artist))
+    b = next((x for x in cands if x.is_file()), None)
     if not b:
         return {"exists": False}
     text = b.read_text(encoding="utf-8", errors="ignore")
@@ -613,14 +639,17 @@ def plain_lrc_rows(text: str) -> list[dict]:
 
 def restore_backup(audio: str | Path, uid: str | None = None,
                    title: str | None = None, artist: str | None = None,
-                   expected_version: str | None = None) -> dict:
+                   expected_version: str | None = None,
+                   snapshots_only: bool = False) -> dict:
     """用备份原子恢复权威文档；恢复成功即重新启用歌词。"""
     audio = Path(audio)
     u = uid or uid_of(audio)
     with LOCK, FS.locked(lock_path()):
-        b = next((x for x in backup_candidates(audio, u, title, artist) if x.is_file()), None)
+        cands = (snapshot_candidates(audio, u, title, artist)
+                 if snapshots_only else backup_candidates(audio, u, title, artist))
+        b = next((x for x in cands if x.is_file()), None)
         if not b:
-            return {"ok": False, "error": "没有备份文件"}
+            return {"ok": False, "error": "没有快照" if snapshots_only else "没有备份文件"}
         sp = store_path(audio, u, title, artist)
         original, exists = _read_original(sp)
         _, conflict = _version_conflict(original, exists, expected_version)

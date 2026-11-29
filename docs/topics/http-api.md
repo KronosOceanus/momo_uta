@@ -251,7 +251,7 @@ uid
 动作：
 
 ```text
-load / save / export / backup / restore / persist
+load / save / export / backup / snapshot / restore / persist
 delete / import_lrc / load_rows / save_rows / edit_reading / playback
 ```
 
@@ -288,6 +288,10 @@ persist：把当前缓存歌词落成 nhlrc
   只对 cache 生效；已有 nhlrc 返回 {ok:true, already:true}
   冲突 → 409 {ok:false, conflict:true}
   成功后返回新 version
+
+snapshot：破坏性操作前保存当前时间戳快照
+  backup：读取最近快照状态（不回退 canonical）
+  restore：只恢复最近时间戳快照
   普通歌词页 Cmd+S 使用；成功后前端重新加载当前查看歌曲
 ```
 

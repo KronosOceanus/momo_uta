@@ -820,7 +820,9 @@ test('conflict overwrite loads new version then saves local rows', async () => {
   await nextTurn();
   p.requests[0].resolve({ok:true, version:'v2'});
   await nextTurn();
-  p.requests[1].resolve({ok:true, version:'v3'});
+  p.requests[1].resolve({ok:true});
+  await nextTurn();
+  p.requests[2].resolve({ok:true, version:'v3'});
   assert.equal(await resolving, true);
   assert.equal(p.run('LRC_VERSION'), 'v3');
   assert.equal(p.run('EDIRTY'), false);
