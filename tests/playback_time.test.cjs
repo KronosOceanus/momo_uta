@@ -111,3 +111,10 @@ test('playback seek inside loop shifts the loop to the seek target', async () =>
   assert.deepEqual(loop, [3, 5, 3]);
   assert.equal(nh.au.currentTime, 3);
 });
+
+test('playback seek clamps target to duration', async () => {
+  const nh = playback();
+  const ok = await nh.playback.seekSong(999);
+  assert.equal(ok, true);
+  assert.equal(nh.au.currentTime, 10);
+});
