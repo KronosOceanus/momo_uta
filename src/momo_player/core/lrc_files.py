@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import threading
@@ -109,6 +110,7 @@ def _snapshot(sp: Path) -> Path | None:
     stamp = time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}"
     out = bak_dir / f"{sp.name}.{stamp}.bak"
     shutil.copy2(sp, out)
+    os.utime(out, None)                 # 状态显示快照创建时间，而不是源文件 mtime
     snapshots = sorted(bak_dir.glob(f"{sp.name}.*.bak"),
                        key=lambda p: p.name, reverse=True)
     for old in snapshots[SNAPSHOT_KEEP:]:

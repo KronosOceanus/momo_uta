@@ -827,6 +827,7 @@ test('conflict overwrite loads new version then saves local rows', async () => {
   assert.equal(p.run('LRC_VERSION'), 'v3');
   assert.equal(p.run('EDIRTY'), false);
   assert.equal(p.run('EROWS[0].text'), 'local');
+  assert.deepEqual(p.calls.map(call => call.body.action), ['load', 'snapshot', 'save']);
 });
 
 test('openLrcEditor keeps edits made while its request is in flight', async () => {

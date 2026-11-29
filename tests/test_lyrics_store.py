@@ -674,6 +674,7 @@ class TestManualReading(unittest.TestCase):
                                        "start": 0, "reading": "きみだ"})
                 self.assertIn("きみだ", LRF.store_path(audio).read_text(encoding="utf-8"))
                 SVC_PL.playlists_action({"action": "edit_clear", "uid": LRF.uid_of(audio)})
+                self.assertTrue(LRF.snapshot_candidates(audio))
                 SONG.song_payload(LRF.uid_of(audio))                     # 重新注音并落盘
                 raw = LRF.store_path(audio).read_text(encoding="utf-8")
                 self.assertNotIn("きみだ", raw)
