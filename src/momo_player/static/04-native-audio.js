@@ -103,14 +103,14 @@ class NativeAudioEngine {
   }
   get playbackRate(){ return this._rate; }
   set playbackRate(v){ this.setTransform(+v || 1, this._pitch / 100).catch(()=>{}); }
-  setLoop(start, end){
+  setLoop(start, end, from){
     const seq=this._srcSeq, url=this._url;
-    this._loop=true;
-    this._loopStart=Math.max(0,+start||0);
-    this._loopEnd=Math.max(0,+end||0);
+    const s=Math.max(0,+start||0), e=Math.max(0,+end||0);
+    const f=from==null ? s : Math.max(0,+from||0);
+    this._loop=true; this._loopStart=s; this._loopEnd=e;
     return this._queue(()=>{
       if(seq!==this._srcSeq || url!==this._url) return null;
-      return this._call('loop',{start:Math.max(0,+start||0), end:Math.max(0,+end||0)},
+      return this._call('loop',{start:s, end:e, from:f},
         ()=>seq===this._srcSeq && url===this._url);
     });
   }

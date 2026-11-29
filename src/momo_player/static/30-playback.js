@@ -43,7 +43,8 @@ function syncNativeLoop(){
   if(at<0) return;
   const start=items[at].t;
   const end=(at+1<items.length) ? items[at+1].t : start+8;
-  NH.playback.setLoop(start, Math.min(end, NH.au.duration || end)).catch(e=>{
+  NH.playback.setLoop(start, Math.min(end, NH.au.duration || end),
+                      NH.playback.currentSongTime()).catch(e=>{
     NH.reportClientError?.('native_loop', e.message, '', {start, end});
   });
 }

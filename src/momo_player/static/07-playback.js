@@ -66,6 +66,8 @@ async function seekSong(t){
       return false;
     }
     if(!same()) return false;
+    const loopWasActive=!!(NH.loop && au._loop && au._loopEnd > au._loopStart);
+    const loopSpan=loopWasActive ? au._loopEnd-au._loopStart : 0;
     const seeked=waitEvent('seeked', 900);
     let seekPromise=null;
     if(typeof au.seek==='function') seekPromise=au.seek(target);
@@ -77,10 +79,9 @@ async function seekSong(t){
     }
     if(seekPromise) await seekPromise;
     if(!same()) return false;
-    if(NH.loop && au._loop && au._loopEnd > au._loopStart){
-      const span=au._loopEnd-au._loopStart;
-      const end=Math.min(au.duration || (target+span), target+span);
-      await setLoop(target,end);
+    if(loopWasActive){
+      const end=Math.min(au.duration || (target+loopSpan), target+loopSpan);
+      await setLoop(target,end,target);
       if(!same()) return false;
     }
     if(wantPlaying) await au.play();
@@ -124,7 +125,7 @@ function setMuted(m){
 }
 function getMuted(){ return !!(NH.au && NH.au.muted); }
 function toggleMuted(){ return setMuted(!getMuted()); }
-function setLoop(start,end){ return NH.au?.setLoop ? NH.au.setLoop(start,end) : Promise.resolve(false); }
+function setLoop(start,end,from){ return NH.au?.setLoop ? NH.au.setLoop(start,end,from) : Promise.resolve(false); }
 function clearLoop(){ return NH.au?.clearLoop ? NH.au.clearLoop() : Promise.resolve(false); }
 function setTransform(rate,key){ return NH.au?.setTransform ? NH.au.setTransform(rate,key) : Promise.resolve(false); }
 function resync(){ return NH.au?.resync ? NH.au.resync() : Promise.resolve(); }

@@ -105,9 +105,9 @@ test('playback seek inside loop shifts the loop to the seek target', async () =>
   nh.au._loopStart = 2;
   nh.au._loopEnd = 4;
   let loop = null;
-  nh.au.setLoop = (a, b) => { loop = [a, b]; return Promise.resolve(true); };
+  nh.au.setLoop = (a, b, f) => { loop = [a, b, f]; return Promise.resolve(true); };
   const ok = await nh.playback.seekSong(3);
   assert.equal(ok, true);
-  assert.deepEqual(loop, [3, 5]);
+  assert.deepEqual(loop, [3, 5, 3]);
   assert.equal(nh.au.currentTime, 3);
 });
