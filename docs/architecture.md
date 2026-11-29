@@ -475,9 +475,9 @@ TimePitch 不改变源文件帧位置
 | `LRC_CONFLICT` | 版本冲突后暂停 autosave，等待用户选择 |
 | `NH.track(domain)` | 旧异步响应不能改当前状态 |
 | 单实例锁 | 第二个 app 不写日志、不清 vocals |
-| `AudioEngine._loadSeq` | 旧 fetch/decode 不能写当前 buffer |
-| `stToken` | 旧 SoundTouch 生成不能写当前音频 |
-| `/api/soundtouch/cancel` | 终止旧生成进程，避免排队占用 |
+| `NativeAudioEngine._srcSeq` | 旧 load/play 响应不能写当前音频 |
+| `stToken` | 旧 transform / loop 操作不能覆盖新状态 |
+| `/api/soundtouch/cancel` | 历史接口，native 播放不调用 |
 
 必须区分：
 
@@ -488,7 +488,7 @@ LRC_REPLACING 排他锁
 ```
 
 ```text
-AudioEngine._loadSeq 保留实例内序号，不提升为全局。
+NativeAudioEngine._srcSeq 保留实例内序号，不提升为全局。
 ```
 
 ## 6. 前端状态
@@ -531,8 +531,8 @@ lrcPayload() 仍然携带 trans
 | `NH.playMode` | `list` / `one` / `shuffle` |
 | `NH.PLAY_ITEM` | 当前播放 A 的元数据 |
 | `NH.shufflePool` | 随机播放本轮未播放 uid |
-| `NH.ST_ON` / `NH.ST_URL` | SoundTouch 是否启用 / 处理后音频 URL |
-| `NH.ST_UID` / `NH.ST_SPEED` | 处理后音频对应 uid / 速度 |
+| `NH.ST_ON` / `NH.ST_URL` / `NH.ST_UID` | 旧 SoundTouch 字段，native 不设置 |
+| `NH.ST_SPEED` / `NH.ST_KEY` | 当前原生速度 / 升降 key |
 | `NH.TRANS_EDIT` | 翻译列开关，默认开，不是数据 |
 | `NH.REQ` | 请求 domain 序号 |
 | `NH.SAVE_PENDING` | 保存队列 |
