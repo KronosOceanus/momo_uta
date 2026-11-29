@@ -2,7 +2,6 @@
 (function(){
 'use strict';
 const NH = window.NH || (window.NH = {});
-const JOB=(NH.CFG&&NH.CFG.jobs)||{};
 const VC=(NH.CFG&&NH.CFG.vocals)||{};
 NH.VSTAT = null; NH.VSTAT_IDX = null;
 NH.VJOBS = new Map();                 // id -> {id, uid, state}

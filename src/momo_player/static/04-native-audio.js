@@ -198,7 +198,7 @@ class NativeAudioEngine {
       if(this._loop && this._loopEnd>this._loopStart){
         await this._queue(()=>{
           if(!current()) return null;
-          return this._call('loop',{start:this._loopStart, end:this._loopEnd},current);
+          return this._call('loop',{start:this._loopStart, end:this._loopEnd, from:cur},current);
         });
       }
       if(!current()) return false;
@@ -223,6 +223,7 @@ class NativeAudioEngine {
   }
   _load(seq, url){
     const current=()=>seq===this._srcSeq && url===this._url;
+    const from=this.currentTime;
     if(!url || !current()) return Promise.resolve(null);
     return this._call('load',{src:url},current).then(async d=>{
       if(!current()) return null;
@@ -230,7 +231,7 @@ class NativeAudioEngine {
         await this._call('transform',{rate:this._rate, key:this._pitch/100},current);
       }
       if(this._loop && this._loopEnd>this._loopStart){
-        await this._call('loop',{start:this._loopStart, end:this._loopEnd},current);
+        await this._call('loop',{start:this._loopStart, end:this._loopEnd, from},current);
       }
       if(!current()) return null;
       this._ready=4;
