@@ -91,7 +91,7 @@ def lock_path() -> Path:
 
 def _is_disabled_text(text: str) -> bool:
     _body, tail = _split_nhlrc(text)
-    return bool(tail and tail.get("disabled"))
+    return bool(tail and tail.get("v") == 2 and tail.get("disabled"))
 
 
 SNAPSHOT_KEEP = 5
@@ -222,7 +222,7 @@ def store_index(uids=None) -> dict[str, bool]:
                     full = p.read_text(encoding="utf-8", errors="ignore")
                     body, tail = _split_nhlrc(full)
                     has_text = _has_lyric_text(full, body, tail)
-                    if tail and tail.get("disabled"):
+                    if tail and tail.get("v") == 2 and tail.get("disabled"):
                         out[u] = False
                     elif tail is not None:
                         # 有 NHLRC 结构但没歌词行：这是权威的空文档，不读缓存。
@@ -241,7 +241,7 @@ def store_index(uids=None) -> dict[str, bool]:
             full = p.read_text(encoding="utf-8", errors="ignore")
             body, tail = _split_nhlrc(full)
             has_text = _has_lyric_text(full, body, tail)
-            if tail and tail.get("disabled"):
+            if tail and tail.get("v") == 2 and tail.get("disabled"):
                 out[u] = False
             elif tail is not None:
                 # 有 NHLRC 结构但没歌词行：这是权威的空文档，不读缓存。
@@ -334,9 +334,10 @@ def load(audio: str | Path, uid: str | None = None,
         full = sp.read_text(encoding="utf-8", errors="ignore")
         if full.strip():
             body, tail = _split_nhlrc(full)
-            disabled = bool(tail and tail.get("disabled"))
+            disabled = bool(tail and tail.get("v") == 2 and tail.get("disabled"))
             version = _version(full)
-            path, kind, source = sp, "nhlrc", "nhlrc"
+            # 本地文件只有两种：有效 V2，或按普通 LRC 读取的“其他”。
+            path, kind, source = sp, "lrc", "local"
         else:
             full = ""
 
@@ -371,12 +372,6 @@ def load(audio: str | Path, uid: str | None = None,
                 "annotations": {}, "line_ids": {}, "token_ids": {},
                 "translations": {}, "trans_lang": "zh",
                 "nhlrc": True, "disabled": True, "version": version}
-    if tail and tail.get("v") != 2:
-        return {"ok": False, "error": "不支持的 nhlrc 版本", "exists": True,
-                "path": str(path), "lines": [], "body_rows": [],
-                "metadata": [], "annotations": {}, "line_ids": {},
-                "token_ids": {}, "translations": {}, "disabled": False,
-                "version": version}
 
     lines, metadata, body_rows = _parse_rows(body)
     translations = (translations_from_lrc((hit or {}).get("tlyric") or "", lines)
@@ -677,12 +672,12 @@ def valid_import(text: str) -> tuple[bool, str]:
     if "\ufffd" in text:
         return False, "文件不是有效的 UTF-8 文本"
     body, tail = _split_nhlrc(text)
-    if tail and tail.get("v") != 2:
-        return False, "不支持的 nhlrc 版本"
-    if tail and tail.get("disabled"):
+    v2 = bool(tail and tail.get("v") == 2)
+    if v2 and tail.get("disabled"):
         return True, ""
-    if tail and (tail.get("lines") or tail.get("trans")):
+    if v2 and (tail.get("lines") or tail.get("trans")):
         return True, ""
+    # 非 V2（含 V1、坏尾部）按普通 LRC 校验正文。
     n = LY.content_lines(body)
     if n < int(LY.CFG["min_content_lines"]):
         return False, f"有效歌词不足 {LY.CFG['min_content_lines']} 行"
@@ -709,9 +704,8 @@ def import_text(audio: str | Path, text: str, uid: str | None = None,
             return conflict
         _snapshot(sp)
         body, tail = _split_nhlrc(text)
-        if tail and tail.get("v") != 2:
-            return {"ok": False, "error": "不支持的 nhlrc 版本"}
-        if tail and tail.get("disabled"):
+        v2 = bool(tail and tail.get("v") == 2)
+        if v2 and tail.get("disabled"):
             out = _disabled_text()
             backed = _backup_once(sp, bak)
             _atomic_write(sp, out)
@@ -719,7 +713,7 @@ def import_text(audio: str | Path, text: str, uid: str | None = None,
                     "lines": 0, "annotated": 0, "backed_up": backed,
                     "version": _version(out)}
         try:
-            rows = parse_v2_rows(text) if tail else plain_lrc_rows(text)
+            rows = parse_v2_rows(text) if v2 else plain_lrc_rows(body)
         except ValueError as e:
             return {"ok": False, "error": str(e)}
         lyric_rows = [row for row in rows if row.get("kind") == "lyric"]

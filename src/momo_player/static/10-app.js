@@ -9,7 +9,7 @@ NH.TOKEN = window.__MOMO_TOKEN || '';
 //   20-editor.js  LRC 编辑表格（对齐、增删、粘贴、保存）
 //   30-playback.js 统一时间语义、自绘播放条、波形跟随、键盘
 const _ERR_SEEN = new Map();
-NH.S = null; NH.LINES = []; NH.CREDITS = []; NH.NAV = []; NH.CUR = -1; NH.loop = false;
+NH.S = null; NH.LINES = []; NH.CREDITS = []; NH.CUR = -1; NH.loop = false;
 NH.KEY = 0; NH.RATE = 1; NH.MODE = 'rm'; NH.PLAYING_UID = null; NH.VIEW_MODE = 'normal'; NH.LRC_VERSION = null; NH.NO_MATCH = new Set(); NH.AUTO_REBUILD = false;
 NH.isSelfPlaying = () => !!(NH.S && NH.PLAYING_UID !== null && String(NH.PLAYING_UID) === String(NH.S.uid));
 function esc(v){
@@ -29,7 +29,7 @@ NH.WMARK = {};   // 查看歌曲的波形播放头（静止时用）
 const CFG=(window.__CFG)||{};
 const UI=(CFG.player&&CFG.player.ui)||{};
 const JOB=(CFG.jobs)||{};
-NH.WAVE = null; NH.VIEW = {span:UI.wave_span||5}; NH.OFFSET = 0; NH.FOLLOW = true; NH.DRAWN = null;
+NH.WAVE = null; NH.VIEW = {span:UI.wave_span||5}; NH.OFFSET = 0; NH.FOLLOW = true;
 const cv=document.getElementById('wave'), cx=cv.getContext('2d');
 if(cv.style) cv.style.height=(UI.wave_height||120)+'px';
 const SPAN_MIN=UI.wave_span_min||2, SPAN_MAX=UI.wave_span_max||10;   // 秒
@@ -197,7 +197,7 @@ function drawWaveStatic(v){
     WAVE_STATIC._cx=scx;
   }
   if(!NH.WAVE || !NH.WAVE.peaks){
-    WAVE_STATIC=null; WAVE_RANGE=null; NH.DRAWN=null;
+    WAVE_STATIC=null; WAVE_RANGE=null;
     return false;
   }
   v=v || viewStart();
@@ -239,7 +239,6 @@ function drawWaveStatic(v){
     scx.globalAlpha=1;
   }
   WAVE_RANGE={start:rangeStart, end:rangeEnd, span:rangeSpan, viewSpan:v.span};
-  NH.DRAWN={start:v.start, span:v.span};
   return true;
 }
 function drawWaveFrame(){
@@ -252,7 +251,7 @@ function drawWaveFrame(){
     && v.start>=WAVE_RANGE.start
     && Math.min(v.start+v.span, duration+0.001)<=WAVE_RANGE.end;
   if(!covered || WAVE_RANGE.viewSpan!==v.span){
-    if(!drawWaveStatic(v)){ cx.clearRect(0,0,w,h); NH.DRAWN=null; return; }
+    if(!drawWaveStatic(v)){ cx.clearRect(0,0,w,h); return; }
   }
   const r=WAVE_RANGE;
   if(!r) return;
@@ -263,7 +262,6 @@ function drawWaveFrame(){
   const perPx=v.span/w;
   const x=Math.round((waveTime()-v.start)/perPx);
   cx.strokeStyle=waveColors().play; cx.beginPath(); cx.moveTo(x+0.5,0); cx.lineTo(x+0.5,h); cx.stroke();
-  NH.DRAWN={start:v.start, span:v.span};   // 点击映射必须用屏幕当前窗口，不是静态缓存窗口
 }
 function drawWave(){
   if(!drawWaveStatic(viewStart())){ return; }
@@ -446,7 +444,7 @@ async function load(ref, autoplay, nextMode){
       NH.viewDispatch({type:'MATCH_START', idx:d.uid, request});
     }
     NH.syncModes?.();
-    NH.S=d; NH.LINES=[]; NH.CREDITS=[]; NH.CUR=-1; NH.NAV=[];
+    NH.S=d; NH.LINES=[]; NH.CREDITS=[]; NH.CUR=-1;
     NH.markViewing?.();
     syncVocalStatus(d);
     NH.syncBackPlaying?.();
@@ -514,7 +512,6 @@ async function load(ref, autoplay, nextMode){
     if(String(NH.PLAYING_UID) !== String(d.uid)){
       document.querySelectorAll('.ln.on,.ln2.on').forEach(el=>el.classList.remove('on'));
     }
-    NH.NAV=NH.LINES.map((l,i)=>l.meta?-1:i).filter(i=>i>=0);
     document.getElementById('vtitle').textContent=d.title+(d.artist?' · '+d.artist:'');
     lyr.innerHTML=creditHtml(NH.CREDITS)+NH.LINES.map((l,n)=>{
       const tr=l.trans ? `<div class="lntrans">${String(l.trans).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</div>` : '';

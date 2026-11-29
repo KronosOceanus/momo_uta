@@ -14,8 +14,7 @@ const NEXT = {
              LOAD_PENDING: 'pending', LOAD_FAILED: 'failed'},
   pending:  {LOAD_START: 'loading', MATCH_START: 'matching',
              LOAD_FAILED: 'failed'},
-  matching: {LOAD_START: 'loading', MATCH_DONE: 'ready',
-             MATCH_FAILED: 'failed'},
+  matching: {LOAD_START: 'loading', MATCH_FAILED: 'failed'},
   ready:    {LOAD_START: 'loading'},
   failed:   {LOAD_START: 'loading'}
 };
@@ -44,7 +43,6 @@ NH.track = domain => (NH.REQ[domain] = (NH.REQ[domain] || 0) + 1);
 NH.currentToken = domain => NH.REQ[domain] || 0;
 NH.isCurrent = (domain, seq) => NH.currentToken(domain) === seq;
 
-NH.VIEW_PHASES = PHASES;
 NH.VSTATE = initial();
 NH.reduceView = reduceView;
 NH.viewDispatch = ev => (NH.VSTATE = reduceView(NH.VSTATE, ev));

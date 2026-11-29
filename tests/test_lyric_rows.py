@@ -134,7 +134,7 @@ class TestRowsStorage(unittest.TestCase):
                 self.assertEqual(loaded["rows"][1]["trans"], "你")
                 self.assertEqual(loaded["rows"][1]["tokens"][0]["tid"], "t_aaa")
 
-    def test_v1_file_is_rejected(self):
+    def test_v1_file_is_plain_lrc_for_playback(self):
         import tempfile
         from pathlib import Path
         from unittest.mock import patch
@@ -151,10 +151,13 @@ class TestRowsStorage(unittest.TestCase):
                 path = LRF.store_path(audio)
                 path.write_text("[00:01.00]君\n\n#NHLRC 1\n{\"v\":1}\n",
                                 encoding="utf-8")
-                got = LRF.load_rows(audio)
-                self.assertFalse(got["ok"])
-                self.assertIn("不支持", got["error"])
-                self.assertFalse(LRF.load(audio)["ok"])
+                # rows 只认 V2；播放按“其他文件”的普通 LRC 读取。
+                self.assertFalse(LRF.load_rows(audio)["ok"])
+                got = LRF.load(audio)
+                self.assertTrue(got["ok"])
+                self.assertEqual(got["kind"], "lrc")
+                self.assertEqual([ln["text"] for ln in got["lines"]], ["君"])
+                self.assertTrue(LRF.store_index()[LRF.uid_of(audio)])
 
 
 class TestRowsService(unittest.TestCase):

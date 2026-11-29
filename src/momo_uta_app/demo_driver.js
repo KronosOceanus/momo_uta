@@ -182,11 +182,13 @@
         moveTo(rr.right - 18, rr.top + 70);
       }
 
-      // 第一句放完、第二句播放途中：用 NAV 的第二个实际歌词行判断。
+      // 第一句放完、第二句播放途中：用第二个实际歌词行判断。
       await wait(() => {
-        const a = NH.NAV || [];
+        const a = (NH.viewLines() || [])
+          .map((l, i) => ({l, i}))
+          .filter(x => x.l && !NH.isMetaLine(x.l) && NH.lineT(x.l) !== null);
         if (a.length < 2) return false;
-        return NH.idxAt(NH.au.currentTime) >= a[1];
+        return NH.idxAt(NH.playback.currentSongTime()) >= a[1].i;
       }, 20000);
       await sleep(3000);  // 第二句进入播放途中，再留 3 秒
 

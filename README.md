@@ -5,7 +5,7 @@
 <h1 align="center">桃歌 · momo uta</h1>
 
 <p align="center">
-  <strong>v1.2.12</strong>
+  <strong>v1.3.1</strong>
   <br>
 
   日语歌练习神器
@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/momo-uta-screenshot-key.webp" width="100%" alt="桃歌 播放界面与升降 key 列表">
+  <img src="assets/momo-uta-screenshot-key.webp" width="100%" alt="桃歌 播放界面与逐句歌词">
   <br><br>
   <img src="assets/momo-uta-screenshot-lrc.webp" width="100%" alt="桃歌 LRC 编辑与波形对轴">
 </p>
