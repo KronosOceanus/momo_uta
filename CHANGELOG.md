@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.3.2] - 2026-11-29
 
 ### 修复
 
@@ -9,6 +9,7 @@
 - 删除只写不读的 `LRC_CUR` / `NAV` / `DRAWN` / `VIEW_PHASES`。
 - 删除不可达的 `MATCH_DONE` 状态转换。
 - 清理 Makefile 的 SoundTouch 缓存命令，更新 README 版本和展示图。
+- 文档补充“其他文件”细分；坏 V2 继续回退歌词缓存。
 
 ## [1.3.1] - 2026-11-29
 
