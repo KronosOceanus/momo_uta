@@ -4,12 +4,14 @@ import Foundation
 final class MomoAudio {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
+    private let state = DispatchQueue(label: "local.momo.audio.state")
+
     private var file: AVAudioFile?
     private var duration: Double = 0
-    private var position: Double = 0
+    private var pausedPosition: Double = 0
+    private var segmentStart: Double = 0
     private var playing = false
     private var ended = false
-    private var anchor: Date?
     private var volume: Double = 1
     private var scheduleToken = 0
     private var activity: NSObjectProtocol?
@@ -19,7 +21,7 @@ final class MomoAudio {
         engine.mainMixerNode.outputVolume = Float(volume)
     }
 
-    private func keepAwake(_ on: Bool) {
+    private func keepAwakeLocked(_ on: Bool) {
         if on, activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(
                 options: .userInitiatedAllowingIdleSystemSleep,
@@ -30,33 +32,41 @@ final class MomoAudio {
         }
     }
 
-    func load(path: String) -> [String: Any] {
-        player.stop()
-        playing = false
-        ended = false
-        anchor = nil
-        position = 0
-        keepAwake(false)
-        let u = URL(fileURLWithPath: path)
-        do {
-            let f = try AVAudioFile(forReading: u)
-            file = f
-            duration = Double(f.length) / f.processingFormat.sampleRate
-            if !engine.isRunning {
-                engine.connect(player, to: engine.mainMixerNode, format: f.processingFormat)
-                engine.prepare()
-                try engine.start()
-            }
-            schedule(0)
-            return status(ok: true)
-        } catch {
-            file = nil
-            duration = 0
-            return ["ok": false, "error": String(describing: error)]
+    private func currentLocked() -> Double {
+        guard playing else { return pausedPosition }
+        guard let nodeTime = player.lastRenderTime,
+              let playerTime = player.playerTime(forNodeTime: nodeTime) else {
+            return pausedPosition
+        }
+        let rate = playerTime.sampleRate > 0
+            ? playerTime.sampleRate
+            : (file?.processingFormat.sampleRate ?? 0)
+        guard rate > 0 else { return pausedPosition }
+        let rendered = Double(playerTime.sampleTime) / rate
+        return min(duration, max(0, segmentStart + rendered))
+    }
+
+    private func statusLocked(ok: Bool = true) -> [String: Any] {
+        var d: [String: Any] = [
+            "ok": ok,
+            "state": playing ? "playing" : (ended ? "ended" : "paused"),
+            "current": currentLocked(),
+            "duration": duration,
+            "volume": volume,
+            "ended": ended,
+        ]
+        if let f = file { d["path"] = f.url.path }
+        return d
+    }
+
+    private func ensureEngineLocked() throws {
+        if !engine.isRunning {
+            engine.prepare()
+            try engine.start()
         }
     }
 
-    private func schedule(_ at: Double) {
+    private func scheduleLocked(_ at: Double) {
         guard let f = file else { return }
         scheduleToken += 1
         let token = scheduleToken
@@ -65,116 +75,144 @@ final class MomoAudio {
         let start = AVAudioFramePosition(max(0, min(duration, at)) * rate)
         let remaining = f.length - start
         guard remaining > 0 else {
-            position = duration
+            segmentStart = duration
+            pausedPosition = duration
             ended = true
+            playing = false
+            keepAwakeLocked(false)
             return
         }
-        position = at
+        segmentStart = at
+        pausedPosition = at
         ended = false
         player.scheduleSegment(f, startingFrame: start,
                                frameCount: AVAudioFrameCount(remaining),
                                at: nil) { [weak self] in
-            guard let self, token == self.scheduleToken else { return }
-            self.ended = true
-            self.playing = false
-            self.anchor = nil
-            self.position = self.duration
-        }
-    }
-
-    private func ensureEngine() throws {
-        if !engine.isRunning {
-            engine.prepare()
-            try engine.start()
-        }
-    }
-
-    func play() -> [String: Any] {
-        guard let f = file else { return ["ok": false, "error": "not loaded"] }
-        do {
-            try ensureEngine()
-            if ended || position >= duration {
-                schedule(0)
+            guard let self else { return }
+            self.state.async {
+                guard token == self.scheduleToken else { return }
+                self.ended = true
+                self.playing = false
+                self.pausedPosition = self.duration
+                self.keepAwakeLocked(false)
             }
+        }
+    }
+
+    private func loadLocked(_ path: String) -> [String: Any] {
+        player.stop()
+        playing = false
+        ended = false
+        pausedPosition = 0
+        segmentStart = 0
+        keepAwakeLocked(false)
+        do {
+            let f = try AVAudioFile(forReading: URL(fileURLWithPath: path))
+            file = f
+            duration = Double(f.length) / f.processingFormat.sampleRate
+            if !engine.isRunning {
+                engine.connect(player, to: engine.mainMixerNode, format: f.processingFormat)
+                engine.prepare()
+                try engine.start()
+            }
+            scheduleLocked(0)
+            return statusLocked()
+        } catch {
+            file = nil
+            duration = 0
+            return ["ok": false, "error": String(describing: error)]
+        }
+    }
+
+    private func playLocked() -> [String: Any] {
+        guard file != nil else { return ["ok": false, "error": "not loaded"] }
+        do {
+            try ensureEngineLocked()
+            if ended || pausedPosition >= duration { scheduleLocked(0) }
             if !playing {
-                if anchor == nil { anchor = Date() }
                 player.play()
                 playing = true
                 ended = false
-                keepAwake(true)
+                keepAwakeLocked(true)
             }
-            return status(ok: true)
+            return statusLocked()
         } catch {
             return ["ok": false, "error": String(describing: error)]
         }
     }
 
-    func pause() -> [String: Any] {
-        position = current()
-        anchor = nil
-        player.pause()
+    private func pauseLocked() -> [String: Any] {
+        pausedPosition = currentLocked()
         playing = false
-        keepAwake(false)
-        return status(ok: true)
+        player.pause()
+        keepAwakeLocked(false)
+        return statusLocked()
     }
 
-    func seek(_ seconds: Double) -> [String: Any] {
+    private func seekLocked(_ seconds: Double) -> [String: Any] {
         guard file != nil else { return ["ok": false, "error": "not loaded"] }
         let wasPlaying = playing
         let t = max(0, min(duration, seconds))
-        schedule(t)
+        scheduleLocked(t)
         if wasPlaying {
             do {
-                try ensureEngine()
+                try ensureEngineLocked()
                 player.play()
                 playing = true
-                anchor = Date()
-                keepAwake(true)
+                ended = false
+                keepAwakeLocked(true)
             } catch {
                 return ["ok": false, "error": String(describing: error)]
             }
         } else {
-            position = t
+            playing = false
+            pausedPosition = t
         }
-        return status(ok: true)
+        return statusLocked()
+    }
+
+    private func setVolumeLocked(_ v: Double) -> [String: Any] {
+        volume = max(0, min(1, v))
+        engine.mainMixerNode.outputVolume = Float(volume)
+        return statusLocked()
+    }
+
+    private func stopLocked() -> [String: Any] {
+        player.stop()
+        playing = false
+        pausedPosition = 0
+        segmentStart = 0
+        ended = false
+        keepAwakeLocked(false)
+        return statusLocked()
+    }
+
+    func load(path: String) -> [String: Any] {
+        state.sync { loadLocked(path) }
+    }
+
+    func play() -> [String: Any] {
+        state.sync { playLocked() }
+    }
+
+    func pause() -> [String: Any] {
+        state.sync { pauseLocked() }
+    }
+
+    func seek(_ seconds: Double) -> [String: Any] {
+        state.sync { seekLocked(seconds) }
     }
 
     func setVolume(_ v: Double) -> [String: Any] {
-        volume = max(0, min(1, v))
-        engine.mainMixerNode.outputVolume = Float(volume)
-        return status(ok: true)
+        state.sync { setVolumeLocked(v) }
     }
 
-    func current() -> Double {
-        if playing, let anchor {
-            return min(duration, position + Date().timeIntervalSince(anchor))
-        }
-        return position
-    }
-
-    func status(ok: Bool = true) -> [String: Any] {
-        var d: [String: Any] = [
-            "ok": ok,
-            "state": playing ? "playing" : (ended ? "ended" : "paused"),
-            "current": current(),
-            "duration": duration,
-            "volume": volume,
-            "ended": ended,
-        ]
-        if let f = file {
-            d["path"] = f.url.path
-        }
-        return d
+    func status() -> [String: Any] {
+        state.sync { statusLocked() }
     }
 
     func stop() -> [String: Any] {
-        player.stop()
-        playing = false
-        anchor = nil
-        position = 0
-        ended = false
-        keepAwake(false)
-        return status(ok: true)
+        state.sync { stopLocked() }
     }
 }
 

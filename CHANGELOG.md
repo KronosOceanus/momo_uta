@@ -10,6 +10,8 @@
 - 原生音频前端增加 loadSeq / playSeq；切歌、暂停和旧加载响应不会覆盖当前歌曲。
 - 原生音频失败改为分类错误：helper 缺失/崩溃/超时会提示并只恢复一次；
   恢复时重新 load、seek 到原时间并按原状态续播，不回退 WebAudio。
+- Swift 原生音频改用 AVAudioPlayerNode 的 render time 计算 currentTime，
+  状态读写走串行队列；不再使用 Date 作为时间源。
 - 波形拆成静态 peaks 缓存层 + 动态播放头，并将重绘节奏从 32ms 调整为 16ms。
 - 波形静态层增加左右各一屏 overscan；跟随播放时只平移裁剪，
   不再每帧重画 peaks，修复跟随失效。
