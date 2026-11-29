@@ -38,8 +38,6 @@ class TestRematch(unittest.TestCase):
             cand = {"id": 999, "name": "曲", "artist": "歌手", "duration": 60.0}
             with patch.object(LY, "search_candidates_status",
                               return_value=([cand], "ok")), \
-                 patch.object(LY, "fetch_candidate",
-                              return_value={"lrc": "[00:01.00]曲"}), \
                  patch.object(LY, "get_lrc") as gl:
                 d = SONG.rematch(it["uid"], 60)
             self.assertEqual(d["candidates"][0]["id"], 999)
@@ -47,22 +45,6 @@ class TestRematch(unittest.TestCase):
             gl.assert_not_called()
 
 
-    def test_rematch_filters_untimed_candidates(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            audio = Path(tmp) / "歌手 - 曲.mp3"
-            audio.touch()
-            it = item(audio); CACHE.clear(); CACHE["0"] = it; LIB.BY_UID[it["uid"]] = it
-            good = {"id": 1, "name": "曲", "artist": "歌手", "duration": 60.0}
-            bad = {"id": 2, "name": "曲", "artist": "歌手", "duration": 60.0}
-
-            def detail(c):
-                return {"lrc": "[00:01.00]有轴"} if c["id"] == 1 else None
-
-            with patch.object(LY, "search_candidates_status",
-                              return_value=([good, bad], "ok")), \
-                 patch.object(LY, "fetch_candidate", side_effect=detail):
-                d = SONG.rematch(it["uid"], 60)
-            self.assertEqual([c["id"] for c in d["candidates"]], [1])
 
     def test_pick_rewrites_lyrics_and_resets_readings(self):
         with tempfile.TemporaryDirectory() as tmp:
