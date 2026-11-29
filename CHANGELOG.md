@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### 修复
+
+- 原生音频 status 增加 engine 状态；播放中 engine 停止时不再假装播放，提示重新播放。
+- 输出设备切换的自动 engine 重建暂缓并记入 TODO。
+
+## [Unreleased]
+
 ### 变更
 
 - 回退 rematch 候选正文预抓：候选列表只按元数据过滤，无时间轴候选重新进入列表，pick 时再校验。
