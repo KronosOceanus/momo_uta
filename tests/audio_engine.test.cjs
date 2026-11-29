@@ -279,3 +279,19 @@ test('native audio recovers once by reloading, seeking, and resuming', async () 
   assert.equal(calls[0].body.src, '/audio/A');
   assert.ok(calls[1].body.seconds >= 0);
 });
+
+test('native audio freezes interpolation and resyncs after visibility changes', async () => {
+  const {engine, calls} = makeNativeEngine();
+  engine.src = '/audio/A';
+  await engine.preload();
+  await engine.play();
+  engine._stopPoll();
+  calls.length = 0;
+  engine.freeze();
+  const held = engine.currentTime;
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(engine.currentTime, held);
+  await engine.resync();
+  assert.equal(engine._stale, false);
+  assert.equal(calls[0].body.action, 'status');
+});
