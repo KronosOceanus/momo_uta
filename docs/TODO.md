@@ -84,3 +84,110 @@
 - 修复：`service/lrc.py` 的 body→compact 映射跳过 metadata；补回归测试。已检查当前保存文档 trans 正确。
 - 验收：缓存歌词 + 两条 timed credit + 翻译，进入 LRC 编辑时作词/作曲无 trans，后续歌词逐行对齐。
 
+
+## 架构优化（大改）
+
+> 这些不是单点优化，而是会碰多个模块的结构调整。
+> 不要求一次完成；每项都应先补等价性测试，再迁移。
+
+### 1. 歌词单一内存模型
+
+- 状态：⬜ 未做
+- 优先级：高
+- 现状：
+  - V2 rows
+  - compact lines
+  - body_rows
+  - ERows
+  - translations / annotations 的紧凑下标
+- 目标：
+  - plain LRC / 缓存 / V2 进入系统时统一转成 rows
+  - rows 成为唯一歌词内存模型
+  - 播放、编辑、保存、翻译都从 rows 投影
+  - 删除 body_rows ↔ compact 的双向映射
+- 收益：
+  - 翻译错位、读音错行、metadata 偏移从结构上消失
+- 风险：
+  - 会改所有歌词读写和编辑器
+  - 迁移周期长
+- 先做：
+  - 保留现有 V2 rows 测试
+  - 补 plain LRC / V2 等价性测试
+  - 分阶段迁移 load / edit / save
+
+### 2. 前端 NH 模块边界
+
+- 状态：⬜ 未做
+- 优先级：高
+- 现状：
+  - `window.NH`
+  - 所有模块 Object.assign
+  - 加载顺序是隐式依赖
+  - 10-app / 20-editor / 30-playback 都是大文件
+- 目标：
+  - 明确 state / playback / editor / library 边界
+  - 只有 owner 写状态
+  - 大文件按职责拆分
+- 不建议：
+  - 一次性重写前端
+  - 引入 React/Vue
+- 先做：
+  - 纯函数下沉
+  - NH 所有权表（已有）
+  - check_js 加载顺序（已有）
+  - 逐步拆 picker / 菜单 / 纯时间函数
+
+### 3. 统一异步任务 runtime
+
+- 状态：⬜ 未做
+- 优先级：中高
+- 现状：
+  - HTTP 请求线程直接做 rematch / pick / waveform
+  - JOBS
+  - VOC 队列
+  - LRC 保存队列
+  - NativeAudioEngine 命令队列
+- 目标：
+  - 长任务统一为 job
+  - 可取消、有进度、有超时
+  - rematch 不再占 HTTP handler
+- 风险：
+  - 会改 API 和前端任务状态
+- 先做：
+  - 把 rematch 改成 job
+  - 统一取消语义
+  - 保留现有 pick 校验
+
+### 4. 原生音频事件化
+
+- 状态：⬜ 未做
+- 优先级：中
+- 现状：
+  - JS 每 100ms status
+  - 前端插值
+  - helper `_playing`、`NH.PLAYING_UID`、`desiredPlaying` 多份状态
+  - 设备切换 / 睡眠 / helper 崩溃靠补偿
+- 目标：
+  - helper 主动推送 state / current / engine / ended / error
+  - JS 只维护用户期望状态 + helper 实际状态
+  - 取消/暂停/seek 用命令队列和事件确认
+- 风险：
+  - Swift IPC 协议要改
+  - 需要严格事件顺序测试
+
+### 5. 打包与分发工程
+
+- 状态：⬜ 未做
+- 优先级：低到中（看是否对外分发）
+- 现状：
+  - ad-hoc 签名
+  - arm64 only
+  - 无公证
+  - 无 DMG
+- 目标：
+  - Developer ID + notarization
+  - 可选 universal2
+  - DMG
+  - 发布校验脚本（已有 `make check-release`）
+- 注意：
+  - 不要和代码重构混在一起
