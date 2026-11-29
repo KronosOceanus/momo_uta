@@ -7,6 +7,7 @@
 - 新增 Swift 原生音频 helper POC：通过 `/api/native_audio` 播放本地音频，
   绕过 WebKit 后台媒体挂起；默认关闭，配置项 `player.ui.native_audio`。
 - 原生音频前端增加 currentTime 插值，波形播放头从 10Hz 状态轮询提升到逐帧估算。
+- 原生音频前端增加 loadSeq / playSeq；切歌、暂停和旧加载响应不会覆盖当前歌曲。
 - 波形拆成静态 peaks 缓存层 + 动态播放头，并将重绘节奏从 32ms 调整为 16ms。
 - 波形静态层增加左右各一屏 overscan；跟随播放时只平移裁剪，
   不再每帧重画 peaks，修复跟随失效。
