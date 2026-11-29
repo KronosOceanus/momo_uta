@@ -162,7 +162,7 @@ async function playLine(i){
   const seq=NH.track('lineplay');
   const ok=await NH.playback.seekSong(Math.max(0, lineT(l)));
   if(!ok || !NH.isCurrent('lineplay', seq) || NH.S !== song) return;
-  await NH.au.play().catch(()=>{});
+  await NH.playback.play().catch(()=>{});
   if(!NH.isCurrent('lineplay', seq) || NH.S !== song) return;
   highlight(i);
 }
@@ -280,8 +280,8 @@ function seekToClientX(x){
     NH.playback.seekSong(Math.max(0, NH.playback.currentSongTime()-10)); };
   document.getElementById('fwd10').onclick=()=>{ if(NH.PLAYING_UID===null) return;
     NH.playback.seekSong(Math.min(NH.playback.duration(), NH.playback.currentSongTime()+10)); };
-  document.getElementById('volume').oninput=e=>{ NH.au.volume=+e.target.value; NH.au.muted=NH.au.volume===0; paintTransport(); };
-  document.getElementById('mute').onclick=()=>{ NH.au.muted=!NH.au.muted; paintTransport(); };
+  document.getElementById('volume').oninput=e=>{ const v=NH.playback.setVolume(e.target.value); NH.playback.setMuted(v===0); paintTransport(); };
+  document.getElementById('mute').onclick=()=>{ NH.playback.toggleMuted(); paintTransport(); };
   ['timeupdate','loadedmetadata','durationchange','play','pause','volumechange'].forEach(ev=>
     NH.au.addEventListener(ev, ()=>{ paintTransport(); if(ev==='loadedmetadata') paintTicks(); }));
 })();
@@ -301,8 +301,7 @@ function togglePlayPause(){
   if(now-TOGGLE_AT<TOGGLE_DEBOUNCE_MS) return;              // 防止 pointerdown + click 连发
   TOGGLE_AT=now;
   if(NH.PLAYING_UID===null || NH.PLAYING_UID===undefined) return;
-  if(NH.au.paused) NH.au.play().catch(()=>{});
-  else NH.au.pause();
+  NH.playback.toggle();
 }
 function syncPlayBtn(){ const ico=document.getElementById('play2ico'); if(ico) ico.textContent = NH.au.paused ? '▶' : '⏸'; }
 function playFromStart(song){
@@ -312,7 +311,7 @@ function playFromStart(song){
   NH.au.preload().then(() => {
     if(!NH.PLAY_ITEM || String(NH.PLAY_ITEM.uid)!==String(uid)
        || String(NH.PLAYING_UID)!==String(uid)) return;
-    NH.playback.seekSong(0).then(()=>NH.au.play()).catch(()=>{});
+    NH.playback.seekSong(0).then(()=>NH.playback.play()).catch(()=>{});
   }).catch(()=>{});
 }
 NH.playFromStart = playFromStart;
@@ -742,7 +741,7 @@ NH.au.addEventListener('ended', () => {
   setTimeout(async () => {
     if(String(NH.PLAYING_UID) !== String(endedUid)) return;
     if(NH.playMode === 'one'){
-      NH.playback.seekSong(0).then(()=>NH.au.play()).catch(()=>{});
+      NH.playback.seekSong(0).then(()=>NH.playback.play()).catch(()=>{});
       return;
     }
     await stepSong(1);

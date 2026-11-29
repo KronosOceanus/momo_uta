@@ -90,8 +90,35 @@ async function seekSong(t){
     if(seekDepth===0) desiredPlaying=!au.paused;
   }
 }
-function play(){ desiredPlaying=true; return NH.au ? NH.au.play() : Promise.resolve(); }
+function play(){
+  desiredPlaying=true;
+  const p=NH.au ? NH.au.play() : Promise.resolve();
+  return Promise.resolve(p).catch(e=>{
+    desiredPlaying=false;
+    NH.reportClientError?.('playback_play', e.message, '', {});
+    NH.done?.('播放失败：'+e.message);
+    throw e;
+  });
+}
 function pause(){ desiredPlaying=false; if(NH.au) NH.au.pause(); }
+function toggle(){
+  if(!NH.au) return;
+  if(NH.au.paused) return play();
+  pause();
+}
+function setVolume(v){
+  const n=Math.max(0, Math.min(1, +v || 0));
+  if(NH.au) NH.au.volume=n;
+  return n;
+}
+function getVolume(){ return NH.au ? NH.au.volume : 1; }
+function setMuted(m){
+  const v=!!m;
+  if(NH.au) NH.au.muted=v;
+  return v;
+}
+function getMuted(){ return !!(NH.au && NH.au.muted); }
+function toggleMuted(){ return setMuted(!getMuted()); }
 function setLoop(start,end){ return NH.au?.setLoop ? NH.au.setLoop(start,end) : Promise.resolve(false); }
 function clearLoop(){ return NH.au?.clearLoop ? NH.au.clearLoop() : Promise.resolve(false); }
 function setTransform(rate,key){ return NH.au?.setTransform ? NH.au.setTransform(rate,key) : Promise.resolve(false); }
@@ -133,6 +160,7 @@ function bind(){
 bind();
 
 NH.playback = {snapshot, currentSongTime, duration:currentDuration,
-               seekSong, play, pause, setLoop, clearLoop, setTransform,
-               resync, kick, stop};
+               seekSong, play, pause, toggle,
+               setVolume, getVolume, setMuted, getMuted, toggleMuted,
+               setLoop, clearLoop, setTransform, resync, kick, stop};
 })();

@@ -137,7 +137,7 @@ document.addEventListener('keydown', e=>{
   }
   if(e.key==='ArrowLeft'){ e.preventDefault(); document.getElementById('prev').click(); return; }
   if(e.key==='ArrowRight'){ e.preventDefault(); document.getElementById('next').click(); return; }
-  if(e.key==='m' || e.key==='M'){ e.preventDefault(); NH.au.muted=!NH.au.muted; NH.paintTransport(); return; }
+  if(e.key==='m' || e.key==='M'){ e.preventDefault(); NH.playback.toggleMuted(); NH.paintTransport(); return; }
   if(e.key==='['){ e.preventDefault(); speed(-1); return; }
   if(e.key===']'){ e.preventDefault(); speed(1); return; }
   const keyDown = (e.key === '-' || e.code === 'Minus') && !e.shiftKey;
