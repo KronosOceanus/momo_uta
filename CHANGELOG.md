@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### 测试 / 文档
+
+- check_js 补 04-native-audio / 07-playback，并校验 player.html 脚本顺序。
+- 架构文档增加 NH 写入所有权表；修正 ST_SPEED/ST_KEY 旧名称。
+
+## [Unreleased]
+
 ### 测试
 
 - 增加普通 LRC 与 V2 的播放投影等价测试（行、时间、翻译、body、metadata）。
