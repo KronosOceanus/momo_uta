@@ -39,6 +39,12 @@ class NativeAudioBridgeTest(unittest.TestCase):
         self.assertTrue(any("native-diagnostic" in str(c.args)
                             for c in log.call_args_list))
 
+
+    def test_native_audio_rejects_arbitrary_local_paths(self):
+        with tempfile.NamedTemporaryFile(suffix=".wav") as f:
+            with self.assertRaises(KeyError):
+                AUDIO._resolve(f.name)
+
     def test_unknown_action_does_not_start_helper(self):
         result = AUDIO.action({"action": "nope"})
         self.assertFalse(result["ok"])

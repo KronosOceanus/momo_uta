@@ -156,10 +156,7 @@ def _resolve(src: str) -> str:
                 raise KeyError("变速缓存不存在")
             return str(path)
         return str(item["file"])
-    p = Path(src)
-    if not p.is_file():
-        raise KeyError("音频文件不存在")
-    return str(p)
+    raise KeyError("原生音频只接受 /audio/<uid> 地址")
 
 
 def action(req: dict) -> dict:
