@@ -25,6 +25,7 @@
   轮询边界，循环边界按音频帧。
 - `/api/native_audio` 的 src 只接受 `/audio/<uid>`，不再允许任意本地路径。
 - 播放 seek 记录用户期望播放状态，连续拖动进度条不会把播放留在暂停。
+- native 音频 reload/recover 后重新应用 rate/key/loop，避免 UI 与 helper 状态不一致。
 - 新增 `07-playback.js`：播放快照、统一 seek、进度/波形共用一个 rAF；
   进度条、波形、快捷键和歌词行定位改走 Playback API。
 - 删除旧 `seekPrecise/seekPlayback`，seek 完整收口到 `07-playback.seekSong`。
