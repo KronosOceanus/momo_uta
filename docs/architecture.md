@@ -330,7 +330,7 @@ NH.load
   → service.song.song_payload
   → service.lyric_document.load_rows
       nhlrc：rows
-      V1：不再读取
+      其他文件（含 V1）：读正文，忽略旧尾部
       无 nhlrc：歌词缓存/旧路径
   → core.lyric_rows.playable
       按时间排序，同时间按文档顺序

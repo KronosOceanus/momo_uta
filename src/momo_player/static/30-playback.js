@@ -205,7 +205,6 @@ NH.au.onloadedmetadata=()=>{
     document.getElementById('ttl').textContent += `　⚠ 歌词只覆盖到 ${Math.round(last/sourceDur*100)}%`;
   }
 };
-NH.LRC_CUR = -1;
 NH.LOOP_ROW = -1;
 
 NH.au.ontimeupdate=()=>{

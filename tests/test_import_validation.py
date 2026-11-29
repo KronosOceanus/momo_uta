@@ -48,6 +48,17 @@ class TestImportValidation(unittest.TestCase):
             self.assertEqual(LRF.load(audio)["lines"][0]["text"], "君")
         self._with_store(run)
 
+
+    def test_v1_tail_import_uses_plain_body(self):
+        def run(audio):
+            text = "[00:01.00]君\n[00:02.00]の\n[00:03.00]名前\n\n#NHLRC 1\n{\"v\":1}\n"
+            r = LRF.import_text(audio, text)
+            self.assertTrue(r["ok"])
+            loaded = LRF.load(audio)
+            self.assertEqual(loaded["kind"], "nhlrc")
+            self.assertEqual([x["text"] for x in loaded["lines"]], ["君", "の", "名前"])
+        self._with_store(run)
+
     def test_annotated_nhlrc_can_be_short(self):
         def run(audio):
             text = R.render_rows([{"kind": "lyric", "text": "君", "t": 1.0,

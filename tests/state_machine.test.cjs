@@ -14,12 +14,13 @@ function run(events, request = 7) {
   return s;
 }
 
-test('loading -> pending -> matching -> ready', () => {
+test('loading -> pending -> matching -> reload -> ready', () => {
   const s = run([
     {type: 'LOAD_START', idx: 3},
     {type: 'LOAD_PENDING', idx: 3},
     {type: 'MATCH_START', idx: 3},
-    {type: 'MATCH_DONE', idx: 3}
+    {type: 'LOAD_START', idx: 3},
+    {type: 'LOAD_READY', idx: 3}
   ]);
   assert.equal(s.phase, 'ready');
   assert.equal(s.idx, 3);
