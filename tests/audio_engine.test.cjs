@@ -296,3 +296,15 @@ test('native audio freezes interpolation and resyncs after visibility changes', 
   assert.equal(engine._stale, false);
   assert.equal(calls[0].body.action, 'status');
 });
+
+test('native audio sends rate and pitch through the transform command', async () => {
+  const {engine, calls} = makeNativeEngine();
+  engine.src = '/audio/A';
+  await engine.preload();
+  await engine.setTransform(0.8, -2);
+  const last = calls[calls.length - 1].body;
+  assert.equal(last.action, 'transform');
+  assert.equal(last.rate, 0.8);
+  assert.equal(last.key, -2);
+  assert.equal(engine.playbackRate, 0.8);
+});

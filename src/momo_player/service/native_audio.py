@@ -174,6 +174,10 @@ def action(req: dict) -> dict:
         out = _cmd({"cmd": "seek", "seconds": float(req.get("seconds") or 0)})
     elif act == "volume":
         out = _cmd({"cmd": "volume", "value": float(req.get("value") or 0)})
+    elif act == "transform":
+        out = _cmd({"cmd": "transform",
+                    "rate": float(req.get("rate") or 1),
+                    "key": int(req.get("key") or 0)})
     elif act == "status":
         out = _cmd({"cmd": "status"})
     elif act == "stop":
