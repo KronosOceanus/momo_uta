@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### 文档
+
+- 删除已被新架构取代的 SoundTouch 原调闭环文档，修正旧路径引用。
+
+## [Unreleased]
+
 ### 修复
 
 - NativeAudioEngine 请求增加 5 秒超时和 AbortController；切换源会取消旧请求。
