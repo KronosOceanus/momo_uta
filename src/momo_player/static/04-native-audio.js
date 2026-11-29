@@ -9,6 +9,8 @@ class NativeAudioEngine {
     this._handlers={}; this._poll=0; this._busy=false;
     this._clockAt=0; this._chain=Promise.resolve();
     this._srcSeq=0; this._playSeq=0; this._loading=null;
+    this._failed=false; this._recovering=false; this._recoverTries=0;
+    this.lastError='';
   }
   addEventListener(type, fn){ (this._handlers[type] ||= []).push(fn); }
   removeEventListener(type, fn){ this._handlers[type]=(this._handlers[type]||[]).filter(f=>f!==fn); }
@@ -32,7 +34,11 @@ class NativeAudioEngine {
       body:JSON.stringify(Object.assign({action},extra||{}))});
     let d={};
     try{ d=await r.json(); }catch(e){}
-    if(!r.ok || d.ok===false) throw new Error(d.error || ('原生音频 HTTP '+r.status));
+    if(!r.ok || d.ok===false){
+      const e=new Error(d.error || ('原生音频 HTTP '+r.status));
+      e.code=d.kind || 'native_http';
+      throw e;
+    }
     if(!accept || accept()) this._apply(d);
     return d;
   }
@@ -55,6 +61,7 @@ class NativeAudioEngine {
     this._srcSeq++; this._playSeq++;
     this._url=u; this._duration=0; this._current=0; this._ready=0;
     this._playing=false; this._ended=false; this._loading=null;
+    this._failed=false; this._recovering=false; this._recoverTries=0; this.lastError='';
     this._stopPoll();
   }
   get duration(){ return this._duration; }
@@ -82,6 +89,58 @@ class NativeAudioEngine {
   get playbackRate(){ return 1; }
   set playbackRate(_v){ /* SoundTouch 已写入音频文件；POC 不原生变速 */ }
 
+  _recoverable(e){
+    return !!e && (e.code==='helper_dead' || e.code==='helper_timeout'
+      || e.code==='helper_bad_response');
+  }
+  _fatal(e){
+    if(this._failed) return;
+    this._failed=true;
+    this.lastError=(e && e.message) || '原生音频不可用';
+    this._playing=false; this._stopPoll();
+    this._emit('error');
+  }
+  async _recover(e){
+    if(this._failed || this._recovering || !this._recoverable(e)) return false;
+    if(this._recoverTries>=1){ this._fatal(e); return false; }
+    const src=this._url, cur=this.currentTime, wasPlaying=this._playing;
+    const seq=this._srcSeq, playSeq=this._playSeq;
+    if(!src) return false;
+    this._recovering=true; this._recoverTries++;
+    this._stopPoll(); this._playing=false; this._ready=0; this._loading=null;
+    const current=()=>seq===this._srcSeq && playSeq===this._playSeq;
+    try{
+      if(!current()) return false;
+      await this._queue(()=>{
+        if(!current()) return null;
+        return this._call('load',{src},current);
+      });
+      if(!current()) return false;
+      this._ready=4;
+      await this._queue(()=>{
+        if(!current()) return null;
+        return this._call('seek',{seconds:cur},current);
+      });
+      if(!current()) return false;
+      if(wasPlaying){
+        await this._queue(()=>{
+          if(!current()) return null;
+          return this._call('play',{},current);
+        });
+        if(!current()) return false;
+        this._playing=true;
+        this._startPoll();
+        this._emit('play'); this._emit('playing');
+      }
+      this._emit('recovered');
+      return true;
+    }catch(err){
+      this._fatal(err);
+      return false;
+    }finally{
+      this._recovering=false;
+    }
+  }
   _load(seq, url){
     const current=()=>seq===this._srcSeq && url===this._url;
     if(!url || !current()) return Promise.resolve(null);
@@ -103,7 +162,8 @@ class NativeAudioEngine {
     const p=this._queue(()=>this._load(seq,url));
     this._loading=p;
     p.then(()=>{ if(this._loading===p) this._loading=null; },
-           ()=>{ if(this._loading===p) this._loading=null; });
+           (e)=>{ if(this._loading===p) this._loading=null;
+                  if(!this._recoverable(e)) this._fatal(e); });
     return p;
   }
   async play(){
@@ -156,7 +216,9 @@ class NativeAudioEngine {
           this._playing=false; this._ended=true; this._stopPoll();
           this._emit('ended'); this._emit('pause');
         }
-      }catch(e){ /* 下一次轮询继续 */ }
+      }catch(e){
+        if(!this._failed && this._recoverable(e)) this._recover(e);
+      }
       finally{ this._busy=false; }
     },100);
   }

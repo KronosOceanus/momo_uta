@@ -356,8 +356,8 @@ make test-python
 pip install -e .
 pip install -e '.[dev]'
 make test
-  → 463 Python（UI smoke 视桌面环境）
-  → 136 前端
+  → 465 Python（UI smoke 视桌面环境）
+  → 138 前端
 
 ./packaging/build.sh thin
   → dist/thin/momo-uta-thin.app

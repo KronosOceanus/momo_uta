@@ -253,3 +253,29 @@ test('native audio pause invalidates a pending play', async () => {
   assert.ok(!calls.some(c => c.body.action === 'play'));
   assert.ok(calls.some(c => c.body.action === 'pause'));
 });
+
+test('native audio emits error for a missing helper', async () => {
+  const {engine} = makeNativeEngine(async () => ({
+    ok: false, json: async () => ({ok: false, error: 'helper missing', kind: 'helper_missing'})
+  }));
+  let errors = 0;
+  engine.addEventListener('error', () => { errors++; });
+  engine.src = '/audio/A';
+  await engine.preload().catch(() => {});
+  assert.equal(errors, 1);
+  assert.equal(engine.lastError, 'helper missing');
+});
+
+test('native audio recovers once by reloading, seeking, and resuming', async () => {
+  const {engine, calls} = makeNativeEngine();
+  engine.src = '/audio/A';
+  await engine.preload();
+  await engine.play();
+  engine._stopPoll();
+  calls.length = 0;
+  const ok = await engine._recover({code: 'helper_dead'});
+  assert.equal(ok, true);
+  assert.deepEqual(calls.map(c => c.body.action), ['load', 'seek', 'play']);
+  assert.equal(calls[0].body.src, '/audio/A');
+  assert.ok(calls[1].body.seconds >= 0);
+});
