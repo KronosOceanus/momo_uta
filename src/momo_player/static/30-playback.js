@@ -445,7 +445,7 @@ NH.au.addEventListener('error', ()=>{
   if(!song || NH.PLAYING_UID===null || NH.PLAYING_UID===undefined) return;
   NH.reportClientError?.('audio_error',
     `uid=${song.uid} speed=${NH.ST_ON ? NH.ST_SPEED : 1}`, '', {uid:song.uid});
-  NH.done('音频读取失败，请重试');
+  NH.done(NH.au.lastError || '音频读取失败，请重试');
   syncPlayBtn();
   paintTransport();
 });

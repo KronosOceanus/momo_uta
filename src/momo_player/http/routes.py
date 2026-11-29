@@ -547,12 +547,16 @@ class H(BaseHTTPRequestHandler):
     def _get_native_audio(self):
         try:
             return self._json(SVC_AUDIO.status())
+        except SVC_AUDIO.NativeAudioError as e:
+            return self._json({"ok": False, "error": str(e), "kind": e.kind}, 400)
         except (KeyError, OSError, RuntimeError) as e:
             return self._json({"ok": False, "error": str(e)}, 400)
 
     def _post_native_audio(self, req):
         try:
             return self._json(SVC_AUDIO.action(req))
+        except SVC_AUDIO.NativeAudioError as e:
+            return self._json({"ok": False, "error": str(e), "kind": e.kind}, 400)
         except (KeyError, OSError, RuntimeError, ValueError, TypeError) as e:
             return self._json({"ok": False, "error": str(e)}, 400)
 

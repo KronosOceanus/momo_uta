@@ -22,6 +22,14 @@ _SEQ = 0
 _TIMEOUT = 2.0
 
 
+class NativeAudioError(RuntimeError):
+    """带错误类别的原生音频错误；前端据此决定是否恢复。"""
+
+    def __init__(self, kind: str, message: str):
+        super().__init__(message)
+        self.kind = kind
+
+
 def _helper_path() -> Path | None:
     if getattr(sys, "frozen", False):
         p = Path(sys.executable).resolve().parent.parent / "Helpers" / "momo-audio"
@@ -38,7 +46,7 @@ def _start() -> subprocess.Popen:
         return _PROC
     helper = _helper_path()
     if not helper:
-        raise RuntimeError("原生音频 helper 未构建")
+        raise NativeAudioError("helper_missing", "原生音频 helper 未构建")
     _PROC = subprocess.Popen(
         [str(helper)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL, text=True, bufsize=1, close_fds=True)
@@ -74,7 +82,7 @@ def _cmd(payload: dict) -> dict:
     with _LOCK:
         p = _start()
         if not p.stdin or not p.stdout:
-            raise RuntimeError("原生音频 helper 管道不可用")
+            raise NativeAudioError("helper_missing", "原生音频 helper 管道不可用")
         _SEQ += 1
         req = dict(payload)
         req["id"] = _SEQ
@@ -83,18 +91,20 @@ def _cmd(payload: dict) -> dict:
         ready, _, _ = select.select([p.stdout], [], [], _TIMEOUT)
         if not ready:
             _stop()
-            raise RuntimeError("原生音频 helper 超时")
+            raise NativeAudioError("helper_timeout", "原生音频 helper 超时")
         line = p.stdout.readline()
         if not line:
             _stop()
-            raise RuntimeError("原生音频 helper 已退出")
+            raise NativeAudioError("helper_dead", "原生音频 helper 已退出")
         try:
             out = json.loads(line)
         except json.JSONDecodeError as e:
             _stop()
-            raise RuntimeError("原生音频 helper 返回非法 JSON") from e
+            raise NativeAudioError("helper_bad_response",
+                                   "原生音频 helper 返回非法 JSON") from e
         if not out.get("ok"):
-            raise RuntimeError(out.get("error") or "原生音频操作失败")
+            raise NativeAudioError("native_error",
+                                   out.get("error") or "原生音频操作失败")
         return out
 
 
