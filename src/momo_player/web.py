@@ -21,7 +21,6 @@ def _frontend_cfg() -> dict:
             "ui": dict(player.get("ui") or {}),
             "speed_min": player.get("speed_min"),
             "speed_max": player.get("speed_max"),
-            "speed_step": player.get("speed_step"),
         },
         "jobs": dict(CFG.get("jobs") or {}),
         "vocals": {"auto_start": vocals.get("auto_start", True)},
