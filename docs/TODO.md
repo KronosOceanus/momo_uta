@@ -73,3 +73,14 @@
   - 多来源重复候选只出现一次
   - 无时间轴候选仍可进入列表，pick 时明确报错
   - 自动匹配和手动 pick 使用同一套校验
+
+#### 6. LRC 编辑器旧/缓存歌词翻译错位
+
+- 状态：⬜ 未做
+- 现象：没有 nhlrc 时，从缓存/旧 LRC 进入 LRC 编辑，翻译整体错位；保存成 V2 后恢复正常。
+- 原因：`service/lrc.py` 的 `body_to_lyric` 把带时间戳的作词/作曲 metadata 行算进了 lyric 下标；翻译表 key 是 compact lyric 下标，因此整体偏移。
+- 正确规则：metadata（包括 `is_metadata_text` 判断的 timed credit）不占 lyric 下标。
+- 参考：`service/song.py::_body_layout`、`core/lrc_files.py::_body_to_lyric` 已经正确处理。
+- 修复：复用同一套 body→compact 映射，补回归测试；检查已经保存的旧文档是否已有错位 trans。
+- 验收：缓存歌词 + 两条 timed credit + 翻译，进入 LRC 编辑时作词/作曲无 trans，后续歌词逐行对齐。
+
