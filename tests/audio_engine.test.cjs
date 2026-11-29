@@ -208,3 +208,14 @@ test('native audio surfaces seek helper failures', async () => {
   assert.equal(errors, 1);
   assert.equal(engine.lastError, 'dead');
 });
+
+test('native audio surfaces a stopped output engine', () => {
+  const {engine} = makeNativeEngine();
+  let errors = 0;
+  engine.addEventListener('error', () => errors++);
+  engine._playing = true;
+  engine._apply({state: 'playing', engine: false, current: 1, duration: 10, ended: false});
+  assert.equal(engine.paused, true);
+  assert.equal(errors, 1);
+  assert.match(engine.lastError, /音频输出/);
+});

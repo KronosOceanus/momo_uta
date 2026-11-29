@@ -80,6 +80,7 @@ final class MomoAudio {
             "loop_start": loopStart,
             "loop_end": loopEnd,
             "ended": ended,
+            "engine": engine.isRunning,
         ]
         if let f = file { d["path"] = f.url.path }
         return d

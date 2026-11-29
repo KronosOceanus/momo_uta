@@ -14,6 +14,7 @@ class NativeAudioEngine {
     this._srcSeq=0; this._playSeq=0; this._loading=null;
     this._failed=false; this._recovering=false; this._recoverTries=0;
     this._stale=false; this._resyncing=false;
+    this._engineRunning=true;
     this.lastError='';
   }
   addEventListener(type, fn){ (this._handlers[type] ||= []).push(fn); }
@@ -60,8 +61,17 @@ class NativeAudioEngine {
       this._current=d.current; this._clockAt=this._now();
     }
     if(d.state) this._playing=d.state==='playing';
+    if(typeof d.engine==='boolean') this._engineRunning=d.engine;
     if(typeof d.ended==='boolean') this._ended=d.ended;
     if(this._ended) this._current=this._duration;
+    if(this._playing && this._engineRunning===false){
+      this._playing=false;
+      this._stale=true;
+      this._stopPoll();
+      this.lastError='音频输出已变化，请重新播放';
+      this._emit('pause');
+      this._emit('error');
+    }
   }
   get src(){ return this._url; }
   set src(u){

@@ -28,7 +28,16 @@
   - 更准确可监听 `NSWorkspace.didWakeNotification`。
 - 验收：播放中合盖 10 秒/10 分钟再开盖，进度不按睡眠时长跳；暂停中合盖保持暂停且时间不变。
 
-#### 3. LRC 表格整表重绘
+#### 3. 输出设备切换后的自动恢复
+
+- 状态：⏸ 暂缓（最小防御已做）
+- 现状：`status` 已返回 `engine` 状态；`playing && engine=false` 时前端会停止假装播放并提示“音频输出已变化，请重新播放”。
+- 未做：自动重建 AVAudioEngine / 重新 connect / 从当前位置恢复播放。
+- 原因：设备切换不是高频操作，完整重建容易引入新的播放边界问题。
+- 方向：需要时监听 `AVAudioEngine.configurationChangeNotification`，重建 engine 后恢复 current/loop/rate/key。
+- 验收：播放/暂停中插拔耳机、切换 AirPods、切换默认输出，状态与实际输出一致。
+
+#### 4. LRC 表格整表重绘
 
 - 状态：⬜ 未做
 - 现状：很多编辑动作调用 `renderLrcTable()` 重建整个表格；短歌词无感，长歌词/连续输入时可能有布局开销。
