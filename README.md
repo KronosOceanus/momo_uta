@@ -357,7 +357,7 @@ pip install -e .
 pip install -e '.[dev]'
 make test
   → 466 Python（UI smoke 视桌面环境）
-  → 139 前端
+  → 140 前端
 
 ./packaging/build.sh thin
   → dist/thin/momo-uta-thin.app

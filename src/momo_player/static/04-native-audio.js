@@ -6,6 +6,7 @@ class NativeAudioEngine {
   constructor(){
     this.isNative=true;
     this._url=''; this._duration=0; this._current=0; this._ready=0;
+    this._rate=1; this._pitch=0;
     this._playing=false; this._ended=false; this._volume=1; this._muted=false;
     this._handlers={}; this._poll=0; this._busy=false;
     this._clockAt=0; this._chain=Promise.resolve();
@@ -49,6 +50,8 @@ class NativeAudioEngine {
   _apply(d){
     if(!d) return;
     if(Number.isFinite(d.duration)) this._duration=d.duration;
+    if(Number.isFinite(d.rate)) this._rate=d.rate;
+    if(Number.isFinite(d.pitch)) this._pitch=d.pitch;
     if(Number.isFinite(d.current)){
       this._current=d.current; this._clockAt=this._now();
     }
@@ -63,6 +66,7 @@ class NativeAudioEngine {
     this._srcSeq++; this._playSeq++;
     this._url=u; this._duration=0; this._current=0; this._ready=0;
     this._playing=false; this._ended=false; this._loading=null;
+    this._rate=1; this._pitch=0;
     this._failed=false; this._recovering=false; this._recoverTries=0; this.lastError='';
     this._stale=false; this._resyncing=false;
     this._stopPoll();
@@ -92,8 +96,21 @@ class NativeAudioEngine {
     this._muted=!!m;
     this._queue(()=>this._call('volume',{value:this._muted?0:this._volume})).catch(()=>{});
   }
-  get playbackRate(){ return 1; }
-  set playbackRate(_v){ /* SoundTouch 已写入音频文件；POC 不原生变速 */ }
+  get playbackRate(){ return this._rate; }
+  set playbackRate(v){ this.setTransform(+v || 1, this._pitch / 100).catch(()=>{}); }
+  setTransform(rate, key){
+    const seq=this._srcSeq, url=this._url;
+    this._rate=Math.max(0.5, Math.min(1.25, +rate || 1));
+    this._pitch=Math.max(-1200, Math.min(1200, (+key || 0) * 100));
+    return this._queue(()=>{
+      if(seq!==this._srcSeq || url!==this._url) return null;
+      return this._call('transform',{rate:this._rate, key:this._pitch/100},
+        ()=>seq===this._srcSeq && url===this._url).then(d=>{
+          if(seq!==this._srcSeq || url!==this._url) return null;
+          return d;
+        });
+    });
+  }
 
   freeze(){
     if(this._stale || !this._playing) return;

@@ -512,6 +512,9 @@ function resetSpeedTo1(){
   const resetRate=document.getElementById('rate');
   if(resetRate) resetRate.value='1';
   NH.au.playbackRate=1;
+  if(NH.au && NH.au.isNative && typeof NH.au.setTransform==='function')
+    NH.au.setTransform(1, 0).catch(()=>{});
+  NH.ST_SPEED=1;
   setKeyUI(0, false);
 }
 async function switchStAt(sourcePos, wasPlaying, token, uid, target){
@@ -659,9 +662,50 @@ document.addEventListener('keydown', ev=>{
   if(ev.key==='Escape') closeValueMenu();
 });
 
+async function applyNativeTransform(speed, key){
+  speed = normalizeSpeed(speed);
+  key = Math.max(KEY_MIN, Math.min(KEY_MAX, parseInt(key, 10) || 0));
+  if(stBusy){ stWantSpeed=speed; stWantKey=key; return; }
+  const target=speedTarget();
+  if(!target){ setKeyUI(key, false); setSpeedUI(speed, false); return; }
+  const token=++stToken;
+  const prevSpeed=+NH.ST_SPEED || 1;
+  const prevKey=NH.ST_KEY || 0;
+  stBusy=true;
+  setTransformBusy(true);
+  try{
+    if(typeof NH.au.setTransform!=='function') throw new Error('原生变速不可用');
+    await NH.au.setTransform(speed, key);
+    if(token!==stToken) return;
+    NH.ST_SPEED=speed; NH.ST_KEY=key;
+    setSpeedUI(speed, false);
+    setKeyUI(key, false);
+    NH.flash('原生变速：'+speedLabel(speed)+(key ? ' '+keyLabel(key) : ''));
+  }catch(e){
+    if(token===stToken){
+      setSpeedUI(prevSpeed, false);
+      setKeyUI(prevKey, false);
+      NH.reportClientError?.('native_transform', e.message, '', {speed, key});
+      NH.done('原生变速失败：'+e.message);
+    }
+  }finally{
+    if(token===stToken){
+      stBusy=false;
+      setTransformBusy(false);
+      if(stWantSpeed!==null || stWantKey!==null){
+        const nextS=stWantSpeed == null ? speed : stWantSpeed;
+        const nextK=stWantKey == null ? key : stWantKey;
+        stWantSpeed=stWantKey=null;
+        applyTransform(nextS, nextK);
+      }
+    }
+  }
+}
+
 async function applyTransform(speed, key){
   speed = normalizeSpeed(speed);
   key = Math.max(KEY_MIN, Math.min(KEY_MAX, parseInt(key, 10) || 0));
+  if(NH.au && NH.au.isNative) return applyNativeTransform(speed, key);
   if(stBusy){ stWantSpeed=speed; stWantKey=key; return; }
   if(Math.abs(speed - 1) < 0.001 && key === 0){
     NH.ST_KEY=0;

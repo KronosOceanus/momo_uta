@@ -4,6 +4,7 @@ import Foundation
 final class MomoAudio {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
+    private let timePitch = AVAudioUnitTimePitch()
     private let state = DispatchQueue(label: "local.momo.audio.state")
 
     private var file: AVAudioFile?
@@ -13,11 +14,16 @@ final class MomoAudio {
     private var playing = false
     private var ended = false
     private var volume: Double = 1
+    private var rate: Double = 1
+    private var pitch: Float = 0
     private var scheduleToken = 0
     private var activity: NSObjectProtocol?
 
     init() {
         engine.attach(player)
+        engine.attach(timePitch)
+        timePitch.rate = 1
+        timePitch.pitch = 0
         engine.mainMixerNode.outputVolume = Float(volume)
     }
 
@@ -53,6 +59,8 @@ final class MomoAudio {
             "current": currentLocked(),
             "duration": duration,
             "volume": volume,
+            "rate": rate,
+            "pitch": pitch,
             "ended": ended,
         ]
         if let f = file { d["path"] = f.url.path }
@@ -111,10 +119,16 @@ final class MomoAudio {
             file = f
             duration = Double(f.length) / f.processingFormat.sampleRate
             if !engine.isRunning {
-                engine.connect(player, to: engine.mainMixerNode, format: f.processingFormat)
+                engine.connect(player, to: timePitch, format: f.processingFormat)
+                engine.connect(timePitch, to: engine.mainMixerNode,
+                               format: f.processingFormat)
                 engine.prepare()
                 try engine.start()
             }
+            rate = 1
+            pitch = 0
+            timePitch.rate = 1
+            timePitch.pitch = 0
             scheduleLocked(0)
             return statusLocked()
         } catch {
@@ -177,6 +191,14 @@ final class MomoAudio {
         return statusLocked()
     }
 
+    private func transformLocked(rate r: Double, key: Int) -> [String: Any] {
+        rate = max(0.5, min(1.25, r))
+        pitch = Float(max(-1200, min(1200, key * 100)))
+        timePitch.rate = Float(rate)
+        timePitch.pitch = pitch
+        return statusLocked()
+    }
+
     private func stopLocked() -> [String: Any] {
         player.stop()
         playing = false
@@ -205,6 +227,10 @@ final class MomoAudio {
 
     func setVolume(_ v: Double) -> [String: Any] {
         state.sync { setVolumeLocked(v) }
+    }
+
+    func transform(rate: Double, key: Int) -> [String: Any] {
+        state.sync { transformLocked(rate: rate, key: key) }
     }
 
     func status() -> [String: Any] {
@@ -269,6 +295,9 @@ while let line = readLine() {
         reply(audio.seek((obj["seconds"] as? NSNumber)?.doubleValue ?? 0))
     case "volume":
         reply(audio.setVolume((obj["value"] as? NSNumber)?.doubleValue ?? 1))
+    case "transform":
+        reply(audio.transform(rate: (obj["rate"] as? NSNumber)?.doubleValue ?? 1,
+                              key: (obj["key"] as? NSNumber)?.intValue ?? 0))
     case "status":
         reply(audio.status())
     case "stop":
