@@ -38,8 +38,7 @@
       "toast_ms": 4200,
       "canplay_wait_ms": 900,
       "theme": "light",
-      "play_mode": "list",
-      "native_audio": true
+      "play_mode": "list"
     },
     "speed_step": 0.05
   },

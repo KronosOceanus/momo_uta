@@ -14,18 +14,53 @@ function snapshot(){
     playing:!!(au && !au.paused),
     ended:!!(au && au.ended),
     rate:au ? (+au.playbackRate || 1) : 1,
-    key:+(NH.ST_KEY || 0),
+    key:+(NH.KEY || 0),
     loop:!!(au && au._loop),
     error:NH.au && NH.au.lastError ? NH.au.lastError : '',
   };
 }
 function currentSongTime(){ return snapshot().songTime; }
 function currentDuration(){ return snapshot().duration; }
-function seekSong(t){
+let seekSeq=0;
+function waitEvent(name, ms){
+  return new Promise(resolve=>{
+    let done=false;
+    const finish=()=>{
+      if(done) return;
+      done=true;
+      NH.au.removeEventListener(name, finish);
+      resolve();
+    };
+    NH.au.addEventListener(name, finish);
+    setTimeout(finish, ms);
+  });
+}
+async function seekSong(t){
+  const au=NH.au;
+  if(!au) return false;
   const target=Math.max(0, +t || 0);
-  if(typeof NH.seekPrecise==='function') return NH.seekPrecise(target);
-  if(NH.au){ NH.au.currentTime=target; return Promise.resolve(true); }
-  return Promise.resolve(false);
+  const seq=++seekSeq;
+  const url=au.src;
+  const wasPlaying=!au.paused;
+  const same=()=>seq===seekSeq && au.src===url;
+  try{
+    if(wasPlaying) au.pause();
+    await au.preload();
+    if(!same()) return false;
+    if(au.readyState<1) await waitEvent('canplay', 900);
+    if(!same()) return false;
+    const seeked=waitEvent('seeked', 900);
+    au.currentTime=target;
+    await seeked;
+    if(!same()) return false;
+    if(wasPlaying) await au.play().catch(()=>{});
+    if(!same()) return false;
+    if(NH.loop && typeof NH.syncNativeLoop==='function') NH.syncNativeLoop();
+    if(typeof NH.paintTransport==='function') NH.paintTransport();
+    return true;
+  }catch(e){
+    return false;
+  }
 }
 function play(){ return NH.au ? NH.au.play() : Promise.resolve(); }
 function pause(){ if(NH.au) NH.au.pause(); }

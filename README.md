@@ -108,7 +108,7 @@ AVAudioPlayerNode
 变速变调是实时处理：
 
 ```text
-不生成 SoundTouch WAV
+不生成额外的变速 WAV
 不切换音频源
 seek / 进度 / 波形仍按原曲时间
 切歌自动回到 [原调] [1.0×]

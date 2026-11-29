@@ -142,7 +142,6 @@ annotate / romaji / render / kana / counters / invariants / thresholds
 | `data/cache/wave/*.json` | 音频 + source + 参数 | `waveform` | 重新算峰值 |
 | `data/cache/library_index.json` | 文件路径 | `library_index` | 重新扫库 |
 | `data/cache/fingerprints.json` | 文件路径 | `fingerprint` | 重新算指纹 |
-| `data/cache/soundtouch/<uid>-<speed>[-key].wav` | uid + speed + key | `service.soundtouch` | 重新生成；2GB LRU |
 | `data/vocals/<uid>/` | uid | `vocals` | 重新分离（很贵） |
 
 ```text
@@ -264,7 +263,6 @@ lyric_document  nhlrc rows 读写、播放派生、按 lid 改读音
 lrc        编辑、导入导出、备份、nhlrc/旧 API
 playlist   歌单动作、导入、ui_offset
 jobs       任务编排
-soundtouch 预生成变速/变调 WAV、缓存、取消
 settings   主题 / 播放模式校验与持久化编排
 ```
 
@@ -301,7 +299,7 @@ hotkeys    macOS 全局快捷键
   → 前端 prepareShutdown()
   → LRC flush
   → 成功后退出
-  → 取消 jobs / vocals / soundtouch
+  → 取消 jobs / vocals
   → shutdown server
 
 窗口关闭按钮：
@@ -459,8 +457,7 @@ TimePitch 不改变源文件帧位置
 单句循环由 scheduleBuffer(.loops) 完成
 ```
 
-旧 SoundTouch 后端和缓存接口仍保留，  
-但 native 播放路径不再调用它们。
+SoundTouch 后端、缓存接口和打包依赖已删除。
 
 ## 5. 写入、并发与版本
 
@@ -477,7 +474,6 @@ TimePitch 不改变源文件帧位置
 | 单实例锁 | 第二个 app 不写日志、不清 vocals |
 | `NativeAudioEngine._srcSeq` | 旧 load/play 响应不能写当前音频 |
 | `stToken` | 旧 transform / loop 操作不能覆盖新状态 |
-| `/api/soundtouch/cancel` | 历史接口，native 播放不调用 |
 
 必须区分：
 
@@ -531,7 +527,6 @@ lrcPayload() 仍然携带 trans
 | `NH.playMode` | `list` / `one` / `shuffle` |
 | `NH.PLAY_ITEM` | 当前播放 A 的元数据 |
 | `NH.shufflePool` | 随机播放本轮未播放 uid |
-| `NH.ST_ON` / `NH.ST_URL` / `NH.ST_UID` | 旧 SoundTouch 字段，native 不设置 |
 | `NH.ST_SPEED` / `NH.ST_KEY` | 当前原生速度 / 升降 key |
 | `NH.TRANS_EDIT` | 翻译列开关，默认开，不是数据 |
 | `NH.REQ` | 请求 domain 序号 |
@@ -600,7 +595,6 @@ topics/library.md          曲库/歌单/导入
 topics/http-api.md         本机 HTTP API
 topics/development.md      开发/测试/检查器
 topics/packaging.md        打包
-变速维持原调功能/SoundTouch原调闭环.md  SoundTouch 历史方案（不再参与播放）
 ```
 
 > 旧架构文档在 `docs/history/`，不作为当前基线。

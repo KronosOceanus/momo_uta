@@ -7,7 +7,7 @@ let stQueued = false;
 let stToken = 0;
 let stWantSpeed = null;
 let stWantKey = null;
-NH.ST_KEY = NH.ST_KEY || 0;
+NH.KEY = NH.KEY || 0;
 const KEY_MIN = -6, KEY_MAX = 6;
 const SPEED_VALUES = [1.25, 1.2, 1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5];
 const CFG=(window.__CFG)||{};
@@ -68,22 +68,6 @@ function findSongItem(uid){
   return null;
 }
 
-function fallbackToOriginal(song, stSrc){
-  if(!stSrc || !NH.ST_ON) return;
-  if(String(NH.PLAYING_UID)!==String(song.uid)) return;
-  if(String(NH.ST_UID)!==String(song.uid)) return;
-  const speed=NH.ST_SPEED;
-  NH.reportClientError?.('soundtouch_preload',
-    `processed audio failed uid=${song.uid} speed=${speed}`, '', {speed});
-  cancelSoundTouch(song.uid);
-  setSpeedUI(1, false);
-  setKeyUI(0, false);
-  NH.au.src=song.audio || ('/audio/'+encodeURIComponent(song.uid));
-  NH.au.playbackRate=1;
-  NH.au.preload().catch(()=>{});
-  NH.done('变速文件不可用，已回到原曲');
-}
-
 function commitAudio(song){
   song = song || NH.S;
   if(!song) return;
@@ -94,28 +78,13 @@ function commitAudio(song){
   const switched = prev !== null && prev !== undefined
     && String(prev) !== String(song.uid);
   if(switched) resetSpeedTo1();
-  if(NH.ST_ON && String(NH.ST_UID)!==String(song.uid)) cancelSoundTouch();
   NH.PLAYING_UID = song.uid;
   NH.PLAY_ITEM = song;
-  setTransformBusy(stBusy);         // 有播放对象后启用 key / speed
+  setTransformBusy(stBusy);
   markPlaying();
-  const stSrc = NH.ST_ON && NH.ST_URL && String(NH.ST_UID)===String(song.uid);
-  NH.au.src = stSrc ? NH.ST_URL : (song.audio || ('/audio/'+encodeURIComponent(song.uid)));
-  // SoundTouch 已经把速度写进文件；这里必须回到 1.0，否则会二次降速变调。
-  const rateEl = document.getElementById('rate');
-  const wantSpeed = +(rateEl && rateEl.value) || 1;
-  NH.au.playbackRate = 1;
-  const wantKey = NH.ST_KEY || 0;
-  if(!stSrc && (wantSpeed !== 1 || wantKey !== 0) && !stBusy && !stQueued){
-    stQueued=true;
-    setTimeout(()=>{
-      stQueued=false;
-      const now=+(rateEl && rateEl.value) || 1;
-      applyTransform(now, NH.ST_KEY || 0);
-    },0);
-  }
-  NH.au.preload().catch(()=>fallbackToOriginal(song, stSrc));  // 整首解码进内存：之后跳转没有解码器 flush
-  NH.paintTicks?.();                      // src 切换后旧时长/旧歌词不能留着
+  NH.au.src = song.audio || ('/audio/'+encodeURIComponent(song.uid));
+  NH.au.preload().catch(()=>{});
+  NH.paintTicks?.();
   document.getElementById('ttl').textContent = '▶ ' + song.title + (song.artist?' · '+song.artist:'');
   syncPlayBtn(); syncPlayControls();
   syncBackPlaying();
@@ -150,7 +119,6 @@ function isMetaLine(l){
   return !l || l.kind==='metadata' || l.meta || META_RE.test((l.text||'').trim());
 }
 function idxAt(t){
-  t = NH.sourceTime(t);
   const ls=viewLines(); let n=-1;
   for(let i=0;i<ls.length;i++){
     const tt=lineT(ls[i]);
@@ -164,96 +132,6 @@ function navItems(){
   return viewLines().map((l,i)=>({i, t:lineT(l)})).filter(x=>x.t!==null && !isMetaLine(viewLines()[x.i]));
 }
 // ── 精确定位：旧声音立刻停 → 定位 → 能出声了再继续播 ──
-function onceEvent(name, ms){
-  return new Promise(res=>{
-    let done=false;
-    const fin=()=>{ if(done) return; done=true; NH.au.removeEventListener(name, fin); res(); };
-    NH.au.addEventListener(name, fin); setTimeout(fin, ms);
-  });
-}
-function audioReady(){
-  if(NH.au.readyState>=1 && isFinite(NH.au.duration)) return Promise.resolve();
-  return onceEvent('loadedmetadata', UI.canplay_wait_ms||900);
-}
-NH.SEEK_ACTIVE = false; NH.SEEK_WAS_PLAYING = false;
-async function ensureAudioLoaded(){
-  if(typeof NH.au.preload!=='function') return true;
-  try{
-    await NH.au.preload();
-    return true;
-  }catch(e){
-    NH.reportClientError?.('audio_preload', e.message, e.stack);
-    return false;
-  }
-}
-async function seekPrecise(t){
-  const song = NH.S;
-  if(!song) return false;
-  const uid = String(song.uid);
-  t=Math.max(0, t);
-  if(!NH.SEEK_ACTIVE){ NH.SEEK_WAS_PLAYING=!NH.au.paused; NH.SEEK_ACTIVE=true; }
-  const seq=NH.track('seek');
-  const current = () => NH.isCurrent('seek', seq)
-    && NH.S && String(NH.S.uid) === uid
-    && String(NH.PLAYING_UID) === uid;
-  try {
-    if(NH.SEEK_WAS_PLAYING) NH.au.pause();         // 画面与旧声音都在此停下
-    if(!await ensureAudioLoaded()) return false;
-    if(!current()) return false;
-    await audioReady();
-    if(!current()) return false;
-    const seeked=onceEvent('seeked', UI.canplay_wait_ms||900);
-    NH.au.currentTime=t;
-    paintTransport();
-    await seeked;
-    if(!current()) return false;
-    if(NH.au.readyState<3) await onceEvent('canplay', UI.canplay_wait_ms||900);
-    if(!current()) return false;
-    if(NH.SEEK_WAS_PLAYING) await NH.au.play().catch(()=>{});
-    if(NH.loop) syncNativeLoop();
-    paintTransport();
-    return true;
-  } finally {
-    if(NH.isCurrent('seek', seq)){
-      NH.SEEK_ACTIVE=false;
-      NH.SEEK_WAS_PLAYING=false;
-    }
-  }
-}
-
-async function seekPlayback(t){
-  const uid = NH.PLAYING_UID;
-  if(uid === null || uid === undefined) return false;
-  t=Math.max(0, t);
-  if(!NH.SEEK_ACTIVE){ NH.SEEK_WAS_PLAYING=!NH.au.paused; NH.SEEK_ACTIVE=true; }
-  const seq=NH.track('seek');
-  const current=()=>NH.isCurrent('seek', seq)
-    && String(NH.PLAYING_UID) === String(uid);
-  try {
-    if(NH.SEEK_WAS_PLAYING) NH.au.pause();
-    if(!await ensureAudioLoaded()) return false;
-    if(!current()) return false;
-    await audioReady();
-    if(!current()) return false;
-    const seeked=onceEvent('seeked', UI.canplay_wait_ms||900);
-    NH.au.currentTime=t;
-    paintTransport();
-    await seeked;
-    if(!current()) return false;
-    if(NH.au.readyState<3) await onceEvent('canplay', UI.canplay_wait_ms||900);
-    if(!current()) return false;
-    if(NH.SEEK_WAS_PLAYING) await NH.au.play().catch(()=>{});
-    if(NH.loop) syncNativeLoop();
-    paintTransport();
-    return true;
-  } finally {
-    if(NH.isCurrent('seek', seq)){
-      NH.SEEK_ACTIVE=false;
-      NH.SEEK_WAS_PLAYING=false;
-    }
-  }
-}
-
 function seekIdx(i){
   const ls=viewLines(); const l=ls[i];
   if(!l || isMetaLine(l) || lineT(l)===null) return;
@@ -451,16 +329,13 @@ NH.au.addEventListener('error', ()=>{
   const song=NH.PLAY_ITEM;
   if(!song || NH.PLAYING_UID===null || NH.PLAYING_UID===undefined) return;
   NH.reportClientError?.('audio_error',
-    `uid=${song.uid} speed=${NH.ST_SPEED || 1}`, '', {uid:song.uid});
+    `uid=${song.uid} speed=${NH.RATE || 1}`, '', {uid:song.uid});
   NH.done(NH.au.lastError || '音频读取失败，请重试');
   syncPlayBtn();
   paintTransport();
 });
 ['pause','seeked','loadedmetadata'].forEach(ev=>NH.au.addEventListener(ev, ()=>{ if(typeof NH.WAVE!=='undefined' && NH.WAVE && NH.VIEW_MODE==='lrc') NH.drawWave(); }));
 NH.au.addEventListener('play', syncPlayBtn); NH.au.addEventListener('pause', syncPlayBtn);
-function stSourcePos(){
-  return NH.sourceTime(NH.au.currentTime || 0);
-}
 function playingSong(){
   if(NH.PLAYING_UID===null || NH.PLAYING_UID===undefined) return null;
   if(NH.PLAY_ITEM && String(NH.PLAY_ITEM.uid)===String(NH.PLAYING_UID)) return NH.PLAY_ITEM;
@@ -469,80 +344,14 @@ function playingSong(){
 function speedTarget(){
   return playingSong();
 }
-function cancelSoundTouch(uid){
-  if(NH.au && NH.au.isNative){
-    NH.ST_ON=false; NH.ST_URL=null; NH.ST_UID=null; NH.ST_SPEED=1;
-    NH.ST_KEY=0; stWantSpeed=null; stWantKey=null;
-    return;
-  }
-  const hadWork=NH.ST_ON || stBusy || !!NH.ST_URL || !!NH.ST_UID
-    || stWantSpeed!==null || stWantKey!==null || !!NH.ST_KEY;
-  stToken++;
-  stWantSpeed=null;
-  stWantKey=null;
-  stQueued=false;
-  stBusy=false;
-  const target=speedTarget();
-  const cancelUid=uid || NH.ST_UID || (target && target.uid) || '';
-  if(hadWork && cancelUid) NH.api('/api/soundtouch/cancel',{uid:String(cancelUid)}).catch(()=>{});
-  NH.ST_ON=false; NH.ST_URL=null; NH.ST_UID=null; NH.ST_SPEED=1;
-  NH.ST_KEY=0;
-  setTransformBusy(false);
-  setSpeedUI(1, false);
-  setKeyUI(0, false);
-}
-NH.cancelSoundTouch = cancelSoundTouch;
 function resetSpeedTo1(){
-  cancelSoundTouch();
   setSpeedUI(1, false);
   const resetRate=document.getElementById('rate');
   if(resetRate) resetRate.value='1';
-  NH.au.playbackRate=1;
-  if(NH.au && NH.au.isNative && NH.playback)
-    NH.playback.setTransform(1, 0).catch(()=>{});
-  NH.ST_SPEED=1;
+  NH.RATE=1; NH.KEY=0;
   setKeyUI(0, false);
+  if(NH.playback) NH.playback.setTransform(1, 0).catch(()=>{});
 }
-async function switchStAt(sourcePos, wasPlaying, token, uid, target){
-  if(token!==stToken || !target || String(target.uid)!==String(uid)) return false;
-  NH.commitAudio(target);
-  const t = Math.max(0, NH.audioTime(sourcePos));
-  if(!await NH.seekPlayback(t)) return false;
-  if(token!==stToken || String(NH.PLAYING_UID)!==String(uid)) return false;
-  if(wasPlaying) await NH.au.play().catch(()=>{});
-  return true;
-}
-
-function snapshotST(){
-  return {on:NH.ST_ON, url:NH.ST_URL, uid:NH.ST_UID, speed:NH.ST_SPEED,
-          key:NH.ST_KEY || 0};
-}
-
-async function restoreST(snap, target, sourcePos, wasPlaying, token){
-  if(token!==stToken) return;
-  NH.ST_ON=snap.on; NH.ST_URL=snap.url; NH.ST_UID=snap.uid; NH.ST_SPEED=snap.speed;
-  NH.ST_KEY=snap.key || 0;
-  setKeyUI(NH.ST_KEY, false);
-  const shown=snap.on ? (snap.speed||1) : 1;
-  setSpeedUI(shown, false);
-  if(!target) return;
-  NH.commitAudio(target);
-  const t=snap.on ? sourcePos/(snap.speed||1) : sourcePos;
-  if(!await NH.seekPlayback(t)) throw new Error('恢复播放位置失败');
-  if(wasPlaying) await NH.au.play().catch(()=>{});
-}
-
-async function forceOriginal(target, sourcePos, token){
-  if(token!==stToken) return;
-  NH.ST_ON=false; NH.ST_URL=null; NH.ST_UID=null; NH.ST_SPEED=1;
-  NH.ST_KEY=0;
-  setKeyUI(0, false);
-  setSpeedUI(1, false);
-  if(!target) return;
-  NH.commitAudio(target);
-  await NH.seekPlayback(Math.max(0, sourcePos));
-}
-
 function normalizeSpeed(speed){
   speed = Math.max(0.5, Math.min(1.25, +speed || 1));
   return SPEED_VALUES.reduce((best, v) =>
@@ -571,7 +380,7 @@ function setSpeedUI(speed, busy){
 }
 function setKeyUI(key, busy){
   key = Math.max(KEY_MIN, Math.min(KEY_MAX, parseInt(key, 10) || 0));
-  NH.ST_KEY = key;
+  NH.KEY = key;
   const kp=document.getElementById('keypick');
   if(kp) kp.textContent=keyLabel(key);
   if(kp) kp.disabled=!!busy || !speedTarget();
@@ -580,7 +389,7 @@ function setTransformBusy(busy){
   if(busy) closeValueMenu();
   const rate=document.getElementById('rate');
   if(rate) rate.disabled=!!busy;
-  setKeyUI(NH.ST_KEY || 0, !!busy);
+  setKeyUI(NH.KEY || 0, !!busy);
   const sp=document.getElementById('speedpick');
   if(sp){ sp.textContent=speedLabel(currentTransformSpeed());
     sp.disabled=!!busy || !speedTarget(); }
@@ -629,7 +438,7 @@ function openValueMenu(anchor, values, current, pick, label){
 function openKeyPicker(){
   if(stBusy) return;
   openValueMenu(document.getElementById('keypick'),
-    [6,5,4,3,2,1,0,-1,-2,-3,-4,-5,-6], NH.ST_KEY || 0,
+    [6,5,4,3,2,1,0,-1,-2,-3,-4,-5,-6], NH.KEY || 0,
     v=>applyKey(v), keyLabel);
 }
 function openSpeedPicker(){
@@ -648,22 +457,23 @@ document.addEventListener('keydown', ev=>{
   if(ev.key==='Escape') closeValueMenu();
 });
 
-async function applyNativeTransform(speed, key){
+async function applyTransform(speed, key){
   speed = normalizeSpeed(speed);
   key = Math.max(KEY_MIN, Math.min(KEY_MAX, parseInt(key, 10) || 0));
   if(stBusy){ stWantSpeed=speed; stWantKey=key; return; }
   const target=speedTarget();
   if(!target){ setKeyUI(key, false); setSpeedUI(speed, false); return; }
   const token=++stToken;
-  const prevSpeed=+NH.ST_SPEED || 1;
-  const prevKey=NH.ST_KEY || 0;
+  const prevSpeed=+NH.RATE || 1;
+  const prevKey=NH.KEY || 0;
   stBusy=true;
   setTransformBusy(true);
   try{
-    if(!NH.playback || typeof NH.playback.setTransform!=='function') throw new Error('原生变速不可用');
+    if(!NH.playback || typeof NH.playback.setTransform!=='function')
+      throw new Error('原生变速不可用');
     await NH.playback.setTransform(speed, key);
     if(token!==stToken) return;
-    NH.ST_SPEED=speed; NH.ST_KEY=key;
+    NH.RATE=speed; NH.KEY=key;
     setSpeedUI(speed, false);
     setKeyUI(key, false);
     NH.flash('原生变速：'+speedLabel(speed)+(key ? ' '+keyLabel(key) : ''));
@@ -688,146 +498,12 @@ async function applyNativeTransform(speed, key){
   }
 }
 
-async function applyTransform(speed, key){
-  speed = normalizeSpeed(speed);
-  key = Math.max(KEY_MIN, Math.min(KEY_MAX, parseInt(key, 10) || 0));
-  if(NH.au && NH.au.isNative) return applyNativeTransform(speed, key);
-  if(stBusy){ stWantSpeed=speed; stWantKey=key; return; }
-  if(Math.abs(speed - 1) < 0.001 && key === 0){
-    NH.ST_KEY=0;
-    setKeyUI(0, false);
-    setSpeedUI(1, false);
-    if(!NH.ST_ON){ NH.au.playbackRate = 1; return; }
-    const target=speedTarget();
-    if(!target) return;
-    const token=++stToken;
-    const uid=target.uid;
-    const pos=stSourcePos();
-    const wasPlaying=!NH.au.paused;
-    const snap=snapshotST();
-    NH.ST_ON=false; NH.ST_URL=null; NH.ST_UID=null; NH.ST_SPEED=1;
-    stBusy=true;
-    setTransformBusy(true);
-    try{
-      if(!await switchStAt(pos, wasPlaying, token, uid, target))
-        throw new Error('切换播放位置失败');
-      if(token===stToken) NH.flash('已回到原速原调');
-    }catch(e){
-      if(token===stToken){
-        let restored=false;
-        try{
-          await restoreST(snap, target, pos, wasPlaying, token);
-          restored=true;
-        }catch(e2){
-          NH.reportClientError?.('soundtouch_restore', e2.message, '',
-            {uid:target.uid, speed:snap.speed, key:snap.key});
-          try{ await forceOriginal(target, pos, token); }catch(e3){}
-        }
-        NH.done(restored ? 'SoundTouch 切换失败：'+e.message
-                         : 'SoundTouch 恢复失败，已回到 1.00×');
-      }
-    }finally{
-      if(token===stToken){
-        stBusy=false;
-        setTransformBusy(false);
-        if(stWantSpeed!==null || stWantKey!==null){
-          const nextS=stWantSpeed == null ? speed : stWantSpeed;
-          const nextK=stWantKey == null ? key : stWantKey;
-          stWantSpeed=stWantKey=null;
-          applyTransform(nextS, nextK);
-        }
-      }
-    }
-    return;
-  }
-  const target=speedTarget();
-  if(!target){ setKeyUI(key, false); setSpeedUI(speed, false); return; }
-  if(NH.ST_ON && Math.abs(speed - NH.ST_SPEED) < 0.001 && key === (NH.ST_KEY || 0)){
-    setKeyUI(key, false);
-    return;
-  }
-  const snap=snapshotST();
-  const token=++stToken;
-  const uid=target.uid;
-  const pos=stSourcePos();
-  const wasPlaying=!NH.au.paused;
-  stBusy=true;
-  setTransformBusy(true);
-  const label=key ? `${speed.toFixed(2)}× ${keyLabel(key)}` : `${speed.toFixed(2)}×`;
-  NH.busy(`SoundTouch ${label} 生成中…`);
-  try{
-    const r=await NH.api('/api/soundtouch',{uid, speed, key});
-    if(token!==stToken || !target) return;
-    if(NH.PLAYING_UID!==null && NH.PLAYING_UID!==undefined
-       && String(NH.PLAYING_UID)!==String(uid)) return;
-    if(r.ok===false) throw new Error(r.error||'生成失败');
-    NH.ST_ON=true; NH.ST_URL=r.url; NH.ST_UID=uid;
-    NH.ST_SPEED=speed; NH.ST_KEY=key;
-    setKeyUI(key, false);
-    setSpeedUI(speed, false);
-    try{
-      if(!await switchStAt(pos, wasPlaying, token, uid, target))
-        throw new Error('切换播放位置失败');
-      if(token===stToken) NH.flash(`SoundTouch ${label}：已切换`);
-    }catch(err){
-      let restored=false;
-      let forced=false;
-      if(token===stToken){
-        try{
-          await restoreST(snap, target, pos, wasPlaying, token);
-          restored=true;
-        }catch(e2){
-          NH.reportClientError?.('soundtouch_restore', e2.message, '',
-            {uid:target.uid, speed:snap.speed, key:snap.key});
-          try{ await forceOriginal(target, pos, token); }catch(e3){} finally{ forced=true; }
-        }
-      }
-      throw {error:err, restored, forced};
-    }
-  }catch(e){
-    if(token===stToken){
-      const switched=e && e.error;
-      const restored=!!(e && e.restored);
-      const forced=!!(e && e.forced);
-      const shown=snap.on ? (snap.speed||1) : 1;
-      if(!switched){
-        setSpeedUI(shown, false);
-        setKeyUI(snap.key || 0, false);
-        const why = e.code==='invalid_key' ? '音程参数无效'
-          : e.code==='invalid_speed' ? '速度参数无效'
-          : e.code==='song_missing' ? '歌曲已不可用'
-          : e.code==='soundtouch_failed' ? '生成器不可用'
-          : (e.message||'未知错误');
-        NH.done('SoundTouch 生成失败：'+why);
-      }else{
-        if(!restored && !forced){
-          setSpeedUI(shown, false);
-          setKeyUI(snap.key || 0, false);
-        }
-        NH.done(restored ? 'SoundTouch 生成失败：'+e.error.message
-                         : 'SoundTouch 恢复失败，已回到 1.00×');
-      }
-    }
-  }finally{
-    if(token===stToken){
-      stBusy=false;
-      setTransformBusy(false);
-      if(stWantSpeed!==null || stWantKey!==null){
-        const nextS=stWantSpeed == null ? speed : stWantSpeed;
-        const nextK=stWantKey == null ? key : stWantKey;
-        stWantSpeed=stWantKey=null;
-        applyTransform(nextS, nextK);
-      }
-    }
-  }
-}
-
 async function applySpeed(speed){
-  return applyTransform(speed, NH.ST_KEY || 0);
+  return applyTransform(speed, NH.KEY || 0);
 }
 async function applyKey(key){
   key = Math.max(KEY_MIN, Math.min(KEY_MAX, parseInt(key, 10) || 0));
-  if(key === (NH.ST_KEY || 0)) return false;
+  if(key === (NH.KEY || 0)) return false;
   return applyTransform(currentTransformSpeed(), key);
 }
 
@@ -837,7 +513,6 @@ document.getElementById('rate').oninput=e=>{
   if(sp) sp.textContent=speedLabel(v);
   const rv=document.getElementById('rv');
   if(rv) rv.textContent=speedLabel(v);
-  if(!NH.ST_ON) NH.au.playbackRate=1;
 };
 document.getElementById('rate').onchange=e=>applySpeed(+e.target.value);
 const keyPick=document.getElementById('keypick');
@@ -1081,5 +756,5 @@ NH.mediaNext = () => stepSong(1);
 NH.mediaToggle = () => togglePlayPause();
 Object.assign(NH, {markPlaying, markViewing, applySpeed, applyKey, setKeyUI, setSpeedUI,
   SPEED_VALUES, normalizeSpeed, speedLabel,
-  openKeyPicker, openSpeedPicker, closeValueMenu, commitAudio, playTarget, syncBackPlaying, findSongItem, syncPlayControls, stepSong, togglePlayPause, viewLines, lineT, isMetaLine, idxAt, navItems, onceEvent, audioReady, seekPrecise, seekPlayback, seekIdx, selectLine, playLine, nextIdx, highlight, seek, fmtTime, paintTransport, paintTicks, seekToClientX, syncPlayBtn, stepPlaying, setPlayMode, cyclePlayMode, syncPlayMode, takeShuffleUid, resetShufflePool, markShufflePlayed, currentPlayUid});
+  openKeyPicker, openSpeedPicker, closeValueMenu, commitAudio, playTarget, syncBackPlaying, findSongItem, syncPlayControls, stepSong, togglePlayPause, viewLines, lineT, isMetaLine, idxAt, navItems, seekIdx, selectLine, playLine, nextIdx, highlight, seek, fmtTime, paintTransport, paintTicks, seekToClientX, syncPlayBtn, stepPlaying, setPlayMode, cyclePlayMode, syncPlayMode, takeShuffleUid, resetShufflePool, markShufflePlayed, currentPlayUid});
 })();

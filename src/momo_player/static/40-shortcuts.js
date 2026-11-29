@@ -146,7 +146,7 @@ document.addEventListener('keydown', e=>{
     e.preventDefault();
     if(e.repeat) return;
     if(NH.PLAYING_UID===null || NH.PLAYING_UID===undefined) return;
-    NH.applyKey((NH.ST_KEY || 0) + (keyUp ? 1 : -1));
+    NH.applyKey((NH.KEY || 0) + (keyUp ? 1 : -1));
     return;
   }
   if(e.key==='l' || e.key==='L'){

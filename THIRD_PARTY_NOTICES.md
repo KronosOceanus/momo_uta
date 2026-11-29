@@ -3,35 +3,6 @@
 momo uta 本身使用 MIT License。  
 打包版包含以下第三方程序或库。
 
-## SoundTouch / soundstretch
-
-```text
-版本：2.4.1
-许可证：GNU Lesser General Public License v2.1
-用途：变速保持原调
-```
-
-随包文件：
-
-```text
-bin/soundstretch
-bin/libSoundTouch.1.dylib
-licenses/SoundTouch-LGPL-2.1.txt
-```
-
-源代码：
-
-```text
-https://www.surina.net/soundtouch/
-https://github.com/soundtouch/soundtouch
-```
-
-如果需要重新链接或替换该库，可以使用随包的动态库路径：
-
-```text
-Contents/Frameworks/bin/libSoundTouch.1.dylib
-```
-
 ## FFmpeg（仅 full 包）
 
 ```text

@@ -5,7 +5,6 @@ from __future__ import annotations
 import hmac
 import json
 import numbers
-import subprocess
 import secrets
 import threading
 import time
@@ -22,7 +21,6 @@ from ..service import lrc as SVC_LRC
 from ..service import playlist as SVC_PL
 from ..service import settings as SVC_SETTINGS
 from ..service import song as SVC_SONG
-from ..service import soundtouch as SVC_ST
 from . import static as STATIC
 
 TOKEN = secrets.token_urlsafe(32)
@@ -50,8 +48,6 @@ class H(BaseHTTPRequestHandler):
         "/api/log": "_post_log",
         "/api/theme": "_post_theme",
         "/api/play_mode": "_post_play_mode",
-        "/api/soundtouch": "_post_soundtouch",
-        "/api/soundtouch/cancel": "_post_soundtouch_cancel",
         "/api/native_audio": "_post_native_audio",
     }
 
@@ -203,7 +199,6 @@ class H(BaseHTTPRequestHandler):
         "/api/lrc": ("uid",),
         "/api/theme": ("theme",),
         "/api/play_mode": ("mode",),
-        "/api/soundtouch": ("uid", "speed"),
         "/api/native_audio": ("action",),
     }
 
@@ -274,8 +269,6 @@ class H(BaseHTTPRequestHandler):
             "/api/jobs/cancel_all": {"kind": str},
             "/api/theme": {"theme": str},
             "/api/play_mode": {"mode": str},
-            "/api/soundtouch": {"uid": str, "speed": self._is_num,
-                                 "key": self._is_int},
             "/api/log": {"kind": (str, type(None)), "message": (str, type(None)),
                          "stack": (str, type(None)), "context": dict},
         }.get(p, {})
@@ -464,17 +457,6 @@ class H(BaseHTTPRequestHandler):
         if not item:
             return self._send(404, "no such song")
         file = item["file"]
-        st = (urllib.parse.parse_qs(parsed.query).get("st") or [None])[0]
-        if st is not None:
-            # 生成只走 POST /api/soundtouch；音频 URL 只读缓存。
-            kval = urllib.parse.parse_qs(parsed.query).get("key", ["0"])[0]
-            try:
-                cached = SVC_ST.cached_path(ref, float(st), int(kval))
-            except (ValueError, OSError, TypeError):
-                cached = None
-            if cached is None:
-                return self._send(404, "SoundTouch cache not found")
-            file = str(cached)
         # 先 open 再发头：文件在 stat/open 之间消失时不能已经写出 200。
         try:
             fh = open(file, "rb")
@@ -550,36 +532,4 @@ class H(BaseHTTPRequestHandler):
             return self._json({"ok": False, "error": str(e), "kind": e.kind}, 400)
         except (KeyError, OSError, RuntimeError, ValueError, TypeError) as e:
             return self._json({"ok": False, "error": str(e)}, 400)
-
-    def _post_soundtouch_cancel(self, req):
-        uid = str(req.get("uid") or "")
-        if not uid:
-            return self._json({"ok": False, "error": "缺少参数：uid"}, 400)
-        try:
-            SVC_ST.cancel(uid)
-            return self._json({"ok": True})
-        except (OSError, RuntimeError) as e:
-            return self._json({"ok": False, "error": str(e)}, 400)
-
-    def _post_soundtouch(self, req):
-        try:
-            uid = str(req.get("uid") or "")
-            speed = float(req.get("speed"))
-            key = req.get("key", 0)
-            if not self._is_int(key) or not -6 <= key <= 6:
-                return self._json({"ok": False, "error": "音程必须是 -6..+6 的整数",
-                                   "error_code": "invalid_key"}, 400)
-            data = SVC_ST.info(uid, speed, key) if key else SVC_ST.info(uid, speed)
-            return self._json({"ok": True, **data})
-        except (KeyError, TypeError, ValueError, OSError, RuntimeError,
-                subprocess.SubprocessError) as e:
-            diag.exception("soundtouch", e, uid=uid, speed=req.get("speed"))
-            if isinstance(e, (TypeError, ValueError)):
-                code = "invalid_key" if str(e).startswith("key") else "invalid_speed"
-            elif isinstance(e, KeyError):
-                code = "song_missing"
-            else:
-                code = "soundtouch_failed"
-            return self._json({"ok": False, "error": "变速生成失败",
-                               "error_code": code}, 400)
 

@@ -24,7 +24,6 @@ from momo_player.http.routes import TOKEN
 from momo_player.core import cache_cleanup as CACHE_CLEAN
 from momo_player.core import jobs as JOBS
 from momo_player.core import tools as TOOLS
-from momo_player.service import soundtouch as SVC_ST
 
 from momo_uta_app import logsetup
 
@@ -123,10 +122,6 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
     bootstrap()
     LIB.load_cache_for_playlists()
     VOC.cleanup(protected={v.get("uid") for v in LIB.CACHE.values()})
-    try:
-        SVC_ST.cleanup_startup()
-    except Exception as e:
-        diag.log("soundtouch", f"startup cleanup failed: {e}")
     CACHE_CLEAN.cleanup_startup()
 
     srv = make_server(0)                     # 随机端口，不占 8766
@@ -381,10 +376,6 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
             pass
         try:
             VOC.cancel_all()
-        except Exception:
-            pass
-        try:
-            SVC_ST.cancel()
         except Exception:
             pass
         try:

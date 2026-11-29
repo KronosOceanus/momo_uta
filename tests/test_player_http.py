@@ -6,7 +6,6 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
-import wave
 from pathlib import Path
 from unittest.mock import patch
 
@@ -421,98 +420,11 @@ class TestPlayerHttp(unittest.TestCase):
             urllib.request.urlopen(req)
         self.assertEqual(ctx.exception.code, 400)
 
-    def test_soundtouch_info(self):
-        payload = {"uid": "u", "speed": 0.8, "url": "/audio/u?st=0.80",
-                   "duration": 1.0, "bytes": 2}
-        with patch.object(ROUTES.SVC_ST, "info", return_value=payload) as info:
-            r = self.post("/api/soundtouch", {"uid": "u", "speed": 0.8})
-            d = json.loads(r.read())
-        self.assertTrue(d["ok"])
-        self.assertEqual(d["url"], payload["url"])
-        info.assert_called_once_with("u", 0.8)
-
-    def test_soundtouch_info_with_key(self):
-        payload = {"uid": "u", "speed": 0.8, "key": 2,
-                   "url": "/audio/u?st=0.80&key=2", "duration": 1.0, "bytes": 2}
-        with patch.object(ROUTES.SVC_ST, "info", return_value=payload) as info:
-            d = json.loads(self.post("/api/soundtouch",
-                                     {"uid": "u", "speed": 0.8, "key": 2}).read())
-        self.assertTrue(d["ok"])
-        self.assertEqual(d["url"], payload["url"])
-        info.assert_called_once_with("u", 0.8, 2)
-
-    def test_soundtouch_audio_uses_key_cache(self):
-        with patch.object(ROUTES.SVC_ST, "cached_path", return_value=None) as cached:
-            with self.assertRaises(urllib.error.HTTPError) as cm:
-                self.get(f"/audio/{CACHE_ITEM['uid']}?st=0.80&key=2")
-        self.assertEqual(cm.exception.code, 404)
-        cached.assert_called_once_with(CACHE_ITEM["uid"], 0.8, 2)
-
-    def test_soundtouch_cancel(self):
-        with patch.object(ROUTES.SVC_ST, "cancel") as cancel:
-            r = self.post("/api/soundtouch/cancel", {"uid": "u"})
-            d = json.loads(r.read())
-        self.assertTrue(d["ok"])
-        cancel.assert_called_once_with("u")
-
-
-
-    def test_soundtouch_cancel_requires_uid(self):
-        req = urllib.request.Request(self.url("/api/soundtouch/cancel"), data=b"{}",
-                                     headers=self.auth_headers({"Content-Type": "application/json"}))
-        with self.assertRaises(urllib.error.HTTPError) as cm:
-            urllib.request.urlopen(req)
-        self.assertEqual(cm.exception.code, 400)
-
-
-
-    def test_soundtouch_audio_does_not_generate_on_get(self):
-        with patch.object(ROUTES.SVC_ST, "process") as process, \
-             patch.object(ROUTES.SVC_ST, "cached_path", return_value=None):
-            with self.assertRaises(urllib.error.HTTPError) as cm:
-                self.get(f"/audio/{CACHE_ITEM['uid']}?st=0.80")
-        self.assertEqual(cm.exception.code, 404)
-        process.assert_not_called()
-
-
-
-    def test_soundtouch_audio_cache_hit_range(self):
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as fh:
-            path = Path(fh.name)
-            with wave.open(str(path), "wb") as w:
-                w.setnchannels(2)
-                w.setsampwidth(2)
-                w.setframerate(44100)
-                w.writeframes(b"\x00" * 200)
-        try:
-            with patch.object(ROUTES.SVC_ST, "cached_path", return_value=path):
-                req = urllib.request.Request(
-                    self.url(f"/audio/{CACHE_ITEM['uid']}?st=0.80"),
-                    headers={**self.auth_headers(), "Range": "bytes=0-9"})
-                r = urllib.request.urlopen(req)
-                self.assertEqual(r.status, 206)
-                self.assertEqual(len(r.read()), 10)
-                self.assertIn("bytes 0-9/", r.headers.get("Content-Range", ""))
-        finally:
-            path.unlink(missing_ok=True)
-
-
     def test_audio_open_failure_is_404_not_stream_500(self):
         with patch("builtins.open", side_effect=OSError("gone")):
             with self.assertRaises(urllib.error.HTTPError) as cm:
                 self.get("/audio/" + CACHE_ITEM["uid"])
         self.assertEqual(cm.exception.code, 404)
-
-    def test_soundtouch_error_has_code(self):
-        req = urllib.request.Request(
-            self.url("/api/soundtouch"), data=json.dumps({"uid": "uidtest000001",
-                                                          "speed": 99}).encode(),
-            headers=self.auth_headers({"Content-Type": "application/json"}))
-        with self.assertRaises(urllib.error.HTTPError) as cm:
-            urllib.request.urlopen(req)
-        self.assertEqual(cm.exception.code, 400)
-        body = json.loads(cm.exception.read())
-        self.assertEqual(body["error_code"], "invalid_speed")
 
 
 class TestSongPayloadVocals(unittest.TestCase):

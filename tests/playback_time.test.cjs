@@ -4,16 +4,34 @@ const vm = require('node:vm');
 const test = require('node:test');
 
 function playback() {
+  const handlers = {};
   const au = {
-    currentTime: 4, duration: 10, paused: false, ended: false, playbackRate: 1,
-    lastError: '', addEventListener() {}, setLoop() {}, clearLoop() {},
-    setTransform() {}, play() { return Promise.resolve(); }, pause() {},
+    duration: 10, paused: false, ended: false, playbackRate: 1,
+    readyState: 4, src: '/audio/A', lastError: '',
+    addEventListener(type, fn) { (handlers[type] ||= []).push(fn); },
+    removeEventListener(type, fn) {
+      handlers[type] = (handlers[type] || []).filter(x => x !== fn);
+    },
+    preload() { return Promise.resolve(); },
+    play() { this.paused = false; return Promise.resolve(); },
+    pause() { this.paused = true; },
+    setLoop() { return Promise.resolve(true); },
+    clearLoop() { return Promise.resolve(true); },
+    setTransform() { return Promise.resolve(true); },
     resync() { return Promise.resolve(); },
   };
+  let current = 0;
+  Object.defineProperty(au, 'currentTime', {
+    get() { return current; },
+    set(v) {
+      current = v;
+      for (const fn of handlers.seeked || []) fn();
+    },
+  });
   const ctx = {
     window: {NH: {au, WAVE: null, VIEW_MODE: 'normal', isSelfPlaying: () => false}},
     document: {hidden: false, addEventListener() {}},
-    requestAnimationFrame() {}, cancelAnimationFrame() {},
+    requestAnimationFrame() {}, cancelAnimationFrame() {}, setTimeout() {},
   };
   vm.runInNewContext(fs.readFileSync('src/momo_player/static/07-playback.js', 'utf8'), ctx);
   return ctx.window.NH;
@@ -22,19 +40,26 @@ function playback() {
 test('playback snapshot is the single time source', () => {
   const nh = playback();
   const snap = nh.playback.snapshot();
-  assert.equal(snap.songTime, 4);
+  assert.equal(snap.songTime, 0);
   assert.equal(snap.duration, 10);
   assert.equal(snap.playing, true);
-  assert.equal(nh.playback.currentSongTime(), 4);
 });
 
-test('playback seek delegates to seekPrecise', async () => {
+test('playback seekSong seeks and preserves playing state', async () => {
   const nh = playback();
-  let seen = null;
-  nh.seekPrecise = t => { seen = t; return Promise.resolve(true); };
   const ok = await nh.playback.seekSong(3.5);
   assert.equal(ok, true);
-  assert.equal(seen, 3.5);
+  assert.equal(nh.au.currentTime, 3.5);
+  assert.equal(nh.au.paused, false);
+});
+
+test('playback seekSong keeps a paused player paused', async () => {
+  const nh = playback();
+  nh.au.paused = true;
+  const ok = await nh.playback.seekSong(4);
+  assert.equal(ok, true);
+  assert.equal(nh.au.currentTime, 4);
+  assert.equal(nh.au.paused, true);
 });
 
 test('playback loop and transform delegate to transport', async () => {
