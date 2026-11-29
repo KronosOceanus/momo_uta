@@ -16,7 +16,19 @@
 - 设计：[播放时间收口](新增功能文档/播放时间收口.md)
 - 当前：原生音频为唯一播放路径；播放时间与 seek 已收口到 07-playback。
 
-#### 2. LRC 表格整表重绘
+#### 2. 合盖唤醒后的播放时间跳变
+
+- 状态：⏸ 暂缓（以后再做）
+- 现象：播放中合盖再开盖，进度/波形按睡眠时长跳变；实际音频可能正常。
+- 已做防护：`05-audio.js` 的 freeze/resync、`04-native-audio.js` 的 stale 状态、`07-playback.js` 的 0.8s 外推上限。
+- 不足：合盖通常不触发 `visibilitychange` / `focus` / `pageshow`，freeze 不会执行；还需确认 `AVAudioPlayerNode.lastRenderTime` 在 sleep/wake 后是否连续。
+- 方向：
+  - 07 ticker 记录墙钟，gap > 2s 时先 `resync`，不绘制旧外推值；
+  - 如 helper 的 sampleTime 也跳，唤醒后按最近可信状态恢复；
+  - 更准确可监听 `NSWorkspace.didWakeNotification`。
+- 验收：播放中合盖 10 秒/10 分钟再开盖，进度不按睡眠时长跳；暂停中合盖保持暂停且时间不变。
+
+#### 3. LRC 表格整表重绘
 
 - 状态：⬜ 未做
 - 现状：很多编辑动作调用 `renderLrcTable()` 重建整个表格；短歌词无感，长歌词/连续输入时可能有布局开销。
