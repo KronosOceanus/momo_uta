@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import re
-from concurrent.futures import ThreadPoolExecutor
 
 from ..core import annotation_cache as ANN_CACHE
 from ..core import library as LIB
@@ -619,8 +618,8 @@ def edit_line(uid, li, start, reading, lid=None, expected_version=None):
 def rematch(ref, duration):
     """重新匹配：候选只来自网络（网易云），不掺本地缓存。
 
-    搜索结果只有元数据，必须抓一次正文才能知道有没有时间轴。
-    无时间轴/不足 3 行的候选不进入列表。
+    搜索接口只返回元数据；候选正文在用户 pick 时才抓取。
+    列表里可能出现没有时间轴的候选，pick 阶段会再次校验并报错。
     """
     item = LIB.resolve(ref)
     if not item:
@@ -628,45 +627,29 @@ def rematch(ref, duration):
     artist, title = LY.split_name(item["stem"])
     duration = float(duration or 0) or LY.audio_duration(item["file"])
 
-    cands, status = LY.search_candidates_status(title, artist)
-    seen, scored = set(), []
-    for c in cands:
+    seen, rows = set(), []
+
+    def add(c, src):
         if not c or not c.get("id") or c["id"] in seen:
-            continue
+            return
         if not LY.accept_candidate(c, title, artist, duration):
-            continue
-        seen.add(c["id"])
-        scored.append((LY.score_candidate(c, title, artist, duration), c))
-
-    scored.sort(key=lambda x: -x[0])
-    limit = int(LY.CFG["manual_limit"])
-    # 多抓一点，允许其中一部分没有时间轴被过滤掉。
-    try:
-        probe = scored[:max(limit * 2, limit)]
-        def detail(c):
-            try:
-                return LY.fetch_candidate(c)
-            except LY.LyricsNetworkError:
-                return None
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            hits = list(pool.map(detail, [c for _score, c in probe]))
-    except Exception as e:
-        diag.log("lyrics", f"rematch detail failed: {e}")
-        return {"stem": item["stem"], "candidates": [], "status": LY.MATCH_NETWORK}
-
-    rows = []
-    for (score, c), hit in zip(probe, hits):
-        if not hit:
-            continue
+            return
         delta = (round(c["duration"] - duration, 1)
                  if c.get("duration") and duration else None)
+        seen.add(c["id"])
         rows.append({"id": c["id"], "name": c.get("name", ""), "artist": c.get("artist", ""),
-                     "duration": c.get("duration") or 0, "delta": delta, "source": "netease",
-                     "score": score})
+                     "duration": c.get("duration") or 0, "delta": delta, "source": src,
+                     "score": LY.score_candidate(c, title, artist, duration)})
 
+    cands, status = LY.search_candidates_status(title, artist)
+    for c in cands:
+        add(c, "netease")
+
+    rows.sort(key=lambda r: -r["score"])
     if status == LY.MATCH_OK and not rows:
         status = LY.MATCH_NO_LYRICS
-    return {"stem": item["stem"], "candidates": rows[:limit], "status": status}
+    return {"stem": item["stem"], "candidates": rows[:int(LY.CFG["manual_limit"])],
+            "status": status}
 
 def pick(uid, song_id, expected_version=None) -> dict:
     """用户选定候选：用网络歌词替换当前歌词（重写 data/lyrics，读音全部重来）。"""

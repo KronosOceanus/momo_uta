@@ -58,6 +58,7 @@ node --test
   → lrc_editor.test.cjs
   → state_machine.test.cjs
   → audio_engine.test.cjs
+  → playback_time.test.cjs
 ```
 
 ### `make test-python`
