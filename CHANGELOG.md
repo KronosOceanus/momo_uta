@@ -23,6 +23,7 @@
   不再生成 SoundTouch WAV。
 - Swift helper 增加原生单句循环（scheduleBuffer .loops）；native 模式不再依赖 JS
   轮询边界，循环边界按音频帧。
+- `/api/native_audio` 的 src 只接受 `/audio/<uid>`，不再允许任意本地路径。
 - 波形拆成静态 peaks 缓存层 + 动态播放头，并将重绘节奏从 32ms 调整为 16ms。
 - 波形静态层增加左右各一屏 overscan；跟随播放时只平移裁剪，
   不再每帧重画 peaks，修复跟随失效。

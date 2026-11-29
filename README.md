@@ -356,7 +356,7 @@ make test-python
 pip install -e .
 pip install -e '.[dev]'
 make test
-  → 466 Python（UI smoke 视桌面环境）
+  → 467 Python（UI smoke 视桌面环境）
   → 141 前端
 
 ./packaging/build.sh thin
