@@ -187,7 +187,9 @@ const nativeAudio = !!(window.__CFG && window.__CFG.player &&
 const au = (nativeAudio && NH.NativeAudioEngine) ? new NH.NativeAudioEngine() : new AudioEngine();
 
 function audioWake(){
-  if(NH.au && !NH.au.paused) NH.au._resumeCtx?.();
+  if(!NH.au || NH.au.paused) return;
+  NH.au._resumeCtx?.();
+  NH.au.resync?.();
 }
 
 function audioLifecycle(reason){
@@ -207,11 +209,13 @@ function audioLifecycle(reason){
 if(typeof document!=='undefined' && document.addEventListener){
   document.addEventListener('visibilitychange', ()=>{
     audioLifecycle('visibility_'+(document.visibilityState||'unknown'));
-    if(!document.hidden) audioWake();
+    if(document.hidden) NH.au?.freeze?.();
+    else audioWake();
   });
 }
 if(typeof window!=='undefined' && window.addEventListener){
   window.addEventListener('focus', ()=>audioWake());
+  window.addEventListener('pageshow', ()=>audioWake());
 }
 
 Object.assign(NH, {AudioEngine, au});

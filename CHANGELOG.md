@@ -17,6 +17,8 @@
   不再每帧重画 peaks，修复跟随失效。
 - 波形点击改用当前屏幕窗口映射，并在播放帧更新 `NH.DRAWN`；
   跟随中点击不再按静态缓存窗口计算，避免 seek 位置偏移。
+- 原生音频在窗口隐藏/系统唤醒时冻结插值并立即 status 重新同步，
+  避免合盖后进度条和波形时间跳变；插值超过 0.8s 不再外推。
 - 新增 `native/momo-audio` Swift 音频引擎、IPC、Python bridge 和前端 facade。
 - 打包时把 `momo-audio` 放入 `Contents/Helpers` 并单独签名。
 

@@ -10,6 +10,7 @@ class NativeAudioEngine {
     this._clockAt=0; this._chain=Promise.resolve();
     this._srcSeq=0; this._playSeq=0; this._loading=null;
     this._failed=false; this._recovering=false; this._recoverTries=0;
+    this._stale=false; this._resyncing=false;
     this.lastError='';
   }
   addEventListener(type, fn){ (this._handlers[type] ||= []).push(fn); }
@@ -62,6 +63,7 @@ class NativeAudioEngine {
     this._url=u; this._duration=0; this._current=0; this._ready=0;
     this._playing=false; this._ended=false; this._loading=null;
     this._failed=false; this._recovering=false; this._recoverTries=0; this.lastError='';
+    this._stale=false; this._resyncing=false;
     this._stopPoll();
   }
   get duration(){ return this._duration; }
@@ -69,8 +71,11 @@ class NativeAudioEngine {
   get paused(){ return !this._playing; }
   get ended(){ return this._ended; }
   get currentTime(){
+    if(this._stale) return this._current;
     if(this._playing && !this._ended){
       const dt=(this._now()-this._clockAt)/1000;
+      // 定时器被系统暂停后不要用一个巨大的 elapsed 外推
+      if(dt > 0.8) return this._current;
       return Math.min(this._duration||Infinity, this._current+Math.max(0,dt));
     }
     return this._current;
@@ -89,6 +94,35 @@ class NativeAudioEngine {
   get playbackRate(){ return 1; }
   set playbackRate(_v){ /* SoundTouch 已写入音频文件；POC 不原生变速 */ }
 
+  freeze(){
+    if(this._stale || !this._playing) return;
+    this._current=this.currentTime;
+    this._clockAt=this._now();
+    this._stale=true;
+    this._stopPoll();
+  }
+  async resync(){
+    if(this._resyncing || !this._url) return;
+    this._resyncing=true;
+    this._stale=true;
+    this._clockAt=this._now();
+    const seq=this._srcSeq;
+    try{
+      const d=await this._queue(()=>{
+        if(seq!==this._srcSeq) return null;
+        return this._call('status',{},()=>seq===this._srcSeq);
+      });
+      if(!d || seq!==this._srcSeq) return;
+      this._stale=false;
+      if(this._playing) this._startPoll();
+      this._emit('timeupdate');
+    }catch(e){
+      this._stale=false;
+      if(this._recoverable(e)) await this._recover(e);
+    }finally{
+      this._resyncing=false;
+    }
+  }
   _recoverable(e){
     return !!e && (e.code==='helper_dead' || e.code==='helper_timeout'
       || e.code==='helper_bad_response');
@@ -182,6 +216,7 @@ class NativeAudioEngine {
   }
   pause(){
     this._playSeq++;
+    this._stale=false;
     this._current=this.currentTime; this._clockAt=this._now();
     this._queue(()=>this._call('pause')).catch(()=>{});
     this._playing=false; this._stopPoll(); this._emit('pause');
@@ -190,6 +225,7 @@ class NativeAudioEngine {
     const seq=this._srcSeq, url=this._url;
     const v=Math.max(0, Math.min(this._duration||Infinity, +t||0));
     if(seq!==this._srcSeq || url!==this._url) return;
+    this._stale=false;
     this._current=v; this._clockAt=this._now();
     this._queue(()=>{
       if(seq!==this._srcSeq || url!==this._url) return null;
