@@ -102,6 +102,16 @@ def start(kind: str, key, runner, cancel=None, max_active=None) -> dict:
     return snapshot
 
 
+def cancel_requested(job_id: str | None = None) -> bool:
+    """查询当前/指定 job 是否已请求取消（只读，不改变状态）。"""
+    jid = job_id or getattr(_local, "job_id", None)
+    if not jid:
+        return False
+    with _lock:
+        job = _jobs.get(jid)
+        return bool(job and job.get("_cancel_requested"))
+
+
 def set_stage(stage: str) -> None:
     """executor 更新当前任务的实际阶段；state 仍是 job 生命周期。"""
     job_id = getattr(_local, "job_id", None)

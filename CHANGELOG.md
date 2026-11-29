@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### 修复
+
+- vocals job 取消失败时不再永久 canceling：runner 每轮检查取消标志，超过宽限期强制结束 job。
+
+## [Unreleased]
+
 ### 测试 / 文档
 
 - check_js 补 04-native-audio / 07-playback，并校验 player.html 脚本顺序。

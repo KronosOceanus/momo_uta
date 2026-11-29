@@ -13,6 +13,7 @@ from . import song as SONGS
 KINDS = {"vocals", "match", "rebuild"}
 MAX_ACTIVE_VOCALS = int(JOB.get("max_active", 2))
 MAX_ACTIVE_MATCH = int(JOB.get("max_active_match", 4))
+CANCEL_GRACE_S = 5.0
 
 
 JobBusy = JOBS.Busy
@@ -46,6 +47,7 @@ def start(kind: str, uid=None) -> dict:
             VOC.ensure(uid, audio)
             # 超时由 vocals worker 负责：排队超时/子进程超时会写 failed。
             # 这里只等待真实终态，不再自己宣告超时却留下仍在跑的子进程。
+            cancel_since = None
             while True:
                 st = VOC.status(uid)
                 state = st.get("state")
@@ -55,6 +57,14 @@ def start(kind: str, uid=None) -> dict:
                     return st
                 if state in ("failed", "canceled"):
                     raise VOC.Cancelled(st.get("error") or "已取消")
+                if JOBS.cancel_requested():
+                    if cancel_since is None:
+                        cancel_since = time.monotonic()
+                    elif time.monotonic() - cancel_since >= CANCEL_GRACE_S:
+                        # VOC 没有在宽限期内进入终态：结束 job，避免永久 canceling。
+                        raise VOC.Cancelled("已取消")
+                else:
+                    cancel_since = None
                 time.sleep(float(JOB["vocals_poll_ms"]) / 1000)
 
         return JOBS.start(kind, uid, run_vocals,

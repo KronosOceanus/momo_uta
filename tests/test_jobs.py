@@ -106,3 +106,21 @@ class TestJobs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_cancel_requested_is_read_only(self):
+        import threading
+        started = threading.Event()
+        release = threading.Event()
+
+        def runner():
+            started.set()
+            release.wait(2)
+            return True
+
+        job = JOBS.start("test", "cancel-query", runner)
+        self.assertTrue(started.wait(2))
+        self.assertFalse(JOBS.cancel_requested(job["id"]))
+        JOBS.cancel(job["id"])
+        self.assertTrue(JOBS.cancel_requested(job["id"]))
+        release.set()
+        wait(job["id"])

@@ -15,7 +15,7 @@ def wait(job_id, timeout=3):
     end = time.time() + timeout
     while time.time() < end:
         job = JOBS.get(job_id)
-        if job and job["state"] in ("done", "failed"):
+        if job and job["state"] in ("done", "failed", "canceled"):
             return job
         time.sleep(0.01)
     raise AssertionError("job timeout")
@@ -46,6 +46,19 @@ class TestJobService(unittest.TestCase):
             job = SJ.start("vocals", "u-test")
             done = wait(job["id"])
         self.assertEqual(done["result"]["has_vocals"], True)
+
+
+    def test_vocals_cancel_has_forced_terminal_state(self):
+        with patch.object(VOC, "ensure", return_value={"state": "queued"}), \
+             patch.object(VOC, "status", return_value={"state": "running"}), \
+             patch.object(VOC, "cancel", return_value={"ok": True}), \
+             patch.object(SJ, "CANCEL_GRACE_S", 0.05), \
+             patch.dict(SJ.JOB, {"vocals_poll_ms": 10}):
+            job = SJ.start("vocals", "u-test")
+            time.sleep(0.05)
+            SJ.cancel_job(job["id"])
+            done = wait(job["id"], timeout=2)
+        self.assertEqual(done["state"], "canceled")
 
     def test_rebuild_job(self):
         old_missing = LIB.LAST_MISSING
