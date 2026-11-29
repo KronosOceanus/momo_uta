@@ -184,3 +184,22 @@ test('native audio recovery reapplies transform and loop', async () => {
   assert.ok(actions.lastIndexOf('loop') > actions.indexOf('seek'));
   assert.equal(actions[actions.length - 1], 'play');
 });
+
+test('native audio surfaces seek helper failures', async () => {
+  const calls = [];
+  const {engine} = makeNativeEngine(async (path, opts) => {
+    const body = JSON.parse(opts.body);
+    calls.push(body);
+    if (body.action === 'seek') {
+      return {ok: false, json: async () => ({ok: false, error: 'dead', kind: 'helper_dead'})};
+    }
+    return {ok: true, json: async () => ({ok: true, state: 'paused', current: 0, duration: 10, ended: false})};
+  });
+  engine.src = '/audio/A';
+  await engine.preload();
+  let errors = 0;
+  engine.addEventListener('error', () => errors++);
+  await assert.rejects(engine.seek(3));
+  assert.equal(errors, 1);
+  assert.equal(engine.lastError, 'dead');
+});

@@ -28,15 +28,20 @@ let internalPause=false;
 function waitEvent(name, ms){
   return new Promise(resolve=>{
     let done=false;
-    const finish=()=>{
+    const finish=(ok=false)=>{
       if(done) return;
       done=true;
       NH.au.removeEventListener(name, finish);
-      resolve();
+      resolve(ok);
     };
-    NH.au.addEventListener(name, finish);
-    setTimeout(finish, ms);
+    NH.au.addEventListener(name, ()=>finish(true));
+    setTimeout(()=>finish(false), ms);
   });
+}
+function seekFailed(e, timeout){
+  const msg=timeout ? '跳转超时' : ('跳转失败：'+((e && e.message) || e || '未知错误'));
+  NH.reportClientError?.('playback_seek', msg, '' , {});
+  NH.done?.(msg);
 }
 async function seekSong(t){
   const au=NH.au;
@@ -56,18 +61,29 @@ async function seekSong(t){
     }
     await au.preload();
     if(!same()) return false;
-    if(au.readyState<1) await waitEvent('canplay', 900);
+    if(au.readyState<1 && !await waitEvent('canplay',900)){
+      if(same()) seekFailed(null,true);
+      return false;
+    }
     if(!same()) return false;
     const seeked=waitEvent('seeked', 900);
-    au.currentTime=target;
-    await seeked;
+    let seekPromise=null;
+    if(typeof au.seek==='function') seekPromise=au.seek(target);
+    else au.currentTime=target;
+    if(!await seeked){
+      if(seekPromise) await seekPromise.catch(()=>{});
+      if(same()) seekFailed(null,true);
+      return false;
+    }
+    if(seekPromise) await seekPromise;
     if(!same()) return false;
-    if(wantPlaying) await au.play().catch(()=>{});
+    if(wantPlaying) await au.play();
     if(!same()) return false;
     if(NH.loop && typeof NH.syncNativeLoop==='function') NH.syncNativeLoop();
     if(typeof NH.paintTransport==='function') NH.paintTransport();
     return true;
   }catch(e){
+    if(same()) seekFailed(e,false);
     return false;
   }finally{
     seekDepth--;
