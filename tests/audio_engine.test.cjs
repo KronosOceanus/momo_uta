@@ -194,6 +194,7 @@ function makeNativeEngine(fetchImpl) {
 
 test('native audio facade loads through the Python bridge', async () => {
   const {engine, calls} = makeNativeEngine();
+  assert.equal(engine.isNative, true);
   engine.src = '/audio/abc';
   await engine.preload();
   assert.equal(calls[0].path, '/api/native_audio');

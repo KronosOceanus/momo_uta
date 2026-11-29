@@ -4,6 +4,7 @@
 const NH = window.NH || (window.NH = {});
 class NativeAudioEngine {
   constructor(){
+    this.isNative=true;
     this._url=''; this._duration=0; this._current=0; this._ready=0;
     this._playing=false; this._ended=false; this._volume=1; this._muted=false;
     this._handlers={}; this._poll=0; this._busy=false;

@@ -194,6 +194,7 @@ function audioWake(){
 
 function audioLifecycle(reason){
   try{
+    if(NH.au && NH.au.isNative) return;   // native 的失败由 error/recovered 事件记录
     const state=NH.au && NH.au._ctx ? NH.au._ctx.state : 'none';
     if(state==='running') return;   // 正常切窗口不写生命周期日志
     NH.reportClientError?.('audio_lifecycle', reason, '', {
