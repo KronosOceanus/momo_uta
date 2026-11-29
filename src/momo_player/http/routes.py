@@ -37,7 +37,6 @@ class H(BaseHTTPRequestHandler):
     GET = {
         "/api/pl": "_get_playlists",
         "/api/library": "_get_library",
-        "/api/native_audio": "_get_native_audio",
     }
     POST = {
         "/api/pl": "_post_pl",
@@ -543,14 +542,6 @@ class H(BaseHTTPRequestHandler):
 
     def _post_play_mode(self, req):
         return self._json(SVC_SETTINGS.set_play_mode(req))
-
-    def _get_native_audio(self):
-        try:
-            return self._json(SVC_AUDIO.status())
-        except SVC_AUDIO.NativeAudioError as e:
-            return self._json({"ok": False, "error": str(e), "kind": e.kind}, 400)
-        except (KeyError, OSError, RuntimeError) as e:
-            return self._json({"ok": False, "error": str(e)}, 400)
 
     def _post_native_audio(self, req):
         try:
