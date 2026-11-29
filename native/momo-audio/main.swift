@@ -19,6 +19,8 @@ final class MomoAudio {
     private var loopActive = false
     private var loopStart: Double = 0
     private var loopEnd: Double = 0
+    private var loopFrom: Double = 0
+    private var loopLeadIn: Double = 0
     private var loopBuffer: AVAudioPCMBuffer?
     private var scheduleToken = 0
     private var activity: NSObjectProtocol?
@@ -54,8 +56,12 @@ final class MomoAudio {
         guard rate > 0 else { return pausedPosition }
         let rendered = Double(playerTime.sampleTime) / rate
         if loopActive {
+            if loopLeadIn > 0.001 && rendered < loopLeadIn {
+                return min(loopEnd, loopFrom + rendered)
+            }
+            let after = max(0, rendered - loopLeadIn)
             let span = max(0.001, loopEnd - loopStart)
-            let within = max(0, rendered.truncatingRemainder(dividingBy: span))
+            let within = after.truncatingRemainder(dividingBy: span)
             return min(loopEnd, loopStart + within)
         }
         return min(duration, max(0, segmentStart + rendered))
@@ -143,6 +149,7 @@ final class MomoAudio {
             pitch = 0
             loopActive = false
             loopBuffer = nil
+            loopLeadIn = 0
             timePitch.rate = 1
             timePitch.pitch = 0
             scheduleLocked(0)
@@ -215,44 +222,64 @@ final class MomoAudio {
         return statusLocked()
     }
 
-    private func setLoopLocked(start: Double, end: Double) -> [String: Any] {
+    private func setLoopLocked(start: Double, end: Double, from: Double?) -> [String: Any] {
         guard let f = file else { return ["ok": false, "error": "not loaded"] }
         let s = max(0, min(duration, start))
         let e = max(s + 0.05, min(duration, end))
+        guard e > s else { return ["ok": false, "error": "loop too short"] }
         let rate = f.processingFormat.sampleRate
-        let startFrame = AVAudioFramePosition(s * rate)
-        let endFrame = min(f.length, AVAudioFramePosition(e * rate))
-        let frames = endFrame - startFrame
-        guard frames > 0 else { return ["ok": false, "error": "loop too short"] }
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: f.processingFormat,
-                                            frameCapacity: AVAudioFrameCount(frames)) else {
+
+        func readBuffer(_ a: Double, _ b: Double) -> AVAudioPCMBuffer? {
+            let startFrame = AVAudioFramePosition(max(0, a) * rate)
+            let endFrame = min(f.length, AVAudioFramePosition(max(a, b) * rate))
+            let frames = endFrame - startFrame
+            guard frames > 0,
+                  let buffer = AVAudioPCMBuffer(pcmFormat: f.processingFormat,
+                                                frameCapacity: AVAudioFrameCount(frames)) else {
+                return nil
+            }
+            do {
+                f.framePosition = startFrame
+                try f.read(into: buffer, frameCount: AVAudioFrameCount(frames))
+                return buffer
+            } catch {
+                return nil
+            }
+        }
+
+        guard let buffer = readBuffer(s, e) else {
             return ["ok": false, "error": "loop buffer failed"]
         }
-        do {
-            let wasPlaying = playing
-            f.framePosition = startFrame
-            try f.read(into: buffer, frameCount: AVAudioFrameCount(frames))
-            scheduleToken += 1
-            player.stop()
-            loopStart = s
-            loopEnd = min(duration, s + Double(frames) / rate)
-            loopActive = true
-            loopBuffer = buffer
-            pausedPosition = s
-            ended = false
-            player.scheduleBuffer(buffer, at: nil, options: .loops,
-                                  completionHandler: nil)
-            if wasPlaying {
-                player.play()
-                playing = true
-                keepAwakeLocked(true)
-            } else {
-                playing = false
-            }
-            return statusLocked()
-        } catch {
-            return ["ok": false, "error": String(describing: error)]
+        let fromValue = max(0, min(duration, from ?? s))
+        let leadDuration = fromValue < e ? e - fromValue : 0
+        let lead = leadDuration > 0.001 ? readBuffer(fromValue, e) : nil
+        if leadDuration > 0.001 && lead == nil {
+            return ["ok": false, "error": "loop lead-in failed"]
         }
+
+        let wasPlaying = playing
+        scheduleToken += 1
+        player.stop()
+        loopStart = s
+        loopEnd = e
+        loopFrom = fromValue < e ? fromValue : s
+        loopLeadIn = leadDuration > 0.001 ? leadDuration : 0
+        loopBuffer = buffer
+        pausedPosition = loopFrom
+        ended = false
+        loopActive = true
+        if let lead {
+            player.scheduleBuffer(lead, at: nil, options: [], completionHandler: nil)
+        }
+        player.scheduleBuffer(buffer, at: nil, options: .loops, completionHandler: nil)
+        if wasPlaying {
+            player.play()
+            playing = true
+            keepAwakeLocked(true)
+        } else {
+            playing = false
+        }
+        return statusLocked()
     }
 
     private func clearLoopLocked() -> [String: Any] {
@@ -261,6 +288,7 @@ final class MomoAudio {
         let pos = currentLocked()
         loopActive = false
         loopBuffer = nil
+        loopLeadIn = 0
         scheduleLocked(pos)
         if wasPlaying {
             do {
@@ -278,6 +306,9 @@ final class MomoAudio {
     private func stopLocked() -> [String: Any] {
         player.stop()
         playing = false
+        loopActive = false
+        loopBuffer = nil
+        loopLeadIn = 0
         pausedPosition = 0
         segmentStart = 0
         ended = false
@@ -318,8 +349,8 @@ final class MomoAudio {
         state.sync { transformLocked(rate: rate, key: key) }
     }
 
-    func setLoop(start: Double, end: Double) -> [String: Any] {
-        state.sync { setLoopLocked(start: start, end: end) }
+    func setLoop(start: Double, end: Double, from: Double?) -> [String: Any] {
+        state.sync { setLoopLocked(start: start, end: end, from: from) }
     }
 
     func clearLoop() -> [String: Any] {
@@ -398,7 +429,8 @@ while let line = readLine() {
                               key: (obj["key"] as? NSNumber)?.intValue ?? 0))
     case "loop":
         reply(audio.setLoop(start: (obj["start"] as? NSNumber)?.doubleValue ?? 0,
-                            end: (obj["end"] as? NSNumber)?.doubleValue ?? 0))
+                            end: (obj["end"] as? NSNumber)?.doubleValue ?? 0,
+                            from: (obj["from"] as? NSNumber)?.doubleValue))
     case "clear_loop":
         reply(audio.clearLoop())
     case "status":

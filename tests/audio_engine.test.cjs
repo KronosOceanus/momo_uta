@@ -147,6 +147,7 @@ test('native audio sends loop and clear_loop commands', async () => {
   assert.equal(calls[calls.length - 1].body.action, 'loop');
   assert.equal(calls[calls.length - 1].body.start, 2);
   assert.equal(calls[calls.length - 1].body.end, 4);
+  assert.equal(calls[calls.length - 1].body.from, 2);
   await engine.clearLoop();
   assert.equal(calls[calls.length - 1].body.action, 'clear_loop');
 });
