@@ -3,13 +3,14 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const test = require('node:test');
 
-function playback() {
+function playback(opts = {}) {
   const handlers = {};
   const emit = type => { for (const fn of handlers[type] || []) fn(); };
   const au = {
     duration: 10, paused: false, ended: false, playbackRate: 1,
     readyState: 4, src: '/audio/A', lastError: '',
     addEventListener(type, fn) { (handlers[type] ||= []).push(fn); },
+    count(type) { return (handlers[type] || []).length; },
     removeEventListener(type, fn) {
       handlers[type] = (handlers[type] || []).filter(x => x !== fn);
     },
@@ -26,13 +27,14 @@ function playback() {
     get() { return current; },
     set(v) {
       current = v;
-      for (const fn of handlers.seeked || []) fn();
+      if (opts.emitSeeked !== false) for (const fn of handlers.seeked || []) fn();
     },
   });
   const ctx = {
     window: {NH: {au, WAVE: null, VIEW_MODE: 'normal', isSelfPlaying: () => false}},
     document: {hidden: false, addEventListener() {}},
-    requestAnimationFrame() {}, cancelAnimationFrame() {}, setTimeout() {},
+    requestAnimationFrame() {}, cancelAnimationFrame() {},
+    setTimeout(fn) { if (opts.immediateTimeout) fn(); }, clearTimeout() {},
   };
   vm.runInNewContext(fs.readFileSync('src/momo_player/static/07-playback.js', 'utf8'), ctx);
   return ctx.window.NH;
@@ -117,4 +119,19 @@ test('playback seek clamps target to duration', async () => {
   const ok = await nh.playback.seekSong(999);
   assert.equal(ok, true);
   assert.equal(nh.au.currentTime, 10);
+});
+
+test('playback seek removes its seeked listener', async () => {
+  const nh = playback();
+  const before = nh.au.count('seeked');
+  await nh.playback.seekSong(3);
+  assert.equal(nh.au.count('seeked'), before);
+});
+
+test('playback seek timeout removes the listener', async () => {
+  const nh = playback({emitSeeked: false, immediateTimeout: true});
+  const before = nh.au.count('seeked');
+  const ok = await nh.playback.seekSong(3);
+  assert.equal(ok, false);
+  assert.equal(nh.au.count('seeked'), before);
 });

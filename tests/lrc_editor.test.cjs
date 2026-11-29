@@ -1153,3 +1153,10 @@ test('playlist rendering escapes remote and user text', () => {
   assert.match(html, /&lt;b&gt;list&lt;\/b&gt;/);
   assert.match(html, /&amp;/);
 });
+
+test('native loop button passes current position as lead-in', () => {
+  const p = player();
+  p.run("VIEW_MODE='normal'; S={uid:'u0'}; PLAYING_UID='u0'; LINES=[{t:2,text:'a'},{t:4,text:'b'}]; loop=true; LOOP_ROW=0; window.NH.au._playing=true; window.NH.au._current=2.5; window.NH.au._duration=10; window.NH.au._src='';");
+  p.run("window.NH.au.setLoop=(a,b,c)=>{window.__loop=[a,b,c]; return Promise.resolve(true);}; syncNativeLoop();");
+  assert.equal(p.run('JSON.stringify(window.__loop)'), '[2,4,2.5]');
+});
