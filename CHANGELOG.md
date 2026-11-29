@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### 修复
+
+- nhlrc 只分 V2 / 其他文件：V1 和坏尾部按普通 LRC 读取正文；rows/restore 仍只接受 V2。
+- 修复 V1 文件“曲库有歌词但打开报错”的不一致。
+- 删除只写不读的 `LRC_CUR` / `NAV` / `DRAWN` / `VIEW_PHASES`。
+- 删除不可达的 `MATCH_DONE` 状态转换。
+- 清理 Makefile 的 SoundTouch 缓存命令，更新 README 版本和展示图。
+
 ## [1.3.1] - 2026-11-29
 
 ### 修复
