@@ -29,7 +29,6 @@ NH.WMARK = {};   // 查看歌曲的波形播放头（静止时用）
 const CFG=(window.__CFG)||{};
 const UI=(CFG.player&&CFG.player.ui)||{};
 const JOB=(CFG.jobs)||{};
-const WAVE_DRAW_MS = 16;   // 波形播放头重绘节流；静态波形另缓存
 NH.WAVE = null; NH.VIEW = {span:UI.wave_span||5}; NH.OFFSET = 0; NH.FOLLOW = true; NH.DRAWN = null;
 const cv=document.getElementById('wave'), cx=cv.getContext('2d');
 if(cv.style) cv.style.height=(UI.wave_height||120)+'px';
@@ -53,7 +52,7 @@ function waveMarker(idx){
 function audioTime(t){ return NH.ST_ON ? t / (NH.ST_SPEED || 1) : t; }
 function sourceTime(t){ return NH.ST_ON ? t * (NH.ST_SPEED || 1) : t; }
 function waveTime(){
-  if(NH.isSelfPlaying()) return sourceTime(NH.au.currentTime || 0);
+  if(NH.isSelfPlaying()) return NH.playback.currentSongTime();
   const m=NH.WMARK[NH.S && NH.S.uid];
   if(m!=null) return m;
   if(NH.VIEW_MODE==='lrc' && NH.ESEL >= 0){
@@ -83,11 +82,11 @@ function setWaveMarker(t, select){
 function waveStep(delta){
   if(!NH.S) return;
   const self=NH.isSelfPlaying();
-  const base=self ? sourceTime(NH.au.currentTime||0) : waveMarker(NH.S.uid);
-  const dur=self ? sourceTime(NH.au.duration||0) : ((NH.WAVE&&NH.WAVE.duration)||NH.S.duration||0);
+  const base=self ? NH.playback.currentSongTime() : waveMarker(NH.S.uid);
+  const dur=self ? NH.playback.duration() : ((NH.WAVE&&NH.WAVE.duration)||NH.S.duration||0);
   const t=Math.max(0, dur ? Math.min(dur, base+delta) : base+delta);
   NH.WMARK[NH.S.uid]=t; NH.MARK=t;
-  if(self) NH.seekPrecise(audioTime(t));
+  if(self) NH.playback.seekSong(t);
   else {
     const i=nearestWaveRow(t);
     if(i>=0){
@@ -306,14 +305,6 @@ async function loadWave(force){
     document.getElementById('wavehint').textContent='波形加载失败';
   }
 }
-(function waveLoop(){
-  let last=0;
-  function tick(ts){
-    if(NH.WAVE && NH.VIEW_MODE==='lrc' && NH.isSelfPlaying() && !NH.au.paused && ts-last>=WAVE_DRAW_MS){ drawWaveFrame(); last=ts; }
-    requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
-})();
 document.getElementById('wavefollow').onclick=()=>{
   if(NH.FOLLOW){
     NH.PAN_START = viewStart().start;    // 先冻结当前窗口，再关
@@ -347,7 +338,7 @@ cv.addEventListener('click', e=>{
   const v=viewStart();                             // 点击时以当前屏幕窗口为准
   const t=Math.round((v.start + ratio*v.span)*100)/100;
   setWaveMarker(t, true);
-  if(NH.isSelfPlaying()) NH.seekPrecise(audioTime(t));
+  if(NH.isSelfPlaying()) NH.playback.seekSong(t);
   drawWave();
 });
 window.addEventListener('resize', ()=>{ measureCanvas(); drawWave(); });
@@ -369,7 +360,7 @@ document.querySelectorAll('.off button').forEach(b=>b.onclick=async()=>{
   NH.S.offset=NH.OFFSET;
   document.getElementById('offval').textContent=NH.OFFSET.toFixed(2)+'s';
   NH.syncModes(); drawWave(); NH.paintTicks?.();
-  const i=NH.idxAt(NH.au.currentTime);
+  const i=NH.idxAt(NH.playback.currentSongTime());
   if(i>=0) NH.highlight(i);
   const r=await api('/api/pl',{action:'ui_offset', uid:NH.S.uid, offset:NH.OFFSET});
   if(r && r.ok===false) done(r.error||'歌曲已不可用');
@@ -382,7 +373,7 @@ document.getElementById('offval').onclick=()=>{
     if(NH.S) NH.S.offset=NH.OFFSET;
     el.textContent=NH.OFFSET.toFixed(2)+'s';
     NH.syncModes(); drawWave(); NH.paintTicks?.();
-    const i=NH.idxAt(NH.au.currentTime); if(i>=0) NH.highlight(i);
+    const i=NH.idxAt(NH.playback.currentSongTime()); if(i>=0) NH.highlight(i);
     if(NH.S){
       const r=await api('/api/pl',{action:'ui_offset', uid:NH.S.uid, offset:NH.OFFSET});
       if(r && r.ok===false) done(r.error||'歌曲已不可用');
@@ -929,5 +920,5 @@ NH.prepareBackgroundFlush=prepareBackgroundFlush;
 NH.prepareShutdown=prepareShutdown;
 if(window.__MOMO_CONFIG_WARNING) setTimeout(()=>toast(window.__MOMO_CONFIG_WARNING), 300);
 if(window.__MOMO_TOOL_WARNING) setTimeout(()=>toast(window.__MOMO_TOOL_WARNING), 500);
-Object.assign(NH, {lyr, creditHtml, CFG, UI, clampStart, waveTime, waveMarker, waveStep, setWaveMarker, viewStart, spanText, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, fmt, waitJob, loadWave, saveOpen, load, _toastEl, _showToast, _nextToast, toast, clearToast, lock, busy, done, api, reportClientError, themeColor, applyTheme, audioTime, sourceTime, flash, esc});
+Object.assign(NH, {lyr, creditHtml, CFG, UI, clampStart, waveTime, waveMarker, waveStep, setWaveMarker, viewStart, spanText, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, fmt, waitJob, loadWave, saveOpen, load, _toastEl, _showToast, _nextToast, toast, clearToast, lock, busy, done, api, reportClientError, themeColor, applyTheme, audioTime, sourceTime, flash, esc});
 })();

@@ -902,7 +902,7 @@ document.getElementById('offchip').onclick=async()=>{
   NH.OFFSET=0; if(NH.S) NH.S.offset=0;
   document.getElementById('offval').textContent='0.00s';
   syncModes();
-  { const i=NH.idxAt(NH.au.currentTime); if(i>=0) NH.highlight(i); }
+  { const i=NH.idxAt(NH.playback.currentSongTime()); if(i>=0) NH.highlight(i); }
   const r=await NH.api('/api/pl',{action:'ui_offset', uid:NH.S?.uid, offset:0});
   if(r && r.ok===false) NH.done(r.error||'歌曲已不可用');
 };

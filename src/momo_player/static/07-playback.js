@@ -1,0 +1,71 @@
+/* 播放时间/seek 的唯一入口。UI 只读 snapshot，不再直接拼时间。 */
+(function(){
+'use strict';
+const NH = window.NH || (window.NH = {});
+const TICK_MS = 16;
+
+function snapshot(){
+  const au=NH.au;
+  const songTime=au ? Math.max(0, +au.currentTime || 0) : 0;
+  const duration=au ? Math.max(0, +au.duration || 0) : 0;
+  return {
+    songTime,
+    duration,
+    playing:!!(au && !au.paused),
+    ended:!!(au && au.ended),
+    rate:au ? (+au.playbackRate || 1) : 1,
+    key:+(NH.ST_KEY || 0),
+    loop:!!(au && au._loop),
+    error:NH.au && NH.au.lastError ? NH.au.lastError : '',
+  };
+}
+function currentSongTime(){ return snapshot().songTime; }
+function currentDuration(){ return snapshot().duration; }
+function seekSong(t){
+  const target=Math.max(0, +t || 0);
+  if(typeof NH.seekPrecise==='function') return NH.seekPrecise(target);
+  if(NH.au){ NH.au.currentTime=target; return Promise.resolve(true); }
+  return Promise.resolve(false);
+}
+function play(){ return NH.au ? NH.au.play() : Promise.resolve(); }
+function pause(){ if(NH.au) NH.au.pause(); }
+function setLoop(start,end){ return NH.au?.setLoop ? NH.au.setLoop(start,end) : Promise.resolve(false); }
+function clearLoop(){ return NH.au?.clearLoop ? NH.au.clearLoop() : Promise.resolve(false); }
+function setTransform(rate,key){ return NH.au?.setTransform ? NH.au.setTransform(rate,key) : Promise.resolve(false); }
+function resync(){ return NH.au?.resync ? NH.au.resync() : Promise.resolve(); }
+
+let raf=0, last=0;
+function stop(){
+  if(raf && typeof cancelAnimationFrame==='function') cancelAnimationFrame(raf);
+  raf=0;
+}
+function frame(ts){
+  raf=0;
+  if(!NH.au || NH.au.paused){ stop(); return; }
+  if(ts-last>=TICK_MS){
+    last=ts;
+    if(typeof NH.paintTransport==='function') NH.paintTransport();
+    if(NH.WAVE && NH.VIEW_MODE==='lrc' && NH.isSelfPlaying?.()
+       && typeof NH.drawWaveFrame==='function') NH.drawWaveFrame();
+  }
+  raf=requestAnimationFrame(frame);
+}
+function kick(){
+  if(!NH.au || NH.au.paused || raf) return;
+  if(typeof requestAnimationFrame==='function') raf=requestAnimationFrame(frame);
+}
+function bind(){
+  if(!NH.au) return;
+  ['play','playing','seeked','loadedmetadata'].forEach(ev=>NH.au.addEventListener(ev,kick));
+  ['pause','ended','emptied'].forEach(ev=>NH.au.addEventListener(ev,stop));
+  if(typeof window!=='undefined' && window.addEventListener)
+    window.addEventListener('focus',kick);
+  if(typeof document!=='undefined' && document.addEventListener)
+    document.addEventListener('visibilitychange',()=>{ if(!document.hidden) kick(); });
+}
+bind();
+
+NH.playback = {snapshot, currentSongTime, duration:currentDuration,
+               seekSong, play, pause, setLoop, clearLoop, setTransform,
+               resync, kick, stop};
+})();

@@ -46,7 +46,7 @@ api:
 	@$(PY) -c "import momo_yomi; print(momo_yomi.Annotator().annotate('今日は雨が降る')['romaji']['text'])"
 
 test: arch test-python lint-python
-	node --test tests/lrc_editor.test.cjs tests/state_machine.test.cjs tests/audio_engine.test.cjs
+	node --test tests/lrc_editor.test.cjs tests/state_machine.test.cjs tests/audio_engine.test.cjs tests/playback_time.test.cjs
 
 test-python: arch-python
 	$(PY) -m unittest discover -s tests
