@@ -6,7 +6,16 @@
 用法：
   .venv/bin/python experiments/native-timepitch/run.py \
     --input "$HOME/Music/网易云音乐/YOASOBI - 群青.mp3" \
-    --start 30 --seconds 20 --speed 0.8 --key 0
+    --start 30 --seconds 20
+
+默认测试：
+  0.65× / key 0
+  0.80× / key 0
+  1.25× / key 0
+  1.00× / key -4
+  1.00× / key -2
+  1.00× / key +2
+  1.00× / key +4
 """
 from __future__ import annotations
 
@@ -20,6 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "out"
+DEFAULT_CASES = ("0.65:0", "0.80:0", "1.25:0", "1.00:-4", "1.00:-2", "1.00:2", "1.00:4")
 
 
 def run(cmd: list[str], label: str) -> dict:
@@ -72,39 +82,78 @@ def native(src: Path, speed: float, key: int) -> Path:
     return dst
 
 
-def report(rows: list[dict], src: Path, start: float, speed: float, key: int) -> None:
+def parse_cases(raw: list[str]) -> list[tuple[float, int]]:
+    cases = []
+    for item in raw:
+        try:
+            speed_s, key_s = item.split(":", 1)
+            speed, key = float(speed_s), int(key_s)
+        except (ValueError, TypeError):
+            raise SystemExit(f"case 格式应为 speed:key，例如 0.8:0：{item}")
+        if speed <= 0:
+            raise SystemExit(f"speed 必须大于 0：{item}")
+        if not -12 <= key <= 12:
+            raise SystemExit(f"key 超出范围：{item}")
+        cases.append((speed, key))
+    return cases
+
+
+def render_case(original: Path, speed: float, key: int) -> dict:
+    st_file = soundtouch(original, speed, key)
+    st_info = wav_info(st_file)
+    st_elapsed = 0.0
+    tp_file = native(original, speed, key)
+    tp_info = wav_info(tp_file)
+    return {
+        "speed": speed, "key": key,
+        "soundtouch": {"file": st_file, **st_info},
+        "native": {"file": tp_file, **tp_info},
+    }
+
+
+def report(cases: list[dict], original: Path, src: Path, start: float) -> None:
     def href(p: Path) -> str:
         return html.escape(p.relative_to(ROOT).as_posix())
 
+    def label(case: dict) -> str:
+        return f"{case['speed']:.2f}× · key {case['key']:+d}"
+
     table = "".join(
         "<tr>"
-        f"<td>{html.escape(r['label'])}</td>"
-        f"<td>{r['duration']:.3f}s</td>"
-        f"<td>{r['elapsed']:.3f}s</td>"
-        f"<td>{r['rate']}</td>"
-        "</tr>" for r in rows)
-    players = "".join(
-        f"<h2>{html.escape(r['label'])}</h2>"
-        f"<audio controls preload=\"metadata\" src=\"{href(r['file'])}\"></audio>"
-        for r in rows)
+        f"<td>{html.escape(label(c))}</td>"
+        f"<td>{c['soundtouch']['duration']:.3f}s</td>"
+        f"<td>{c['native']['duration']:.3f}s</td>"
+        "</tr>" for c in cases)
+    sections = [
+        f"<h2>原曲片段</h2>"
+        f"<audio controls preload=\"metadata\" src=\"{href(original)}\"></audio>"
+    ]
+    for c in cases:
+        sections.append(f"<h2>{html.escape(label(c))}</h2>")
+        sections.append("<h3>SoundTouch</h3>")
+        sections.append(f"<audio controls preload=\"metadata\" src=\"{href(c['soundtouch']['file'])}\"></audio>")
+        sections.append("<h3>AVAudioUnitTimePitch</h3>")
+        sections.append(f"<audio controls preload=\"metadata\" src=\"{href(c['native']['file'])}\"></audio>")
     doc = f"""<!doctype html>
 <meta charset="utf-8">
 <title>SoundTouch vs AVAudioUnitTimePitch</title>
 <style>
 body{{font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:980px;
 margin:40px auto;padding:0 20px;line-height:1.5;color:#222}}
-h1{{margin-bottom:4px}} .muted{{color:#777}}
-audio{{width:100%;max-width:700px;margin:8px 0 20px}}
+h1{{margin-bottom:4px}} h2{{margin-top:36px;border-top:1px solid #ddd;padding-top:20px}}
+h3{{margin:10px 0 4px;font-size:14px;color:#666}}
+.muted{{color:#777}}
+audio{{width:100%;max-width:700px;margin:4px 0 12px}}
 table{{border-collapse:collapse;width:100%;margin:18px 0}}
 th,td{{border-bottom:1px solid #ddd;padding:8px;text-align:left}}
 th{{background:#f6f6f6}}
 </style>
 <h1>SoundTouch vs AVAudioUnitTimePitch</h1>
-<p class="muted">源：{html.escape(src.name)} · 片段：{start:.1f}s 起 ·
-速度：{speed:.2f}× · key：{key:+d}</p>
-<p>先听原曲，再对比下面两条。建议用同一副耳机，重点听人声齿音、瞬态、低频和变调自然度。</p>
-<table><tr><th>版本</th><th>时长</th><th>处理耗时</th><th>采样率</th></tr>{table}</table>
-{players}
+<p class="muted">源：{html.escape(src.name)} · 片段：{start:.1f}s 起</p>
+<p>先听原曲，再按速度/key 对比。建议同一副耳机，重点听人声齿音、瞬态、低频和变调自然度。
+TimePitch 末尾有约 0.5s 渲染尾巴。</p>
+<table><tr><th>case</th><th>SoundTouch</th><th>TimePitch</th></tr>{table}</table>
+{''.join(sections)}
 """
     (ROOT / "report.html").write_text(doc, encoding="utf-8")
 
@@ -114,40 +163,28 @@ def main() -> None:
     ap.add_argument("--input", required=True, type=Path)
     ap.add_argument("--start", type=float, default=30)
     ap.add_argument("--seconds", type=float, default=20)
-    ap.add_argument("--speed", type=float, default=0.8)
-    ap.add_argument("--key", type=int, default=0)
+    ap.add_argument("--cases", nargs="+", default=list(DEFAULT_CASES),
+                    help="speed:key，例如 0.8:0 1.0:-2")
     args = ap.parse_args()
     if not args.input.is_file():
         raise SystemExit(f"输入不存在：{args.input}")
     if not (ROOT / "render").is_file():
         raise SystemExit("先运行 ./experiments/native-timepitch/build.sh")
-    if args.speed <= 0:
-        raise SystemExit("speed 必须大于 0")
 
     original = make_excerpt(args.input, args.start, args.seconds)
-    rows = []
-    for label, fn, file in (
-        ("原曲片段", None, original),
-        ("SoundTouch", soundtouch, None),
-        ("AVAudioUnitTimePitch", native, None),
-    ):
-        if fn is None:
-            file = original
-            timing = {"elapsed": 0.0}
-        else:
-            t0 = time.perf_counter()
-            file = fn(original, args.speed, args.key)
-            timing = {"elapsed": time.perf_counter() - t0}
-        info = wav_info(file)
-        rows.append({"label": label, "file": file, **timing, **info})
+    cases = []
+    for speed, key in parse_cases(args.cases):
+        cases.append(render_case(original, speed, key))
 
     (ROOT / "metrics.json").write_text(
         json.dumps({"source": str(args.input), "start": args.start,
-                    "seconds": args.seconds, "speed": args.speed,
-                    "key": args.key, "rows": [
-                        {**r, "file": r["file"].name} for r in rows]},
+                    "seconds": args.seconds, "cases": [
+                        {"speed": c["speed"], "key": c["key"],
+                         "soundtouch": {**c["soundtouch"], "file": c["soundtouch"]["file"].name},
+                         "native": {**c["native"], "file": c["native"]["file"].name}}
+                        for c in cases]},
                    ensure_ascii=False, indent=2), encoding="utf-8")
-    report(rows, args.input, args.start, args.speed, args.key)
+    report(cases, original, args.input, args.start)
     print(f"报告：{ROOT / 'report.html'}")
     print(f"输出：{OUT}")
 
