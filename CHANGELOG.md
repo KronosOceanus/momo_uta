@@ -4,6 +4,12 @@
 
 ### 修复
 
+- NativeAudioEngine 请求增加 5 秒超时和 AbortController；切换源会取消旧请求。
+
+## [Unreleased]
+
+### 修复
+
 - vocals job 取消失败时不再永久 canceling：runner 每轮检查取消标志，超过宽限期强制结束 job。
 
 ## [Unreleased]

@@ -15,6 +15,7 @@ class NativeAudioEngine {
     this._failed=false; this._recovering=false; this._recoverTries=0;
     this._stale=false; this._resyncing=false;
     this._engineRunning=true;
+    this._abort=null;
     this.lastError='';
   }
   addEventListener(type, fn){ (this._handlers[type] ||= []).push(fn); }
@@ -35,17 +36,46 @@ class NativeAudioEngine {
     return p;
   }
   async _call(action, extra, accept){
-    const r=await fetch('/api/native_audio',{method:'POST',headers:this._headers(),
-      body:JSON.stringify(Object.assign({action},extra||{}))});
-    let d={};
-    try{ d=await r.json(); }catch(e){}
-    if(!r.ok || d.ok===false){
-      const e=new Error(d.error || ('原生音频 HTTP '+r.status));
-      e.code=d.kind || 'native_http';
+    const timeoutMs=5000;
+    let timer=0, timedOut=false, ctrl=null;
+    try{
+      if(typeof AbortController==='function'){
+        ctrl=new AbortController();
+        this._abort=ctrl;
+      }
+      const opts={method:'POST',headers:this._headers(),
+        body:JSON.stringify(Object.assign({action},extra||{}))};
+      if(ctrl) opts.signal=ctrl.signal;
+      const timeout=new Promise((_,reject)=>{
+        timer=setTimeout(()=>{
+          timedOut=true;
+          try{ ctrl?.abort(); }catch(e){}
+          const e=new Error('原生音频请求超时');
+          e.code='native_timeout';
+          reject(e);
+        }, timeoutMs);
+      });
+      const r=await Promise.race([fetch('/api/native_audio',opts), timeout]);
+      let d={};
+      try{ d=await r.json(); }catch(e){}
+      if(!r.ok || d.ok===false){
+        const e=new Error(d.error || ('原生音频 HTTP '+r.status));
+        e.code=d.kind || 'native_http';
+        throw e;
+      }
+      if(!accept || accept()) this._apply(d);
+      return d;
+    }catch(e){
+      if(e && e.name==='AbortError'){
+        const err=new Error(timedOut ? '原生音频请求超时' : '原生音频请求已取消');
+        err.code=timedOut ? 'native_timeout' : 'native_aborted';
+        throw err;
+      }
       throw e;
+    }finally{
+      if(timer && typeof clearTimeout==='function') clearTimeout(timer);
+      if(this._abort===ctrl) this._abort=null;
     }
-    if(!accept || accept()) this._apply(d);
-    return d;
   }
   _now(){ return (typeof performance!=='undefined' && performance.now)
     ? performance.now() : Date.now(); }
@@ -77,13 +107,14 @@ class NativeAudioEngine {
   set src(u){
     u=String(u||'');
     if(u===this._url) return;
+    if(this._abort){ try{ this._abort.abort(); }catch(e){} this._abort=null; }
     this._srcSeq++; this._playSeq++;
     this._url=u; this._duration=0; this._current=0; this._ready=0;
     this._playing=false; this._ended=false; this._loading=null;
     this._rate=1; this._pitch=0; this._loop=false;
     this._loopStart=0; this._loopEnd=0;
     this._failed=false; this._recovering=false; this._recoverTries=0; this.lastError='';
-    this._stale=false; this._resyncing=false;
+    this._stale=false; this._resyncing=false; this._abort=null;
     this._stopPoll();
   }
   get duration(){ return this._duration; }
@@ -177,7 +208,7 @@ class NativeAudioEngine {
   }
   _recoverable(e){
     return !!e && (e.code==='helper_dead' || e.code==='helper_timeout'
-      || e.code==='helper_bad_response');
+      || e.code==='helper_bad_response' || e.code==='native_timeout');
   }
   _fatal(e){
     if(this._failed) return;
