@@ -311,13 +311,14 @@ hotkeys    macOS 全局快捷键
 ### static
 
 ```text
-05-audio       AudioEngine
+04-native-audio Swift helper facade
+05-audio       创建 NativeAudioEngine（不再创建 WebAudio）
 06-state       查看歌曲状态机
 10-app         状态、加载、波形、toast、主题
 11-vocals      人声任务
 12-library     歌单、多选、拖拽、导入
 20-editor      LRC 编辑 + picker + 行/时间/IME
-30-playback    时间语义、SoundTouch 切换、播放条、高亮、循环、播放模式
+30-playback    时间语义、播放条、高亮、循环、播放模式
 40-shortcuts   应用内快捷键分发
 ```
 
@@ -432,71 +433,34 @@ job.stage 是人声执行阶段。
 job 已经 running，VOC 仍可能是 queued。
 ```
 
-### 4.7 SoundTouch 变速
+### 4.7 原生变速 / 变调 / 循环
+
+播放只使用 Swift helper：
 
 ```text
-POST /api/soundtouch {uid, speed}
-  → routes._post_soundtouch
-  → service.soundtouch.info
-  → process:
-      ffmpeg 解码整首为 44.1kHz/stereo/PCM16
-      soundstretch -tempo=(speed-1)*100
-      原子写入 data/cache/soundtouch/<uid>-<speed>.wav
-  → 返回 {url, duration, bytes}
-
-POST /api/soundtouch/cancel {uid}
-  → service.soundtouch.cancel
-  → 标记该 uid 的取消代次
-  → 终止正在运行的 ffmpeg/soundstretch 进程组
-
-GET /audio/<uid>?st=<speed>
-  → 只读 soundtouch 缓存
-  → 未命中 404，不在 GET 中生成
+AVAudioPlayerNode
+→ AVAudioUnitTimePitch
+→ mainMixer
 ```
 
-前端：
+前端通过 `/api/native_audio` 发送：
 
 ```text
-速度 ≠ 1.0
-  → applySpeed()
-  → 目标优先当前播放歌曲，没有播放时才回退查看歌曲
-  → 记录源时间
-  → 生成/命中缓存
-  → commitAudio()
-  → seek 到处理后的时间
-
-速度 = 1.0
-  → 关闭 SoundTouch，播放原始音频
-  → 保持源时间
-
-真正切到另一首播放
-  → 取消旧 SoundTouch
-  → 速度回到 1.00×
-
-只切换查看歌曲
-  → 不取消、不重置当前播放的 SoundTouch
-```
-
-时间语义：
-
-```text
-source time  原始音频 / LRC / 波形 / 编辑器使用
-audio time   处理后音频 / AudioEngine.currentTime 使用
-
-audioTime  = sourceTime / speed
-sourceTime = audioTime * speed
+load / play / pause / seek / status / volume
+transform(rate, key)
+loop(start, end) / clear_loop
 ```
 
 约束：
 
 ```text
-预生成，不是实时 DSP
-生成请求带客户端 token，旧响应不能改当前歌曲
-后端按 uid 取消，不误杀新歌
-缓存按 mtime 做 2GB LRU
-thin 包内置 soundstretch，ffmpeg 需外部提供
-full 包内置 soundstretch + ffmpeg
+TimePitch 不改变源文件帧位置
+进度、波形、歌词、seek 仍使用 songTime
+单句循环由 scheduleBuffer(.loops) 完成
 ```
+
+旧 SoundTouch 后端和缓存接口仍保留，  
+但 native 播放路径不再调用它们。
 
 ## 5. 写入、并发与版本
 
@@ -596,8 +560,8 @@ lrcPayload() 仍然携带 trans
 改 nhlrc / 翻译 / offset / 数据归属
   → Python 领域测试
 
-改切歌 / 保存 / 音频时序 / SoundTouch 映射
-  → 前端 VM 测试 + SoundTouch 服务测试
+改切歌 / 保存 / 音频时序
+  → 前端 VM 测试 + native audio bridge 测试
 
 跨层交付
   → make test
@@ -630,13 +594,13 @@ topics/fingerprint.md      音频指纹与 uid
 topics/lyrics-matching.md  歌词搜索/过滤/配对
 topics/player-state.md     查看/播放/编辑状态
 topics/lrc-editor.md       LRC 编辑与保存
-topics/audio.md            WebAudio 播放
+topics/audio.md            Swift native 播放
 topics/vocals-jobs.md      人声任务与 job
 topics/library.md          曲库/歌单/导入
 topics/http-api.md         本机 HTTP API
 topics/development.md      开发/测试/检查器
 topics/packaging.md        打包
-变速维持原调功能/SoundTouch原调闭环.md  SoundTouch 流程 / 缺口 / 验收
+变速维持原调功能/SoundTouch原调闭环.md  SoundTouch 历史方案（不再参与播放）
 ```
 
 > 旧架构文档在 `docs/history/`，不作为当前基线。

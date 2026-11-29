@@ -93,7 +93,7 @@ full 里的 demucs 通过 app 的 --momo-demucs 子命令运行；
 Python 进程
   ├─ ThreadingHTTPServer（随机端口）
   ├─ pywebview 窗口
-  ├─ WebAudio 前端
+  ├─ Swift native 音频 helper
   └─ 全局热键（Carbon）
 ```
 
