@@ -168,9 +168,12 @@ def action(req: dict) -> dict:
                     "rate": float(req.get("rate") or 1),
                     "key": int(req.get("key") or 0)})
     elif act == "loop":
-        out = _cmd({"cmd": "loop",
-                    "start": float(req.get("start") or 0),
-                    "end": float(req.get("end") or 0)})
+        payload = {"cmd": "loop",
+                   "start": float(req.get("start") or 0),
+                   "end": float(req.get("end") or 0)}
+        if req.get("from") is not None:
+            payload["from"] = float(req.get("from") or 0)
+        out = _cmd(payload)
     elif act == "clear_loop":
         out = _cmd({"cmd": "clear_loop"})
     elif act == "status":
