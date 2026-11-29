@@ -24,6 +24,7 @@
 - Swift helper 增加原生单句循环（scheduleBuffer .loops）；native 模式不再依赖 JS
   轮询边界，循环边界按音频帧。
 - `/api/native_audio` 的 src 只接受 `/audio/<uid>`，不再允许任意本地路径。
+- Swift helper 在 quit/EOF 时显式停止 engine 并结束 activity。
 - 删除未使用的 `GET /api/native_audio`，只保留 POST 动作入口。
 - 波形拆成静态 peaks 缓存层 + 动态播放头，并将重绘节奏从 32ms 调整为 16ms。
 - 波形静态层增加左右各一屏 overscan；跟随播放时只平移裁剪，
