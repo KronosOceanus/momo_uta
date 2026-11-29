@@ -167,6 +167,7 @@ class H(BaseHTTPRequestHandler):
             return
         if p == "/":
             nonce = secrets.token_urlsafe(16)
+            # pywebview evaluate_js 通过页面 eval 执行，必须有 unsafe-eval。
             csp = ("default-src 'self'; base-uri 'none'; frame-ancestors 'none'; "
                    "object-src 'none'; script-src 'self' 'unsafe-eval' 'nonce-" + nonce + "'; "
                    "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "

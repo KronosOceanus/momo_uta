@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### 测试 / 文档
+
+- 新增 `make check-release`，检查 dist 版本、helper、签名和 zip。
+- 记录 CSP 必须保留 `unsafe-eval`（pywebview evaluate_js 依赖）。
+- 记录后端动态 import / 打包 hiddenimports 审计。
+
+### 清理
+
+- 删除工作区 `-pitch=2` 实验残留。
+
+## [Unreleased]
+
 ### 文档
 
 - 删除已被新架构取代的 SoundTouch 原调闭环文档，修正旧路径引用。
