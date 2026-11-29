@@ -52,6 +52,7 @@ class NativeAudioEngine {
     if(Number.isFinite(d.duration)) this._duration=d.duration;
     if(Number.isFinite(d.rate)) this._rate=d.rate;
     if(Number.isFinite(d.pitch)) this._pitch=d.pitch;
+    if(typeof d.loop==='boolean') this._loop=d.loop;
     if(Number.isFinite(d.current)){
       this._current=d.current; this._clockAt=this._now();
     }
@@ -66,7 +67,7 @@ class NativeAudioEngine {
     this._srcSeq++; this._playSeq++;
     this._url=u; this._duration=0; this._current=0; this._ready=0;
     this._playing=false; this._ended=false; this._loading=null;
-    this._rate=1; this._pitch=0;
+    this._rate=1; this._pitch=0; this._loop=false;
     this._failed=false; this._recovering=false; this._recoverTries=0; this.lastError='';
     this._stale=false; this._resyncing=false;
     this._stopPoll();
@@ -98,6 +99,22 @@ class NativeAudioEngine {
   }
   get playbackRate(){ return this._rate; }
   set playbackRate(v){ this.setTransform(+v || 1, this._pitch / 100).catch(()=>{}); }
+  setLoop(start, end){
+    const seq=this._srcSeq, url=this._url;
+    return this._queue(()=>{
+      if(seq!==this._srcSeq || url!==this._url) return null;
+      return this._call('loop',{start:Math.max(0,+start||0), end:Math.max(0,+end||0)},
+        ()=>seq===this._srcSeq && url===this._url);
+    });
+  }
+  clearLoop(){
+    const seq=this._srcSeq, url=this._url;
+    this._loop=false;
+    return this._queue(()=>{
+      if(seq!==this._srcSeq || url!==this._url) return null;
+      return this._call('clear_loop',{},()=>seq===this._srcSeq && url===this._url);
+    });
+  }
   setTransform(rate, key){
     const seq=this._srcSeq, url=this._url;
     this._rate=Math.max(0.5, Math.min(1.25, +rate || 1));

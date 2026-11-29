@@ -308,3 +308,15 @@ test('native audio sends rate and pitch through the transform command', async ()
   assert.equal(last.key, -2);
   assert.equal(engine.playbackRate, 0.8);
 });
+
+test('native audio sends loop and clear_loop commands', async () => {
+  const {engine, calls} = makeNativeEngine();
+  engine.src = '/audio/A';
+  await engine.preload();
+  await engine.setLoop(2, 4);
+  assert.equal(calls[calls.length - 1].body.action, 'loop');
+  assert.equal(calls[calls.length - 1].body.start, 2);
+  assert.equal(calls[calls.length - 1].body.end, 4);
+  await engine.clearLoop();
+  assert.equal(calls[calls.length - 1].body.action, 'clear_loop');
+});
