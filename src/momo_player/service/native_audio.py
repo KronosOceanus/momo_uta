@@ -13,6 +13,7 @@ import threading
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from ..core import diag
 from ..core import library as LIB
 from . import soundtouch as ST
 
@@ -20,6 +21,7 @@ _LOCK = threading.RLock()
 _PROC: subprocess.Popen | None = None
 _SEQ = 0
 _TIMEOUT = 2.0
+_ERR_THREAD: threading.Thread | None = None
 
 
 class NativeAudioError(RuntimeError):
@@ -40,8 +42,26 @@ def _helper_path() -> Path | None:
     return p if p.is_file() else None
 
 
+def _drain_stderr(p: subprocess.Popen) -> None:
+    try:
+        if not p.stderr:
+            return
+        for line in iter(p.stderr.readline, ""):
+            line = line.rstrip()
+            if line:
+                diag.log("native", line[:2000])
+    except (OSError, ValueError):
+        pass
+    finally:
+        try:
+            if p.stderr:
+                p.stderr.close()
+        except OSError:
+            pass
+
+
 def _start() -> subprocess.Popen:
-    global _PROC
+    global _PROC, _ERR_THREAD
     if _PROC and _PROC.poll() is None:
         return _PROC
     helper = _helper_path()
@@ -49,7 +69,9 @@ def _start() -> subprocess.Popen:
         raise NativeAudioError("helper_missing", "原生音频 helper 未构建")
     _PROC = subprocess.Popen(
         [str(helper)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL, text=True, bufsize=1, close_fds=True)
+        stderr=subprocess.PIPE, text=True, bufsize=1, close_fds=True)
+    _ERR_THREAD = threading.Thread(target=_drain_stderr, args=(_PROC,), daemon=True)
+    _ERR_THREAD.start()
     return _PROC
 
 
@@ -72,6 +94,12 @@ def _stop() -> None:
             p.wait(timeout=1)
         except subprocess.TimeoutExpired:
             p.kill()
+    for stream in (p.stdin, p.stdout, p.stderr):
+        try:
+            if stream:
+                stream.close()
+        except (OSError, ValueError):
+            pass
 
 
 atexit.register(_stop)
