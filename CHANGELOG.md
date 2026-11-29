@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### 测试
+
+- 增加普通 LRC 与 V2 的播放投影等价测试（行、时间、翻译、body、metadata）。
+
+## [Unreleased]
+
 ### 修复
 
 - 原生音频 status 增加 engine 状态；播放中 engine 停止时不再假装播放，提示重新播放。
