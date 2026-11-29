@@ -21,6 +21,8 @@
 - helper stderr 由后台线程排空并写入 app.log，AVAudioEngine/解码诊断不再丢失。
 - Swift helper 增加 AVAudioUnitTimePitch；native 模式下速度/key 直接实时处理，
   不再生成 SoundTouch WAV。
+- Swift helper 增加原生单句循环（scheduleBuffer .loops）；native 模式不再依赖 JS
+  轮询边界，循环边界按音频帧。
 - 波形拆成静态 peaks 缓存层 + 动态播放头，并将重绘节奏从 32ms 调整为 16ms。
 - 波形静态层增加左右各一屏 overscan；跟随播放时只平移裁剪，
   不再每帧重画 peaks，修复跟随失效。

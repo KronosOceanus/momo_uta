@@ -178,6 +178,12 @@ def action(req: dict) -> dict:
         out = _cmd({"cmd": "transform",
                     "rate": float(req.get("rate") or 1),
                     "key": int(req.get("key") or 0)})
+    elif act == "loop":
+        out = _cmd({"cmd": "loop",
+                    "start": float(req.get("start") or 0),
+                    "end": float(req.get("end") or 0)})
+    elif act == "clear_loop":
+        out = _cmd({"cmd": "clear_loop"})
     elif act == "status":
         out = _cmd({"cmd": "status"})
     elif act == "stop":

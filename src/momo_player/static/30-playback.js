@@ -36,9 +36,21 @@ function syncLoopBtn(){
   b.textContent = '单句循环：' + (NH.loop ? '开' : '关');
   b.classList.toggle('on', NH.loop);
 }
+function syncNativeLoop(){
+  if(!NH.au || !NH.au.isNative || typeof NH.au.setLoop!=='function') return;
+  if(!NH.loop){ NH.au.clearLoop?.().catch(()=>{}); return; }
+  const items=navItems();
+  const at=items.findIndex(x=>x.i===NH.LOOP_ROW);
+  if(at<0) return;
+  const start=items[at].t;
+  const end=(at+1<items.length) ? items[at+1].t : start+8;
+  NH.au.setLoop(start, Math.min(end, NH.au.duration || end)).catch(e=>{
+    NH.reportClientError?.('native_loop', e.message, '', {start, end});
+  });
+}
 function closeLineLoop(){
   if(!NH.loop) return;
-  NH.loop=false; NH.LOOP_ROW=-1; syncLoopBtn();
+  NH.loop=false; NH.LOOP_ROW=-1; syncLoopBtn(); syncNativeLoop();
 }
 NH.closeLineLoop = closeLineLoop;
 NH.syncPlayControls = syncPlayControls;
@@ -198,6 +210,7 @@ async function seekPrecise(t){
     if(NH.au.readyState<3) await onceEvent('canplay', UI.canplay_wait_ms||900);
     if(!current()) return false;
     if(NH.SEEK_WAS_PLAYING) await NH.au.play().catch(()=>{});
+    if(NH.loop) syncNativeLoop();
     paintTransport();
     return true;
   } finally {
@@ -230,6 +243,7 @@ async function seekPlayback(t){
     if(NH.au.readyState<3) await onceEvent('canplay', UI.canplay_wait_ms||900);
     if(!current()) return false;
     if(NH.SEEK_WAS_PLAYING) await NH.au.play().catch(()=>{});
+    if(NH.loop) syncNativeLoop();
     paintTransport();
     return true;
   } finally {
@@ -247,7 +261,7 @@ function seekIdx(i){
   const t=Math.max(0, lineT(l));
   seekPrecise(NH.audioTime(t));                              // 是否续播由 seekPrecise 自己判断
   highlight(i);
-  if(NH.loop && !isMetaLine(viewLines()[i])) NH.LOOP_ROW=i;
+  if(NH.loop && !isMetaLine(viewLines()[i])){ NH.LOOP_ROW=i; syncNativeLoop(); }
   if(NH.VIEW_MODE==='lrc'){ NH.ESEL=i; NH.SEL.clear(); NH.paintSelection(); }
 }
 function selectLine(i){
@@ -331,7 +345,8 @@ NH.au.ontimeupdate=()=>{
                       : (el && el.classList.contains('on'));
     if(i!==NH.CUR || !lit) highlight(i);
   }
-  if(NH.loop && NH.LOOP_ROW>=0){              // 单句循环：锚定开启时的那一行
+  if(NH.loop && NH.LOOP_ROW>=0 && !(NH.au && NH.au.isNative)){
+    // WebAudio 兜底；native 循环由 Swift scheduleBuffer(.loops) 处理。
     const items=navItems();
     const at=items.findIndex(x=>x.i===NH.LOOP_ROW);
     if(at>=0){
@@ -977,6 +992,7 @@ document.getElementById('loop').onclick=async()=>{
     NH.LOOP_ROW = hit? hit.i : -1;
   }
   syncLoopBtn();
+  syncNativeLoop();
 };
 
 // ── 播放模式：列表循环 / 单曲循环 / 随机播放 ──────────
