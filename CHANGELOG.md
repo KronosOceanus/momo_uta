@@ -30,6 +30,7 @@
 - play / pause / toggle / volume / muted 收口到 Playback API，UI 不再直接写 transport。
 - 单句循环中 seek 时循环窗口跟随目标位置平移，目标位置生效。
 - 单句循环支持 lead-in：从当前位置继续播到句尾，再从当前循环起点循环，不会点开就跳回句首。
+- 修复 Python bridge 丢失 loop 的 `from` 参数，开启循环时能真正从当前位置 lead-in。
 - 新增 `07-playback.js`：播放快照、统一 seek、进度/波形共用一个 rAF；
   进度条、波形、快捷键和歌词行定位改走 Playback API。
 - 删除旧 `seekPrecise/seekPlayback`，seek 完整收口到 `07-playback.seekSong`。

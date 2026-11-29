@@ -45,6 +45,15 @@ class NativeAudioBridgeTest(unittest.TestCase):
             with self.assertRaises(KeyError):
                 AUDIO._resolve(f.name)
 
+
+    def test_loop_forwards_lead_in_position(self):
+        with mock.patch.object(AUDIO, "_cmd", return_value={"ok": True}) as cmd:
+            AUDIO.action({"action": "loop", "start": 2, "end": 4, "from": 2.4})
+        payload = cmd.call_args.args[0]
+        self.assertEqual(payload["start"], 2)
+        self.assertEqual(payload["end"], 4)
+        self.assertEqual(payload["from"], 2.4)
+
     def test_unknown_action_does_not_start_helper(self):
         result = AUDIO.action({"action": "nope"})
         self.assertFalse(result["ok"])
