@@ -606,7 +606,7 @@ check_js.py
 本文只保留边界。字段、流程和实现细节看各专题：
 
 ```text
-歌词数据模型.md          单一行模型设计
+topics/歌词数据模型.md     单一行模型设计
 topics/nhlrc.md            歌词文件格式
 topics/nhlrc-token-ids.md  行/token 身份升级
 topics/cache.md            缓存/持久化
@@ -614,6 +614,7 @@ topics/fingerprint.md      音频指纹与 uid
 topics/lyrics-matching.md  歌词搜索/过滤/配对
 topics/player-state.md     查看/播放/编辑状态
 topics/lrc-editor.md       LRC 编辑与保存
+topics/snapshot.md         歌词快照与备份
 topics/audio.md            Swift native 播放
 topics/vocals-jobs.md      人声任务与 job
 topics/library.md          曲库/歌单/导入

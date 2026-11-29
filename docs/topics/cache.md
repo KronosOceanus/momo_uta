@@ -46,7 +46,6 @@ data/curated、data/lyrics、data/config.json
 | `data/cache/library_index.json` | 文件路径 | `library_index` | size/mtime / 删 | 重新扫库 |
 | `data/cache/fingerprints.json` | 文件路径 | `fingerprint` | size/mtime / 删 | 重新算指纹 |
 | `data/vocals/<uid>/` | uid | `vocals` | 完整性清理 / 2GB LRU | 重新 demucs（很贵） |
-| `data/cache/soundtouch/*.wav` | uid + speed | `soundtouch` | 损坏校验 / 2GB LRU | 重新生成 |
 | `data/tmp/` | 进程/任务 | 各任务 | 任务结束 / 启动清理 | 无 |
 
 ## 3. 歌词缓存
@@ -297,5 +296,5 @@ annotations：旧 VERSION、损坏 JSON、超过 90 天
 lyrics：过期负缓存、超过 180 天的正缓存
 ```
 
-SoundTouch / vocals 由各自模块的容量 LRU 处理。  
+vocals 由独立模块的容量 LRU 处理。  
 其余缓存仍可用 `make clean-cache` 手动清空。

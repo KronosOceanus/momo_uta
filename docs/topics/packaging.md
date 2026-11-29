@@ -32,10 +32,10 @@
 
 ```text
 产物：
-  dist/thin/momo-uta-thin.app   ~461 MB
-  dist/full/momo-uta-full.app   ~1.7 GB
-  dist/momo-uta-thin.zip        ~88 MB
-  dist/momo-uta-full.zip        ~284 MB
+  dist/thin/momo-uta-thin.app   ~231 MB
+  dist/full/momo-uta-full.app   ~860 MB
+  dist/momo-uta-thin.zip        ~97 MB
+  dist/momo-uta-full.zip        ~288 MB
   dist/VERSIONS.txt
 ```
 
@@ -71,8 +71,8 @@ pyproject 不注册 console script，避免安装出一个不可用的 momo-uta 
 
 | 版本 | 文件 | 内容 | 体积 |
 |---|---|---|---|
-| thin | `momo-uta-thin.app` | 播放器 + 歌词 + LRC + 翻译 + 外部 demucs / ffmpeg | ~461 MB |
-| full | `momo-uta-full.app` | thin + demucs + torch + ffmpeg | ~1.7 GB |
+| thin | `momo-uta-thin.app` | 播放器 + 歌词 + LRC + 翻译 + 外部 demucs / ffmpeg | ~231 MB |
+| full | `momo-uta-full.app` | thin + demucs + torch + ffmpeg | ~860 MB |
 
 ```text
 两者共享同一份用户数据：
@@ -162,13 +162,13 @@ full 会在构建时查找 ffmpeg：MOMO_FFMPEG、PATH、/opt/homebrew/bin、/us
 当前实际产物：
 
 ```text
-thin.app    ~461 MB
-full.app    ~1.7 GB
+thin.app    ~231 MB
+full.app    ~860 MB
 ```
 
 ```text
-thin.zip    ~88 MB
-full.zip    ~284 MB
+thin.zip    ~97 MB
+full.zip    ~288 MB
 ```
 
 ```text

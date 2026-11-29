@@ -128,6 +128,7 @@ docs/topics/fingerprint.md    音频指纹
 docs/topics/lyrics-matching.md 歌词匹配
 docs/topics/player-state.md   播放器状态
 docs/topics/lrc-editor.md     LRC 编辑器
+docs/topics/snapshot.md       歌词快照与备份
 docs/topics/audio.md          音频引擎
 docs/topics/vocals-jobs.md    人声与 job
 docs/topics/library.md        曲库、歌单、导入
@@ -137,6 +138,6 @@ docs/topics/packaging.md      打包
 CHANGELOG.md                    版本记录
 THIRD_PARTY_NOTICES.md          第三方许可证
 docs/topics/歌词数据模型.md     单一行模型
-docs/项目整理/代码审查.md        待处理代码问题
+docs/项目整理/代码架构审计-2026-11-29.md  代码/架构审计
 docs/TODO.md                    长期优化方向
 ```
