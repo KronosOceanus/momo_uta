@@ -97,3 +97,17 @@ test('playback owns toggle, volume, and mute', async () => {
   assert.equal(nh.playback.getMuted(), true);
   assert.equal(nh.playback.toggleMuted(), false);
 });
+
+test('playback seek inside loop shifts the loop to the seek target', async () => {
+  const nh = playback();
+  nh.loop = true;
+  nh.au._loop = true;
+  nh.au._loopStart = 2;
+  nh.au._loopEnd = 4;
+  let loop = null;
+  nh.au.setLoop = (a, b) => { loop = [a, b]; return Promise.resolve(true); };
+  const ok = await nh.playback.seekSong(3);
+  assert.equal(ok, true);
+  assert.deepEqual(loop, [3, 5]);
+  assert.equal(nh.au.currentTime, 3);
+});
