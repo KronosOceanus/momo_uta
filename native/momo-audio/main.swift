@@ -285,6 +285,15 @@ final class MomoAudio {
         return statusLocked()
     }
 
+    private func shutdownLocked() {
+        player.stop()
+        playing = false
+        loopActive = false
+        loopBuffer = nil
+        keepAwakeLocked(false)
+        engine.stop()
+    }
+
     func load(path: String) -> [String: Any] {
         state.sync { loadLocked(path) }
     }
@@ -324,6 +333,10 @@ final class MomoAudio {
     func stop() -> [String: Any] {
         state.sync { stopLocked() }
     }
+
+    func shutdown() {
+        state.sync { shutdownLocked() }
+    }
 }
 
 func emit(_ obj: [String: Any]) {
@@ -349,6 +362,7 @@ if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "play" {
             }
         }
     }
+    audio.shutdown()
     exit(0)
 }
 
@@ -393,8 +407,10 @@ while let line = readLine() {
         reply(audio.stop())
     case "quit":
         reply(audio.stop())
+        audio.shutdown()
         exit(0)
     default:
         reply(["ok": false, "error": "unknown command"])
     }
 }
+audio.shutdown()
