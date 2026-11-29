@@ -17,6 +17,7 @@ function makeNativeEngine(fetchImpl) {
       })};
     }),
     setInterval() { return 0; }, clearInterval() {},
+    setTimeout() { return 0; }, clearTimeout() {},
   };
   vm.runInNewContext(fs.readFileSync('src/momo_player/static/04-native-audio.js', 'utf8'), ctx);
   return {engine: new ctx.window.NH.NativeAudioEngine(), calls};
@@ -218,4 +219,16 @@ test('native audio surfaces a stopped output engine', () => {
   assert.equal(engine.paused, true);
   assert.equal(errors, 1);
   assert.match(engine.lastError, /音频输出/);
+});
+
+test('native audio request times out and releases the queue', async () => {
+  const ctx = {
+    window: {__MOMO_TOKEN: 't'},
+    fetch: () => new Promise(() => {}),
+    setInterval() { return 0; }, clearInterval() {},
+    setTimeout(fn) { fn(); return 1; }, clearTimeout() {},
+  };
+  vm.runInNewContext(fs.readFileSync('src/momo_player/static/04-native-audio.js', 'utf8'), ctx);
+  const engine = new ctx.window.NH.NativeAudioEngine();
+  await assert.rejects(engine._call('status'), /超时/);
 });
