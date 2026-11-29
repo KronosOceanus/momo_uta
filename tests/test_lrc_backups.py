@@ -44,3 +44,33 @@ class TestLrcBackups(unittest.TestCase):
                 res = LRF.restore_backup(audio, snapshots_only=True)
                 self.assertTrue(res["ok"])
                 self.assertEqual(LRF.load_rows(audio)["rows"][0]["text"], "B")
+
+    def test_snapshot_status_uses_creation_time(self):
+        import os
+        import time
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audio = root / "曲.mp3"
+            audio.touch()
+            with patch.object(LRF, "LYRICS", root / "lyrics"):
+                self.assertTrue(LRF.save_rows(audio, rows("A"))["ok"])
+                path = LRF.store_path(audio)
+                old = time.time() - 3600
+                os.utime(path, (old, old))
+                self.assertTrue(LRF.snapshot_current(audio, reason="test")["ok"])
+                st = LRF.backup_status(audio, snapshots_only=True)
+                self.assertTrue(st["exists"])
+                self.assertLess(abs(st["mtime"] - time.time()), 5)
+
+    def test_snapshot_keeps_only_five(self):
+        import time
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audio = root / "曲.mp3"
+            audio.touch()
+            with patch.object(LRF, "LYRICS", root / "lyrics"):
+                self.assertTrue(LRF.save_rows(audio, rows("A"))["ok"])
+                for i in range(7):
+                    self.assertTrue(LRF.snapshot_current(audio, reason=f"test-{i}")["ok"])
+                    time.sleep(0.003)
+                self.assertEqual(len(LRF.snapshot_candidates(audio)), 5)
