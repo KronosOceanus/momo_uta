@@ -310,6 +310,9 @@ async function overwriteLrc(){
   const d=await NH.api('/api/lrc',{action:'load', uid:song.uid});
   if(!d.ok){ NH.done('读取最新歌词失败：'+(d.error||'未知错误')); return false; }
   if(NH.S!==song) return false;
+  const snap=await NH.api('/api/lrc',{action:'snapshot', uid:song.uid, reason:'overwrite'});
+  if(!snap.ok){ NH.done('无法创建快照，已取消覆盖'); return false; }
+  if(NH.S!==song) return false;
   NH.LRC_VERSION=d.version||null;
   NH.LRC_CONFLICT=false;
   NH.EDIRTY=true;
@@ -843,11 +846,11 @@ document.getElementById('lrcreset').onclick=async()=>{
   try{
     const st=await NH.api('/api/lrc',{action:'backup', uid:song.uid});
     if(NH.S!==song || NH.VIEW_MODE!=='lrc' || NH.LRC_LOCKED) return;
-    if(!st.exists){ NH.done('没有备份（首次保存时才会生成）'); return; }
+    if(!st.exists){ NH.done('没有快照（导入/删除/恢复/覆盖前才会生成）'); return; }
     const when=new Date(st.mtime*1000).toLocaleString();
-    if(!await NH.uiConfirm('恢复到这个备份？', `${when} · ${st.lines} 行\n当前编辑内容会丢失`, true)) return;
+    if(!await NH.uiConfirm('恢复到这个快照？', `${when} · ${st.lines} 行\n当前编辑内容会丢失`, true)) return;
     await replaceLrc({action:'restore', uid:song.uid}, '恢复中…',
-      res=>`已恢复最初版本（${res.lines} 行）`);
+      res=>`已恢复快照（${res.lines} 行）`);
   }catch(err){ NH.done('恢复失败：'+err.message); }
 };
 document.getElementById('lrcsave').onclick=async()=>{

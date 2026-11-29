@@ -346,6 +346,11 @@ def _reset_v2(item: dict, expected_version=None) -> dict | None:
         except Exception as e:
             diag.log("annotate", f"重置读音失败：{e}")
             return {"ok": False, "error": "重置读音失败"}
+    snap = LRC.snapshot_current(item["file"], item.get("uid"),
+                                item["title"], item.get("artist", ""),
+                                reason="reset_readings")
+    if not snap.get("ok") and LRC.exists(item["file"], item.get("uid")):
+        return {"ok": False, "error": "无法创建快照，已取消重置读音"}
     res = LRC.save_rows(item["file"], rows, uid=item.get("uid"),
                         title=item["title"], artist=item.get("artist", ""),
                         expected_version=expected_version,

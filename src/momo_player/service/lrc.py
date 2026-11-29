@@ -65,10 +65,15 @@ def lrc_action(req):
     if act == "persist":
         return persist_cache(item, expected_version=req.get("version"))
     if act == "backup":
-        return LRC.backup_status(item["file"], uid, title, artist)
+        return LRC.backup_status(item["file"], uid, title, artist,
+                                 snapshots_only=True)
+    if act == "snapshot":
+        return LRC.snapshot_current(item["file"], uid, title, artist,
+                                    reason=str(req.get("reason") or "manual"))
     if act == "restore":
         res = LRC.restore_backup(item["file"], uid, title, artist,
-                                 expected_version=req.get("version"))
+                                 expected_version=req.get("version"),
+                                 snapshots_only=True)
         if res.get("ok"):
             try:
                 LIB.refresh(item.get("uid"), flush=False)
