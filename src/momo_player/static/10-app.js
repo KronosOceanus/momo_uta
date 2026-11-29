@@ -266,6 +266,7 @@ function drawWaveFrame(){
   const perPx=v.span/w;
   const x=Math.round((waveTime()-v.start)/perPx);
   cx.strokeStyle=waveColors().play; cx.beginPath(); cx.moveTo(x+0.5,0); cx.lineTo(x+0.5,h); cx.stroke();
+  NH.DRAWN={start:v.start, span:v.span};   // 点击映射必须用屏幕当前窗口，不是静态缓存窗口
 }
 function drawWave(){
   if(!drawWaveStatic(viewStart())){ return; }
@@ -343,7 +344,7 @@ cv.addEventListener('click', e=>{
   if(!NH.WAVE || e.button===2) return;
   const r=cv.getBoundingClientRect();
   const ratio=Math.max(0, Math.min(1,(e.clientX-r.left)/r.width));
-  const v=NH.DRAWN || viewStart();                 // 所见即所得
+  const v=viewStart();                             // 点击时以当前屏幕窗口为准
   const t=Math.round((v.start + ratio*v.span)*100)/100;
   setWaveMarker(t, true);
   if(NH.isSelfPlaying()) NH.seekPrecise(audioTime(t));

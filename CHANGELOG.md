@@ -15,6 +15,8 @@
 - 波形拆成静态 peaks 缓存层 + 动态播放头，并将重绘节奏从 32ms 调整为 16ms。
 - 波形静态层增加左右各一屏 overscan；跟随播放时只平移裁剪，
   不再每帧重画 peaks，修复跟随失效。
+- 波形点击改用当前屏幕窗口映射，并在播放帧更新 `NH.DRAWN`；
+  跟随中点击不再按静态缓存窗口计算，避免 seek 位置偏移。
 - 新增 `native/momo-audio` Swift 音频引擎、IPC、Python bridge 和前端 facade。
 - 打包时把 `momo-audio` 放入 `Contents/Helpers` 并单独签名。
 
