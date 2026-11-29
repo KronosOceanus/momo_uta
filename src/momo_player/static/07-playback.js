@@ -22,6 +22,9 @@ function snapshot(){
 function currentSongTime(){ return snapshot().songTime; }
 function currentDuration(){ return snapshot().duration; }
 let seekSeq=0;
+let desiredPlaying=false;
+let seekDepth=0;
+let internalPause=false;
 function waitEvent(name, ms){
   return new Promise(resolve=>{
     let done=false;
@@ -41,10 +44,16 @@ async function seekSong(t){
   const target=Math.max(0, +t || 0);
   const seq=++seekSeq;
   const url=au.src;
-  const wasPlaying=!au.paused;
+  if(seekDepth===0) desiredPlaying=!au.paused;
+  const wantPlaying=desiredPlaying;
+  seekDepth++;
   const same=()=>seq===seekSeq && au.src===url;
   try{
-    if(wasPlaying) au.pause();
+    if(wantPlaying){
+      internalPause=true;
+      au.pause();
+      internalPause=false;
+    }
     await au.preload();
     if(!same()) return false;
     if(au.readyState<1) await waitEvent('canplay', 900);
@@ -53,17 +62,20 @@ async function seekSong(t){
     au.currentTime=target;
     await seeked;
     if(!same()) return false;
-    if(wasPlaying) await au.play().catch(()=>{});
+    if(wantPlaying) await au.play().catch(()=>{});
     if(!same()) return false;
     if(NH.loop && typeof NH.syncNativeLoop==='function') NH.syncNativeLoop();
     if(typeof NH.paintTransport==='function') NH.paintTransport();
     return true;
   }catch(e){
     return false;
+  }finally{
+    seekDepth--;
+    if(seekDepth===0) desiredPlaying=!au.paused;
   }
 }
-function play(){ return NH.au ? NH.au.play() : Promise.resolve(); }
-function pause(){ if(NH.au) NH.au.pause(); }
+function play(){ desiredPlaying=true; return NH.au ? NH.au.play() : Promise.resolve(); }
+function pause(){ desiredPlaying=false; if(NH.au) NH.au.pause(); }
 function setLoop(start,end){ return NH.au?.setLoop ? NH.au.setLoop(start,end) : Promise.resolve(false); }
 function clearLoop(){ return NH.au?.clearLoop ? NH.au.clearLoop() : Promise.resolve(false); }
 function setTransform(rate,key){ return NH.au?.setTransform ? NH.au.setTransform(rate,key) : Promise.resolve(false); }
@@ -93,6 +105,10 @@ function bind(){
   if(!NH.au) return;
   ['play','playing','seeked','loadedmetadata'].forEach(ev=>NH.au.addEventListener(ev,kick));
   ['pause','ended','emptied'].forEach(ev=>NH.au.addEventListener(ev,stop));
+  NH.au.addEventListener('play',()=>{ if(seekDepth===0) desiredPlaying=true; });
+  NH.au.addEventListener('pause',()=>{
+    if(seekDepth===0 && !internalPause) desiredPlaying=false;
+  });
   if(typeof window!=='undefined' && window.addEventListener)
     window.addEventListener('focus',kick);
   if(typeof document!=='undefined' && document.addEventListener)

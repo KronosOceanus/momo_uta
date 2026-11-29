@@ -5,6 +5,7 @@ const test = require('node:test');
 
 function playback() {
   const handlers = {};
+  const emit = type => { for (const fn of handlers[type] || []) fn(); };
   const au = {
     duration: 10, paused: false, ended: false, playbackRate: 1,
     readyState: 4, src: '/audio/A', lastError: '',
@@ -13,8 +14,8 @@ function playback() {
       handlers[type] = (handlers[type] || []).filter(x => x !== fn);
     },
     preload() { return Promise.resolve(); },
-    play() { this.paused = false; return Promise.resolve(); },
-    pause() { this.paused = true; },
+    play() { this.paused = false; emit('play'); return Promise.resolve(); },
+    pause() { this.paused = true; emit('pause'); },
     setLoop() { return Promise.resolve(true); },
     clearLoop() { return Promise.resolve(true); },
     setTransform() { return Promise.resolve(true); },
@@ -71,4 +72,13 @@ test('playback loop and transform delegate to transport', async () => {
   await nh.playback.setTransform(0.8, -2);
   assert.deepEqual(loop, [2, 4]);
   assert.deepEqual(transform, [0.8, -2]);
+});
+
+test('native seek keeps playing when two seeks overlap', async () => {
+  const nh = playback();
+  const a = nh.playback.seekSong(2);
+  const b = nh.playback.seekSong(5);
+  await Promise.all([a, b]);
+  assert.equal(nh.au.currentTime, 5);
+  assert.equal(nh.au.paused, false);
 });
