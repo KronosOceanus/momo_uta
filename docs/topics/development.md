@@ -21,6 +21,7 @@ make clean-cache   # lyrics / wave / annotations
 make clean-index   # library_index / fingerprints
 make clean-vocals  # vocals / tmp vocals
 make clean-tmp     # data/tmp
+make check-release # 检查 dist/ 里 thin/full 的版本/helper/签名/zip
 ```
 
 ## 1. 安装
