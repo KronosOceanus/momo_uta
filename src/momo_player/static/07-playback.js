@@ -25,17 +25,20 @@ let seekSeq=0;
 let desiredPlaying=false;
 let seekDepth=0;
 let internalPause=false;
-function waitEvent(name, ms){
+function waitEvent(name, ms, au){
+  au=au || NH.au;
   return new Promise(resolve=>{
-    let done=false;
+    let done=false, timer=0;
+    const onEvent=()=>finish(true);
     const finish=(ok=false)=>{
       if(done) return;
       done=true;
-      NH.au.removeEventListener(name, finish);
+      if(timer && typeof clearTimeout==='function') clearTimeout(timer);
+      au.removeEventListener(name, onEvent);
       resolve(ok);
     };
-    NH.au.addEventListener(name, ()=>finish(true));
-    setTimeout(()=>finish(false), ms);
+    au.addEventListener(name, onEvent);
+    timer=setTimeout(()=>finish(false), ms);
   });
 }
 function seekFailed(e, timeout){
@@ -46,7 +49,7 @@ function seekFailed(e, timeout){
 async function seekSong(t){
   const au=NH.au;
   if(!au) return false;
-  const target=Math.max(0, +t || 0);
+  let target=Math.max(0, +t || 0);
   const seq=++seekSeq;
   const url=au.src;
   if(seekDepth===0) desiredPlaying=!au.paused;
@@ -61,14 +64,16 @@ async function seekSong(t){
     }
     await au.preload();
     if(!same()) return false;
-    if(au.readyState<1 && !await waitEvent('canplay',900)){
+    if(au.readyState<1 && !await waitEvent('canplay',900,au)){
       if(same()) seekFailed(null,true);
       return false;
     }
     if(!same()) return false;
+    const duration=Math.max(0, +au.duration || 0);
+    if(duration > 0) target=Math.min(target, duration);
     const loopWasActive=!!(NH.loop && au._loop && au._loopEnd > au._loopStart);
     const loopSpan=loopWasActive ? au._loopEnd-au._loopStart : 0;
-    const seeked=waitEvent('seeked', 900);
+    const seeked=waitEvent('seeked', 900, au);
     let seekPromise=null;
     if(typeof au.seek==='function') seekPromise=au.seek(target);
     else au.currentTime=target;
@@ -81,8 +86,12 @@ async function seekSong(t){
     if(!same()) return false;
     if(loopWasActive){
       const end=Math.min(au.duration || (target+loopSpan), target+loopSpan);
-      await setLoop(target,end,target);
-      if(!same()) return false;
+      if(end > target + 0.05){
+        await setLoop(target,end,target);
+        if(!same()) return false;
+      }else{
+        NH.closeLineLoop?.();
+      }
     }
     if(wantPlaying) await au.play();
     if(!same()) return false;
@@ -144,11 +153,15 @@ function frame(ts){
     if(NH.WAVE && NH.VIEW_MODE==='lrc' && NH.isSelfPlaying?.()
        && typeof NH.drawWaveFrame==='function') NH.drawWaveFrame();
   }
-  raf=requestAnimationFrame(frame);
+  if(typeof requestAnimationFrame==='function' && raf===0)
+    raf=requestAnimationFrame(frame);
 }
 function kick(){
   if(!NH.au || NH.au.paused || raf) return;
-  if(typeof requestAnimationFrame==='function') raf=requestAnimationFrame(frame);
+  if(typeof requestAnimationFrame==='function'){
+    last=0;
+    raf=requestAnimationFrame(frame);
+  }
 }
 function bind(){
   if(!NH.au) return;
