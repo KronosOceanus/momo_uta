@@ -277,15 +277,22 @@ class NativeAudioEngine {
   seek(t){
     const seq=this._srcSeq, url=this._url;
     const v=Math.max(0, Math.min(this._duration||Infinity, +t||0));
-    if(seq!==this._srcSeq || url!==this._url) return;
+    if(seq!==this._srcSeq || url!==this._url) return Promise.resolve(null);
     this._stale=false;
     this._current=v; this._clockAt=this._now();
-    this._queue(()=>{
+    const p=this._queue(()=>{
       if(seq!==this._srcSeq || url!==this._url) return null;
       return this._call('seek',{seconds:v},
         ()=>seq===this._srcSeq && url===this._url);
-    }).catch(()=>{});
+    }).catch(e=>{
+      if(seq===this._srcSeq && url===this._url){
+        this.lastError=(e && e.message) || 'seek failed';
+        this._fatal(e);
+      }
+      throw e;
+    });
     this._emit('seeked');
+    return p;
   }
   _startPoll(){
     if(this._poll) return;

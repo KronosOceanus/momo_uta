@@ -49,9 +49,13 @@ function player() {
     setTimeout() {}, clearTimeout() {}, messages: [],
     fetch(path, options) {
       // native helper 在测试环境不存在；返回一个 paused 快照，不参与请求断言。
-      if (path === '/api/native_audio') return Promise.resolve({ok: true,
-        json: async () => ({ok: true, state: 'paused', current: 0, duration: 10,
-          volume: 1, rate: 1, pitch: 0, loop: false, ended: false})});
+      if (path === '/api/native_audio') {
+        const body = JSON.parse(options && options.body || '{}');
+        return Promise.resolve({ok: true,
+          json: async () => ({ok: true, state: 'paused',
+            current: body.action === 'seek' ? (body.seconds || 0) : 0,
+            duration: 10, volume: 1, rate: 1, pitch: 0, loop: false, ended: false})});
+      }
       // 播放引擎预载 / 人声状态请求不参与断言（测试环境没有这些后端）
       if (path.startsWith('/audio/')) return Promise.resolve({ok: false, status: 404,
         arrayBuffer: async () => new ArrayBuffer(0)});
@@ -733,8 +737,8 @@ test('second-row follows view only when viewing the playing song', () => {
 test('transport seek works while viewing another song', async () => {
   const p = player();
   p.run(`S={idx:'1',uid:'b',title:'B',artist:'x',lines:[]};
-         PLAYING_UID='a'; window.NH.au._dur=10; window.NH.au._ready=4;
-         window.NH.au._offset=0;`);
+         PLAYING_UID='a'; window.NH.au._duration=10; window.NH.au._ready=4;
+         window.NH.au._url='/audio/a';`);
   await p.run('window.NH.playback.seekSong(5)');
   assert.equal(p.run('window.NH.au.currentTime'), 5);
   assert.equal(p.run('S.uid'), 'b');
