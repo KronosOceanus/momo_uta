@@ -102,6 +102,9 @@ def _cmd(payload: dict) -> dict:
             _stop()
             raise NativeAudioError("helper_bad_response",
                                    "原生音频 helper 返回非法 JSON") from e
+        if "id" in out and out.get("id") != req["id"]:
+            _stop()
+            raise NativeAudioError("helper_bad_response", "原生音频响应 id 不匹配")
         if not out.get("ok"):
             raise NativeAudioError("native_error",
                                    out.get("error") or "原生音频操作失败")

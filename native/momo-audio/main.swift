@@ -249,28 +249,34 @@ while let line = readLine() {
         emit(["ok": false, "error": "bad json"])
         continue
     }
+    let requestId = obj["id"] as? NSNumber
+    func reply(_ payload: [String: Any]) {
+        var out = payload
+        if let requestId { out["id"] = requestId }
+        emit(out)
+    }
     switch cmd {
     case "load":
         guard let path = obj["path"] as? String else {
-            emit(["ok": false, "error": "missing path"]); continue
+            reply(["ok": false, "error": "missing path"]); continue
         }
-        emit(audio.load(path: path))
+        reply(audio.load(path: path))
     case "play":
-        emit(audio.play())
+        reply(audio.play())
     case "pause":
-        emit(audio.pause())
+        reply(audio.pause())
     case "seek":
-        emit(audio.seek((obj["seconds"] as? NSNumber)?.doubleValue ?? 0))
+        reply(audio.seek((obj["seconds"] as? NSNumber)?.doubleValue ?? 0))
     case "volume":
-        emit(audio.setVolume((obj["value"] as? NSNumber)?.doubleValue ?? 1))
+        reply(audio.setVolume((obj["value"] as? NSNumber)?.doubleValue ?? 1))
     case "status":
-        emit(audio.status())
+        reply(audio.status())
     case "stop":
-        emit(audio.stop())
+        reply(audio.stop())
     case "quit":
-        emit(audio.stop())
+        reply(audio.stop())
         exit(0)
     default:
-        emit(["ok": false, "error": "unknown command"])
+        reply(["ok": false, "error": "unknown command"])
     }
 }
