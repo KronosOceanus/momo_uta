@@ -13,6 +13,7 @@
 - Swift 原生音频改用 AVAudioPlayerNode 的 render time 计算 currentTime，
   状态读写走串行队列；不再使用 Date 作为时间源。
 - Swift helper 指定 macOS 12 deployment target，与 app 的最低系统版本保持一致。
+- 播放时用 requestAnimationFrame 刷新播放条；进度条和时间文字不再只有 10Hz。
 - 波形拆成静态 peaks 缓存层 + 动态播放头，并将重绘节奏从 32ms 调整为 16ms。
 - 波形静态层增加左右各一屏 overscan；跟随播放时只平移裁剪，
   不再每帧重画 peaks，修复跟随失效。

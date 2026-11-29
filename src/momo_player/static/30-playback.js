@@ -401,6 +401,32 @@ function seekToClientX(x){
     NH.au.addEventListener(ev, ()=>{ paintTransport(); if(ev==='loadedmetadata') paintTicks(); }));
 })();
 
+// 播放时用 rAF 平滑进度条；status 轮询仍保持 100ms，不增加 HTTP 频率。
+(function transportTicker(){
+  let raf=0;
+  const stop=()=>{
+    if(raf && typeof cancelAnimationFrame==='function') cancelAnimationFrame(raf);
+    raf=0;
+  };
+  const frame=()=>{
+    raf=0;
+    if(NH.PLAYING_UID===null || NH.PLAYING_UID===undefined || !NH.au || NH.au.paused) return;
+    paintTransport();
+    if(typeof requestAnimationFrame==='function') raf=requestAnimationFrame(frame);
+  };
+  const kick=()=>{
+    if(!NH.au || NH.au.paused) return;
+    if(!raf && typeof requestAnimationFrame==='function') raf=requestAnimationFrame(frame);
+  };
+  ['play','playing','loadedmetadata','seeked'].forEach(ev=>NH.au.addEventListener(ev, kick));
+  ['pause','ended','emptied'].forEach(ev=>NH.au.addEventListener(ev, stop));
+  if(typeof window!=='undefined' && window.addEventListener)
+    window.addEventListener('focus', kick);
+  if(typeof document!=='undefined' && document.addEventListener)
+    document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) kick(); });
+  NH.kickTransport=kick;
+})();
+
 (function initRate(){
   const el=document.getElementById('rate');
   if(!el) return;
