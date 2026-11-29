@@ -8,6 +8,7 @@ class NativeAudioEngine {
     this._playing=false; this._ended=false; this._volume=1; this._muted=false;
     this._handlers={}; this._poll=0; this._busy=false;
     this._clockAt=0; this._chain=Promise.resolve();
+    this._srcSeq=0; this._playSeq=0; this._loading=null;
   }
   addEventListener(type, fn){ (this._handlers[type] ||= []).push(fn); }
   removeEventListener(type, fn){ this._handlers[type]=(this._handlers[type]||[]).filter(f=>f!==fn); }
@@ -26,13 +27,13 @@ class NativeAudioEngine {
     this._chain=p.catch(()=>{});
     return p;
   }
-  async _call(action, extra){
+  async _call(action, extra, accept){
     const r=await fetch('/api/native_audio',{method:'POST',headers:this._headers(),
       body:JSON.stringify(Object.assign({action},extra||{}))});
     let d={};
     try{ d=await r.json(); }catch(e){}
     if(!r.ok || d.ok===false) throw new Error(d.error || ('原生音频 HTTP '+r.status));
-    this._apply(d);
+    if(!accept || accept()) this._apply(d);
     return d;
   }
   _now(){ return (typeof performance!=='undefined' && performance.now)
@@ -51,8 +52,9 @@ class NativeAudioEngine {
   set src(u){
     u=String(u||'');
     if(u===this._url) return;
+    this._srcSeq++; this._playSeq++;
     this._url=u; this._duration=0; this._current=0; this._ready=0;
-    this._playing=false; this._ended=false;
+    this._playing=false; this._ended=false; this._loading=null;
     this._stopPoll();
   }
   get duration(){ return this._duration; }
@@ -80,44 +82,75 @@ class NativeAudioEngine {
   get playbackRate(){ return 1; }
   set playbackRate(_v){ /* SoundTouch 已写入音频文件；POC 不原生变速 */ }
 
-  _load(){
-    return this._call('load',{src:this._url}).then(d=>{
+  _load(seq, url){
+    const current=()=>seq===this._srcSeq && url===this._url;
+    if(!url || !current()) return Promise.resolve(null);
+    return this._call('load',{src:url},current).then(d=>{
+      if(!current()) return null;
       this._ready=4;
-      this._apply(d);
       this._emit('loadedmetadata'); this._emit('durationchange'); this._emit('canplay');
       return d;
+    }).catch(e=>{
+      if(!current()) return null;
+      throw e;
     });
   }
   preload(){
     if(this._ready>=1) return Promise.resolve();
     if(!this._url) return Promise.resolve();
-    return this._queue(()=>this._load());
+    if(this._loading) return this._loading;
+    const seq=this._srcSeq, url=this._url;
+    const p=this._queue(()=>this._load(seq,url));
+    this._loading=p;
+    p.then(()=>{ if(this._loading===p) this._loading=null; },
+           ()=>{ if(this._loading===p) this._loading=null; });
+    return p;
   }
   async play(){
+    const playSeq=++this._playSeq;
+    const seq=this._srcSeq, url=this._url;
     await this.preload();
-    const d=await this._queue(()=>this._call('play'));
-    this._apply(d);
+    const current=()=>playSeq===this._playSeq && seq===this._srcSeq && url===this._url;
+    if(!current() || this._ready<1) return;
+    const d=await this._queue(()=>{
+      if(!current()) return null;
+      return this._call('play',{},current);
+    });
+    if(!d || !current()) return;
     this._emit('play'); this._emit('playing');
     this._startPoll();
   }
   pause(){
+    this._playSeq++;
     this._current=this.currentTime; this._clockAt=this._now();
     this._queue(()=>this._call('pause')).catch(()=>{});
     this._playing=false; this._stopPoll(); this._emit('pause');
   }
   seek(t){
+    const seq=this._srcSeq, url=this._url;
     const v=Math.max(0, Math.min(this._duration||Infinity, +t||0));
+    if(seq!==this._srcSeq || url!==this._url) return;
     this._current=v; this._clockAt=this._now();
-    this._queue(()=>this._call('seek',{seconds:v})).catch(()=>{});
+    this._queue(()=>{
+      if(seq!==this._srcSeq || url!==this._url) return null;
+      return this._call('seek',{seconds:v},
+        ()=>seq===this._srcSeq && url===this._url);
+    }).catch(()=>{});
     this._emit('seeked');
   }
   _startPoll(){
     if(this._poll) return;
+    const seq=this._srcSeq;
     this._poll=setInterval(async()=>{
       if(this._busy) return;
+      if(seq!==this._srcSeq){ this._stopPoll(); return; }
       this._busy=true;
       try{
-        const d=await this._queue(()=>this._call('status'));
+        const d=await this._queue(()=>{
+          if(seq!==this._srcSeq) return null;
+          return this._call('status',{},()=>seq===this._srcSeq);
+        });
+        if(!d || seq!==this._srcSeq) return;
         this._emit('timeupdate');
         if(d.ended || d.state==='ended'){
           this._playing=false; this._ended=true; this._stopPoll();

@@ -173,11 +173,11 @@ test('audio context resume failure does not reject playback setup', async () => 
   await assert.doesNotReject(engine._resumeCtx());
 });
 
-function makeNativeEngine() {
+function makeNativeEngine(fetchImpl) {
   const calls = [];
   const ctx = {
     window: {__MOMO_TOKEN: 't'},
-    fetch: async (path, opts) => {
+    fetch: fetchImpl || (async (path, opts) => {
       calls.push({path, body: JSON.parse(opts.body), headers: opts.headers});
       const body = calls[calls.length - 1].body;
       return {ok: true, json: async () => ({
@@ -185,7 +185,7 @@ function makeNativeEngine() {
         current: body.action === 'seek' ? body.seconds : 0,
         duration: 10, ended: false
       })};
-    },
+    }),
     setInterval() { return 0; }, clearInterval() {},
   };
   vm.runInNewContext(fs.readFileSync('src/momo_player/static/04-native-audio.js', 'utf8'), ctx);
@@ -221,4 +221,35 @@ test('native audio facade interpolates currentTime while playing', () => {
   assert.ok(engine.currentTime >= 1.45 && engine.currentTime <= 1.6);
   engine._playing = false;
   assert.equal(engine.currentTime, 1);
+});
+
+test('native audio drops a queued load after the source changes', async () => {
+  const {engine, calls} = makeNativeEngine();
+  engine.src = '/audio/A';
+  const stale = engine.preload();
+  engine.src = '/audio/B';
+  await stale;
+  assert.equal(calls.length, 0);
+  await engine.preload();
+  assert.equal(calls[0].body.src, '/audio/B');
+});
+
+test('native audio pause invalidates a pending play', async () => {
+  let release;
+  const calls = [];
+  const {engine} = makeNativeEngine((path, opts) => new Promise(resolve => {
+    const body = JSON.parse(opts.body);
+    calls.push({body});
+    release = () => resolve({ok: true, json: async () => ({
+      ok: true, state: 'paused', current: 0, duration: 10, ended: false
+    })});
+  }));
+  engine.src = '/audio/A';
+  const playing = engine.play();
+  await Promise.resolve();
+  engine.pause();
+  release();
+  await playing;
+  assert.ok(!calls.some(c => c.body.action === 'play'));
+  assert.ok(calls.some(c => c.body.action === 'pause'));
 });
