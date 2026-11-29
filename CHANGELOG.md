@@ -34,6 +34,7 @@
 - seek 的 waitEvent 正确移除监听和定时器，目标按 duration clamp，ticker 兼容无 rAF 环境。
 - 补 lead-in 参数、seek 监听清理、seek 超时清理、seek clamp 回归测试。
 - 收口迁移文档，删除 SoundTouch 旧方案文档，历史审查加过时说明。
+- 删除播放/原生音频桥的确认死代码，recover loop 恢复崩溃前位置。
 - 新增 `07-playback.js`：播放快照、统一 seek、进度/波形共用一个 rAF；
   进度条、波形、快捷键和歌词行定位改走 Playback API。
 - 删除旧 `seekPrecise/seekPlayback`，seek 完整收口到 `07-playback.seekSong`。

@@ -103,6 +103,7 @@ test('native audio recovers once by reloading, seeking, and resuming', async () 
   await engine.preload();
   await engine.play();
   engine._stopPoll();
+  engine._current = 3;
   calls.length = 0;
   const ok = await engine._recover({code: 'helper_dead'});
   assert.equal(ok, true);
@@ -117,6 +118,7 @@ test('native audio freezes interpolation and resyncs after visibility changes', 
   await engine.preload();
   await engine.play();
   engine._stopPoll();
+  engine._current = 3;
   calls.length = 0;
   engine.freeze();
   const held = engine.currentTime;
@@ -177,12 +179,14 @@ test('native audio recovery reapplies transform and loop', async () => {
   await engine.setLoop(2, 4);
   await engine.play();
   engine._stopPoll();
+  engine._current = 3;
   calls.length = 0;
   const ok = await engine._recover({code: 'helper_dead'});
   assert.equal(ok, true);
   const actions = calls.map(c => c.body.action);
   assert.ok(actions.includes('transform'));
   assert.ok(actions.lastIndexOf('loop') > actions.indexOf('seek'));
+  assert.equal(calls.filter(c => c.body.action === 'loop').at(-1).body.from, 3);
   assert.equal(actions[actions.length - 1], 'play');
 });
 

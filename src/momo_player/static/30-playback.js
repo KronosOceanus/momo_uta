@@ -53,7 +53,6 @@ function closeLineLoop(){
   NH.loop=false; NH.LOOP_ROW=-1; syncLoopBtn(); syncNativeLoop();
 }
 NH.closeLineLoop = closeLineLoop;
-NH.syncPlayControls = syncPlayControls;
 
 function findSongItem(uid){
   const u=String(uid);
@@ -74,7 +73,6 @@ function commitAudio(song){
   const prev=NH.PLAYING_UID;
   if(prev!==null && prev!==undefined && String(prev)!==String(song.uid)) closeLineLoop();
   NH.track('seek'); NH.track('lineplay');
-  NH.SEEK_ACTIVE = false; NH.SEEK_WAS_PLAYING = false;
   const switched = prev !== null && prev !== undefined
     && String(prev) !== String(song.uid);
   if(switched) resetSpeedTo1();
@@ -198,7 +196,6 @@ function highlight(i){
     NH.paint2(i);          // 右侧只跟随"当前行"；meta 区间两边都不亮
   }
 }
-function seek(n){ seekIdx(n); }
 NH.au.onloadedmetadata=()=>{
   if(!NH.S || String(NH.PLAYING_UID)!==String(NH.S.uid)) return;
   if(!NH.LINES.length) return;
@@ -755,5 +752,5 @@ NH.mediaNext = () => stepSong(1);
 NH.mediaToggle = () => togglePlayPause();
 Object.assign(NH, {markPlaying, markViewing, applySpeed, applyKey, setKeyUI, setSpeedUI,
   SPEED_VALUES, normalizeSpeed, speedLabel,
-  openKeyPicker, openSpeedPicker, closeValueMenu, commitAudio, playTarget, syncBackPlaying, findSongItem, syncPlayControls, stepSong, togglePlayPause, viewLines, lineT, isMetaLine, idxAt, navItems, seekIdx, selectLine, playLine, nextIdx, highlight, seek, fmtTime, paintTransport, paintTicks, seekToClientX, syncPlayBtn, stepPlaying, setPlayMode, cyclePlayMode, syncPlayMode, takeShuffleUid, resetShufflePool, markShufflePlayed, currentPlayUid, syncNativeLoop});
+  openKeyPicker, openSpeedPicker, closeValueMenu, commitAudio, playTarget, syncBackPlaying, stepSong, togglePlayPause, viewLines, lineT, isMetaLine, idxAt, seekIdx, selectLine, playLine, nextIdx, highlight, fmtTime, paintTransport, paintTicks, seekToClientX, setPlayMode, cyclePlayMode, syncPlayMode, takeShuffleUid, resetShufflePool, markShufflePlayed, currentPlayUid, syncNativeLoop});
 })();

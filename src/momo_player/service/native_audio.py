@@ -20,7 +20,6 @@ _LOCK = threading.RLock()
 _PROC: subprocess.Popen | None = None
 _SEQ = 0
 _TIMEOUT = 2.0
-_ERR_THREAD: threading.Thread | None = None
 
 
 class NativeAudioError(RuntimeError):
@@ -60,7 +59,7 @@ def _drain_stderr(p: subprocess.Popen) -> None:
 
 
 def _start() -> subprocess.Popen:
-    global _PROC, _ERR_THREAD
+    global _PROC
     if _PROC and _PROC.poll() is None:
         return _PROC
     helper = _helper_path()
@@ -69,8 +68,7 @@ def _start() -> subprocess.Popen:
     _PROC = subprocess.Popen(
         [str(helper)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, text=True, bufsize=1, close_fds=True)
-    _ERR_THREAD = threading.Thread(target=_drain_stderr, args=(_PROC,), daemon=True)
-    _ERR_THREAD.start()
+    threading.Thread(target=_drain_stderr, args=(_PROC,), daemon=True).start()
     return _PROC
 
 
@@ -139,7 +137,7 @@ def _cmd(payload: dict) -> dict:
 
 
 def _resolve(src: str) -> str:
-    """只接受 /audio/<uid> 或库内路径；不把任意路径暴露给前端。"""
+    """只接受 /audio/<uid>；不把任意路径暴露给前端。"""
     src = str(src or "")
     if src.startswith("/audio/"):
         u = urlsplit(src)
@@ -185,9 +183,3 @@ def action(req: dict) -> dict:
     return {"ok": True, **out}
 
 
-def status() -> dict:
-    return action({"action": "status"})
-
-
-def close() -> None:
-    _stop()
