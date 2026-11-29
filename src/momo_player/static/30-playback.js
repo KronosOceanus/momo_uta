@@ -2,11 +2,10 @@
 (function(){
 'use strict';
 const NH = window.NH || (window.NH = {});
-let stBusy = false;
-let stQueued = false;
-let stToken = 0;
-let stWantSpeed = null;
-let stWantKey = null;
+let txBusy = false;
+let txToken = 0;
+let txWantSpeed = null;
+let txWantKey = null;
 NH.KEY = NH.KEY || 0;
 const KEY_MIN = -6, KEY_MAX = 6;
 const SPEED_VALUES = [1.25, 1.2, 1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5];
@@ -80,7 +79,7 @@ function commitAudio(song){
   if(switched) resetSpeedTo1();
   NH.PLAYING_UID = song.uid;
   NH.PLAY_ITEM = song;
-  setTransformBusy(stBusy);
+  setTransformBusy(txBusy);
   markPlaying();
   NH.au.src = song.audio || ('/audio/'+encodeURIComponent(song.uid));
   NH.au.preload().catch(()=>{});
@@ -436,13 +435,13 @@ function openValueMenu(anchor, values, current, pick, label){
   }
 }
 function openKeyPicker(){
-  if(stBusy) return;
+  if(txBusy) return;
   openValueMenu(document.getElementById('keypick'),
     [6,5,4,3,2,1,0,-1,-2,-3,-4,-5,-6], NH.KEY || 0,
     v=>applyKey(v), keyLabel);
 }
 function openSpeedPicker(){
-  if(stBusy) return;
+  if(txBusy) return;
   openValueMenu(document.getElementById('speedpick'),
     SPEED_VALUES, currentTransformSpeed(),
     v=>{ setSpeedUI(v, false); applySpeed(v); }, v=>speedLabel(v));
@@ -460,38 +459,38 @@ document.addEventListener('keydown', ev=>{
 async function applyTransform(speed, key){
   speed = normalizeSpeed(speed);
   key = Math.max(KEY_MIN, Math.min(KEY_MAX, parseInt(key, 10) || 0));
-  if(stBusy){ stWantSpeed=speed; stWantKey=key; return; }
+  if(txBusy){ txWantSpeed=speed; txWantKey=key; return; }
   const target=speedTarget();
   if(!target){ setKeyUI(key, false); setSpeedUI(speed, false); return; }
-  const token=++stToken;
+  const token=++txToken;
   const prevSpeed=+NH.RATE || 1;
   const prevKey=NH.KEY || 0;
-  stBusy=true;
+  txBusy=true;
   setTransformBusy(true);
   try{
     if(!NH.playback || typeof NH.playback.setTransform!=='function')
       throw new Error('原生变速不可用');
     await NH.playback.setTransform(speed, key);
-    if(token!==stToken) return;
+    if(token!==txToken) return;
     NH.RATE=speed; NH.KEY=key;
     setSpeedUI(speed, false);
     setKeyUI(key, false);
     NH.flash('原生变速：'+speedLabel(speed)+(key ? ' '+keyLabel(key) : ''));
   }catch(e){
-    if(token===stToken){
+    if(token===txToken){
       setSpeedUI(prevSpeed, false);
       setKeyUI(prevKey, false);
       NH.reportClientError?.('native_transform', e.message, '', {speed, key});
       NH.done('原生变速失败：'+e.message);
     }
   }finally{
-    if(token===stToken){
-      stBusy=false;
+    if(token===txToken){
+      txBusy=false;
       setTransformBusy(false);
-      if(stWantSpeed!==null || stWantKey!==null){
-        const nextS=stWantSpeed == null ? speed : stWantSpeed;
-        const nextK=stWantKey == null ? key : stWantKey;
-        stWantSpeed=stWantKey=null;
+      if(txWantSpeed!==null || txWantKey!==null){
+        const nextS=txWantSpeed == null ? speed : txWantSpeed;
+        const nextK=txWantKey == null ? key : txWantKey;
+        txWantSpeed=txWantKey=null;
         applyTransform(nextS, nextK);
       }
     }
