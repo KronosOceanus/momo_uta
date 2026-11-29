@@ -111,6 +111,7 @@ HTTP 直接 import core 不是违规。
 ## 4. 前端脚本顺序
 
 ```text
+04-native-audio.js
 05-audio.js
 06-state.js
 10-app.js
