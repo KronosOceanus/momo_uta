@@ -504,6 +504,11 @@ function speedTarget(){
   return playingSong();
 }
 function cancelSoundTouch(uid){
+  if(NH.au && NH.au.isNative){
+    NH.ST_ON=false; NH.ST_URL=null; NH.ST_UID=null; NH.ST_SPEED=1;
+    NH.ST_KEY=0; stWantSpeed=null; stWantKey=null;
+    return;
+  }
   const hadWork=NH.ST_ON || stBusy || !!NH.ST_URL || !!NH.ST_UID
     || stWantSpeed!==null || stWantKey!==null || !!NH.ST_KEY;
   stToken++;

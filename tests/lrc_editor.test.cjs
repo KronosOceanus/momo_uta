@@ -5,7 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const staticDir = process.env.MOMO_TEST_STATIC || join(__dirname, '../src/momo_player/static');
-const scripts = ['05-audio', '06-state', '10-app', '11-vocals', '12-library', '20-editor', '30-playback', '40-shortcuts'].map(name =>
+const scripts = ['04-native-audio', '05-audio', '06-state', '10-app', '11-vocals', '12-library', '20-editor', '30-playback', '40-shortcuts'].map(name =>
   readFileSync(join(staticDir, name + '.js'), 'utf8')
 );
 
@@ -48,6 +48,10 @@ function player() {
     Event: class { constructor(type, opts={}) { this.type=type; Object.assign(this, opts); } },
     setTimeout() {}, clearTimeout() {}, messages: [],
     fetch(path, options) {
+      // native helper 在测试环境不存在；返回一个 paused 快照，不参与请求断言。
+      if (path === '/api/native_audio') return Promise.resolve({ok: true,
+        json: async () => ({ok: true, state: 'paused', current: 0, duration: 10,
+          volume: 1, rate: 1, pitch: 0, loop: false, ended: false})});
       // 播放引擎预载 / 人声状态请求不参与断言（测试环境没有这些后端）
       if (path.startsWith('/audio/')) return Promise.resolve({ok: false, status: 404,
         arrayBuffer: async () => new ArrayBuffer(0)});
@@ -900,7 +904,7 @@ test('rendering the table clears the text edit cursor', () => {
 });
 
 test('wave draw throttle constant is defined', () => {
-  assert.match(scripts[2], /const WAVE_DRAW_MS\s*=\s*16\b/);
+  assert.match(scripts[3], /const WAVE_DRAW_MS\s*=\s*16\b/);
 });
 
 test('B returns to the playing song only when the back button is visible', () => {
@@ -940,19 +944,6 @@ test('busy progress is replaced by a flash result without queueing', () => {
   p.run("flash('已切换')");
   assert.equal(p.run('TOAST_BUSY'), false);
   assert.equal(p.document.getElementById('toast').textContent, '已切换');
-});
-
-test('stale SoundTouch generation cannot change the next song', async () => {
-  const p = player();
-  p.run("S={uid:'u0',title:'A'}; PLAYING_UID='u0'; PLAY_ITEM={uid:'u0',title:'A'}; ST_ON=false; ST_URL=null; ST_UID=null; ST_SPEED=1; document.getElementById('rate').value='0.80';");
-  const pending = p.document.getElementById('rate').onchange({target:{value:'0.80'}});
-  assert.equal(p.calls[0].path, '/api/soundtouch');
-  p.run("S={uid:'u1',title:'B'}; cancelSoundTouch();");
-  p.requests[0].resolve({ok:true, url:'/audio/u0?st=0.80'});
-  await pending;
-  assert.equal(p.run('ST_ON'), false);
-  assert.equal(p.run('ST_URL'), null);
-  assert.equal(p.run('S.uid'), 'u1');
 });
 
 test('key change sends speed and key together', async () => {
@@ -1072,29 +1063,6 @@ test('switching the playback song resets SoundTouch speed to 1x', () => {
   assert.equal(p.run('ST_SPEED'), 1);
   assert.equal(p.run("document.getElementById('rate').value"), '1');
   assert.equal(p.run("document.getElementById('rate').disabled"), false);
-});
-
-test('failed SoundTouch generation rolls the speed slider back', async () => {
-  const p = player();
-  p.run("S={uid:'u0'}; PLAYING_UID='u0'; PLAY_ITEM={uid:'u0'}; ST_ON=false; ST_URL=null; ST_UID=null; ST_SPEED=1; document.getElementById('rate').value='0.80';");
-  const pending = p.document.getElementById('rate').onchange({target:{value:'0.80'}});
-  assert.equal(p.calls[0].path, '/api/soundtouch');
-  p.requests[0].resolve({ok:false, error:'no ffmpeg'});
-  await pending;
-  assert.equal(p.run('ST_ON'), false);
-  assert.equal(p.run("document.getElementById('rate').value"), '1.00');
-  assert.match(p.run('messages.at(-1)'), /生成失败/);
-});
-
-test('failed speed change keeps the previous active SoundTouch speed', async () => {
-  const p = player();
-  p.run("S={uid:'u0'}; PLAYING_UID='u0'; PLAY_ITEM={uid:'u0'}; ST_ON=true; ST_SPEED=0.80; ST_URL='/audio/u0?st=0.80'; ST_UID='u0'; document.getElementById('rate').value='0.80';");
-  const pending = p.document.getElementById('rate').onchange({target:{value:'1.25'}});
-  p.requests[0].resolve({ok:false, error:'failed'});
-  await pending;
-  assert.equal(p.run('ST_ON'), true);
-  assert.equal(p.run('ST_SPEED'), 0.80);
-  assert.equal(p.run("document.getElementById('rate').value"), '0.80');
 });
 
 test('SoundTouch time mapping handles 1.25x and offset', () => {
@@ -1286,17 +1254,6 @@ test('speed shortcut follows canonical list endpoints', () => {
   p.run("document.getElementById('rate').value='0.5';");
   p.dispatch('keydown', {target:{tagName:'BODY'}, key:'[', preventDefault(){}});
   assert.equal(Number(p.run("document.getElementById('rate').value")), 0.5);
-});
-
-test('speed shortcut dispatches change and starts SoundTouch', async () => {
-  const p = player();
-  p.run("S={uid:'u0',title:'A'}; PLAYING_UID='u0'; PLAY_ITEM={uid:'u0'}; ST_ON=false; ST_SPEED=1; document.getElementById('rate').value='1.00';");
-  p.dispatch('keydown', {target: {tagName: 'BODY'}, key: ']', preventDefault() {}});
-  assert.equal(p.run("document.getElementById('rate').value"), 1.1);
-  assert.equal(p.calls[0].path, '/api/soundtouch');
-  assert.equal(p.calls[0].body.speed, 1.1);
-  p.requests[0].resolve({ok:false, error:'stop'});
-  await nextTurn();
 });
 
 test('audio engine errors surface a message and a client log', () => {

@@ -619,7 +619,7 @@ function logSlowApi(path, status, started){
       path:String(path).slice(0,200), status, ms,
       visibility:(typeof document!=='undefined' && document.visibilityState) || '',
       hidden:!!(typeof document!=='undefined' && document.hidden),
-      state:NH.au && NH.au._ctx ? NH.au._ctx.state : 'none'
+      state:NH.au ? (NH.au.isNative ? 'native' : 'none') : 'none'
     });
   }catch(e){}
 }
@@ -817,7 +817,7 @@ NH.reportClientError=reportClientError;
       if(visible() && lag>=SLOW_MS)
         reportClientError('loop_lag', `lag=${Math.round(lag)}ms`, '', {
           lag:Math.round(lag), visibility:document.visibilityState,
-          state:NH.au && NH.au._ctx ? NH.au._ctx.state : 'none'
+          state:NH.au ? (NH.au.isNative ? 'native' : 'none') : 'none'
         });
     },500);
   }
@@ -831,7 +831,7 @@ NH.reportClientError=reportClientError;
           reportClientError('input_lag', `pointerdown ${ms}ms`, '', {
             ms, target:(e.target && e.target.id) || (e.target && e.target.className) || '',
             visibility:document.visibilityState,
-            state:NH.au && NH.au._ctx ? NH.au._ctx.state : 'none'
+            state:NH.au ? (NH.au.isNative ? 'native' : 'none') : 'none'
           });
       });
     }, true);
