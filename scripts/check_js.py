@@ -17,7 +17,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "src" / "momo_player" / "static"
 DEMO = ROOT / "src" / "momo_uta_app"
-ORDER = ["05-audio.js", "06-state.js", "10-app.js", "11-vocals.js", "12-library.js", "20-editor.js", "30-playback.js", "40-shortcuts.js"]
+ORDER = ["04-native-audio.js", "05-audio.js", "06-state.js", "07-playback.js",
+         "10-app.js", "11-vocals.js", "12-library.js", "20-editor.js",
+         "30-playback.js", "40-shortcuts.js"]
 
 
 def node_check(code: str, label: str) -> bool:
@@ -46,6 +48,18 @@ def check_namespace(name: str, src: str) -> bool:
 
 EXPORT_RE = re.compile(r"Object\.assign\(NH,\s*\{(.*?)\}\)", re.S)
 EXPORT_NAME_RE = re.compile(r"(?:^|,)\s*([A-Za-z_$][\w$]*)\s*(?=,|$)")
+
+
+def check_html_order() -> bool:
+    """player.html 的脚本顺序必须和 ORDER 一致。"""
+    html = (STATIC / "player.html").read_text(encoding="utf-8")
+    names = [x + ".js" for x in re.findall(r'<script[^>]+src="/static/([^"?]+)\.js', html)]
+    if names != ORDER:
+        print("✗ player.html 脚本顺序与 check_js ORDER 不一致")
+        print("  html:", names)
+        print("  order:", ORDER)
+        return False
+    return True
 
 
 def check_exports() -> bool:
@@ -79,6 +93,7 @@ def main() -> int:
     joined = "\n".join((STATIC / n).read_text(encoding="utf-8") for n in ORDER
                        if (STATIC / n).is_file())
     ok &= node_check(joined, "所有文件合并后（语法）")
+    ok &= check_html_order()
     ok &= check_exports()
     for name in ("demo_driver.js",):
         p = DEMO / name

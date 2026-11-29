@@ -527,13 +527,38 @@ lrcPayload() 仍然携带 trans
 | `NH.playMode` | `list` / `one` / `shuffle` |
 | `NH.PLAY_ITEM` | 当前播放 A 的元数据 |
 | `NH.shufflePool` | 随机播放本轮未播放 uid |
-| `NH.ST_SPEED` / `NH.ST_KEY` | 当前原生速度 / 升降 key |
+| `NH.RATE` / `NH.KEY` | 当前原生速度 / 升降 key |
 | `NH.TRANS_EDIT` | 翻译列开关，默认开，不是数据 |
 | `NH.REQ` | 请求 domain 序号 |
 | `NH.SAVE_PENDING` | 保存队列 |
 | `NH.LRC_REPLACING` / `NH.LRC_FLUSHING` | 替换排他锁 / 覆盖前保存许可 |
 | `NH.LRC_CONFLICT` | 版本冲突等待选择 |
 | `NH.TEXT_EDIT_ROW` | 连续文本编辑的撤销批次 |
+
+### 6.3.1 NH 写入所有权
+
+约定：
+
+```text
+只有 owner 写字段
+其他模块只读
+跨模块动作调用 owner 暴露的函数，不直接改状态
+```
+
+| 模块 | 写入 |
+|---|---|
+| `04-native-audio.js` | `NH.NativeAudioEngine` |
+| `05-audio.js` | `NH.au` |
+| `06-state.js` | `NH.REQ` / `NH.VSTATE` / `NH.viewDispatch` |
+| `07-playback.js` | `NH.playback` |
+| `10-app.js` | `NH.S` / `LINES` / `CREDITS` / `CUR` / `WAVE` / `VIEW` / `OFFSET` / `FOLLOW` / `WMARK` / `LIB` / `PLS` / `NO_MATCH` |
+| `11-vocals.js` | `NH.VJOBS` / `NH.VSTAT` / 人声任务派生状态 |
+| `12-library.js` | `NH.SELU` / `NH.SEL_LIST` / `NH.DRAG` / 歌单菜单 |
+| `20-editor.js` | `NH.EROWS` / `NH.ESEL` / `NH.SEL` / `NH.UNDO` / `NH.REDO` / `NH.TRANS_EDIT` / `NH.SAVE_PENDING` / `NH.LRC_CONFLICT` |
+| `30-playback.js` | `NH.PLAYING_UID` / `PLAY_ITEM` / `loop` / `LOOP_ROW` / `playMode` / `shufflePool` / `RATE` / `KEY` |
+| `40-shortcuts.js` | 不写状态，只调用 owner API |
+
+`NH.LRC_VERSION` 由 `10-app.js` 载入、`20-editor.js` 保存后更新，属于明确的共享字段。
 
 ### 6.4 快捷键
 
