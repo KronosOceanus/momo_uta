@@ -24,6 +24,8 @@
 - Swift helper 增加原生单句循环（scheduleBuffer .loops）；native 模式不再依赖 JS
   轮询边界，循环边界按音频帧。
 - `/api/native_audio` 的 src 只接受 `/audio/<uid>`，不再允许任意本地路径。
+- 新增 `07-playback.js`：播放快照、统一 seek、进度/波形共用一个 rAF；
+  进度条、波形、快捷键和歌词行定位改走 Playback API。
 - Swift helper 在 quit/EOF 时显式停止 engine 并结束 activity。
 - 默认启用 native_audio；移除 WebAudio AudioEngine，音频输出只走 Swift helper。
 - 删除未使用的 `GET /api/native_audio`，只保留 POST 动作入口。

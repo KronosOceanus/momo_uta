@@ -37,14 +37,14 @@ function syncLoopBtn(){
   b.classList.toggle('on', NH.loop);
 }
 function syncNativeLoop(){
-  if(!NH.au || !NH.au.isNative || typeof NH.au.setLoop!=='function') return;
-  if(!NH.loop){ NH.au.clearLoop?.().catch(()=>{}); return; }
+  if(!NH.au || !NH.au.isNative || !NH.playback) return;
+  if(!NH.loop){ NH.playback.clearLoop?.().catch(()=>{}); return; }
   const items=navItems();
   const at=items.findIndex(x=>x.i===NH.LOOP_ROW);
   if(at<0) return;
   const start=items[at].t;
   const end=(at+1<items.length) ? items[at+1].t : start+8;
-  NH.au.setLoop(start, Math.min(end, NH.au.duration || end)).catch(e=>{
+  NH.playback.setLoop(start, Math.min(end, NH.au.duration || end)).catch(e=>{
     NH.reportClientError?.('native_loop', e.message, '', {start, end});
   });
 }
@@ -259,7 +259,7 @@ function seekIdx(i){
   if(!l || isMetaLine(l) || lineT(l)===null) return;
   if(NH.PLAYING_UID!==NH.S.uid) commitAudio();
   const t=Math.max(0, lineT(l));
-  seekPrecise(NH.audioTime(t));                              // 是否续播由 seekPrecise 自己判断
+  NH.playback.seekSong(t);                                  // 统一按 songTime 定位
   highlight(i);
   if(NH.loop && !isMetaLine(viewLines()[i])){ NH.LOOP_ROW=i; syncNativeLoop(); }
   if(NH.VIEW_MODE==='lrc'){ NH.ESEL=i; NH.SEL.clear(); NH.paintSelection(); }
@@ -283,7 +283,7 @@ async function playLine(i){
   NH.WMARK[song.uid]=lineT(l);
   if(String(NH.PLAYING_UID)!==String(song.uid)) NH.commitAudio();
   const seq=NH.track('lineplay');
-  const ok=await seekPrecise(NH.audioTime(Math.max(0, lineT(l))));
+  const ok=await NH.playback.seekSong(Math.max(0, lineT(l)));
   if(!ok || !NH.isCurrent('lineplay', seq) || NH.S !== song) return;
   await NH.au.play().catch(()=>{});
   if(!NH.isCurrent('lineplay', seq) || NH.S !== song) return;
@@ -292,7 +292,7 @@ async function playLine(i){
 
 function nextIdx(dir){
   const items=navItems(); if(!items.length) return null;
-  const i=idxAt(NH.au.currentTime);
+  const i=idxAt(NH.playback.currentSongTime());
   const at=items.findIndex(x=>x.i===i);
   if(at<0) return items[0].i;              // 开头之前：上一句/下一句都停在第一句
   if(dir>0) return items[Math.min(at+1, items.length-1)].i;
@@ -325,7 +325,7 @@ NH.au.onloadedmetadata=()=>{
   if(!NH.S || String(NH.PLAYING_UID)!==String(NH.S.uid)) return;
   if(!NH.LINES.length) return;
   const last=NH.LINES[NH.LINES.length-1].t;
-  const sourceDur=NH.au.duration ? (NH.ST_ON ? NH.au.duration * NH.ST_SPEED : NH.au.duration) : 0;
+  const sourceDur=NH.playback.duration();
   if(sourceDur && last>0 && last/sourceDur<0.7){
     document.getElementById('ttl').textContent += `　⚠ 歌词只覆盖到 ${Math.round(last/sourceDur*100)}%`;
   }
@@ -335,7 +335,7 @@ NH.LOOP_ROW = -1;
 
 NH.au.ontimeupdate=()=>{
   if(!NH.S || String(NH.PLAYING_UID) !== String(NH.S.uid)) return;
-  const t=NH.au.currentTime;
+  const t=NH.playback.currentSongTime();
   const i=idxAt(t);
   if(i>=0){
     // 只在"索引变了"或"DOM 上确实没亮"时重绘（后者修 UI 被重建后不重画的问题）
@@ -344,16 +344,6 @@ NH.au.ontimeupdate=()=>{
     const lit=NH.VIEW_MODE==='lrc' ? (el && el.classList.contains('cur'))
                       : (el && el.classList.contains('on'));
     if(i!==NH.CUR || !lit) highlight(i);
-  }
-  if(NH.loop && NH.LOOP_ROW>=0 && !(NH.au && NH.au.isNative)){
-    // WebAudio 兜底；native 循环由 Swift scheduleBuffer(.loops) 处理。
-    const items=navItems();
-    const at=items.findIndex(x=>x.i===NH.LOOP_ROW);
-    if(at>=0){
-      const start=items[at].t;
-      const end=(at+1<items.length)? items[at+1].t : start+8;
-      if(t>=NH.audioTime(end)){ NH.au.currentTime=NH.audioTime(start); highlight(NH.LOOP_ROW); }
-    }
   }
 };
 
@@ -364,8 +354,9 @@ function fmtTime(t){
   return `${m}:${String(s).padStart(2,'0')}`;
 }
 function paintTransport(){
-  const dur=isFinite(NH.au.duration)?NH.au.duration:0;
-  const cur=NH.au.currentTime||0;
+  const snap=NH.playback.snapshot();
+  const dur=snap.duration;
+  const cur=snap.songTime;
   document.getElementById('tcur').textContent=fmtTime(cur);
   document.getElementById('tdur').textContent=fmtTime(dur);
   const pct=dur?Math.min(100, cur/dur*100):0;
@@ -379,7 +370,7 @@ function paintTicks(){
   // 只有正在查看的歌就是正在播放的歌，竖线才有意义。
   if(!NH.S || NH.PLAYING_UID===null || NH.PLAYING_UID===undefined
      || String(NH.PLAYING_UID)!==String(NH.S.uid)) return;
-  const dur=isFinite(NH.au.duration)?NH.au.duration:0; if(!dur) return;
+  const dur=NH.playback.duration(); if(!dur) return;
   // LRC 模式下 EROWS 才是正在编辑的歌词；普通模式读播放行。
   const rows=NH.VIEW_MODE==='lrc' ? (NH.EROWS||[]) : (NH.LINES||[]);
   const frag=document.createDocumentFragment();
@@ -387,7 +378,7 @@ function paintTicks(){
     const at=lineT(l);
     if(at===null) return;
     const i=document.createElement('i');
-    const pct=NH.audioTime(at)/dur*100;
+    const pct=at/dur*100;
     i.style.left=Math.max(0, Math.min(100, pct))+'%';
     frag.appendChild(i);
   });
@@ -397,8 +388,8 @@ function seekToClientX(x){
   if(NH.PLAYING_UID===null) return;
   const r=document.getElementById('seek').getBoundingClientRect();
   const ratio=Math.max(0,Math.min(1,(x-r.left)/r.width));
-  const dur=isFinite(NH.au.duration)?NH.au.duration:0;
-  if(dur) NH.au.currentTime=ratio*dur;
+  const dur=NH.playback.duration();
+  if(dur) NH.playback.seekSong(ratio*dur);
   paintTransport();
 }
 (function bindTransport(){
@@ -408,38 +399,14 @@ function seekToClientX(x){
   document.addEventListener('mousemove', e=>{ if(dragging) seekToClientX(e.clientX); });
   document.addEventListener('mouseup', ()=>{ dragging=false; });
   document.getElementById('play2').onclick=togglePlayPause;
-  document.getElementById('back10').onclick=()=>{ if(NH.PLAYING_UID===null) return; seekPlayback(Math.max(0, NH.au.currentTime-10)); };
-  document.getElementById('fwd10').onclick=()=>{ if(NH.PLAYING_UID===null) return; seekPlayback(Math.min(NH.au.duration||0, NH.au.currentTime+10)); };
+  document.getElementById('back10').onclick=()=>{ if(NH.PLAYING_UID===null) return;
+    NH.playback.seekSong(Math.max(0, NH.playback.currentSongTime()-10)); };
+  document.getElementById('fwd10').onclick=()=>{ if(NH.PLAYING_UID===null) return;
+    NH.playback.seekSong(Math.min(NH.playback.duration(), NH.playback.currentSongTime()+10)); };
   document.getElementById('volume').oninput=e=>{ NH.au.volume=+e.target.value; NH.au.muted=NH.au.volume===0; paintTransport(); };
   document.getElementById('mute').onclick=()=>{ NH.au.muted=!NH.au.muted; paintTransport(); };
   ['timeupdate','loadedmetadata','durationchange','play','pause','volumechange'].forEach(ev=>
     NH.au.addEventListener(ev, ()=>{ paintTransport(); if(ev==='loadedmetadata') paintTicks(); }));
-})();
-
-// 播放时用 rAF 平滑进度条；status 轮询仍保持 100ms，不增加 HTTP 频率。
-(function transportTicker(){
-  let raf=0;
-  const stop=()=>{
-    if(raf && typeof cancelAnimationFrame==='function') cancelAnimationFrame(raf);
-    raf=0;
-  };
-  const frame=()=>{
-    raf=0;
-    if(NH.PLAYING_UID===null || NH.PLAYING_UID===undefined || !NH.au || NH.au.paused) return;
-    paintTransport();
-    if(typeof requestAnimationFrame==='function') raf=requestAnimationFrame(frame);
-  };
-  const kick=()=>{
-    if(!NH.au || NH.au.paused) return;
-    if(!raf && typeof requestAnimationFrame==='function') raf=requestAnimationFrame(frame);
-  };
-  ['play','playing','loadedmetadata','seeked'].forEach(ev=>NH.au.addEventListener(ev, kick));
-  ['pause','ended','emptied'].forEach(ev=>NH.au.addEventListener(ev, stop));
-  if(typeof window!=='undefined' && window.addEventListener)
-    window.addEventListener('focus', kick);
-  if(typeof document!=='undefined' && document.addEventListener)
-    document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) kick(); });
-  NH.kickTransport=kick;
 })();
 
 (function initRate(){
@@ -468,8 +435,7 @@ function playFromStart(song){
   NH.au.preload().then(() => {
     if(!NH.PLAY_ITEM || String(NH.PLAY_ITEM.uid)!==String(uid)
        || String(NH.PLAYING_UID)!==String(uid)) return;
-    NH.au.currentTime = 0;
-    NH.au.play().catch(()=>{});
+    NH.playback.seekSong(0).then(()=>NH.au.play()).catch(()=>{});
   }).catch(()=>{});
 }
 NH.playFromStart = playFromStart;
@@ -485,7 +451,7 @@ NH.au.addEventListener('error', ()=>{
   const song=NH.PLAY_ITEM;
   if(!song || NH.PLAYING_UID===null || NH.PLAYING_UID===undefined) return;
   NH.reportClientError?.('audio_error',
-    `uid=${song.uid} speed=${NH.ST_ON ? NH.ST_SPEED : 1}`, '', {uid:song.uid});
+    `uid=${song.uid} speed=${NH.ST_SPEED || 1}`, '', {uid:song.uid});
   NH.done(NH.au.lastError || '音频读取失败，请重试');
   syncPlayBtn();
   paintTransport();
@@ -532,8 +498,8 @@ function resetSpeedTo1(){
   const resetRate=document.getElementById('rate');
   if(resetRate) resetRate.value='1';
   NH.au.playbackRate=1;
-  if(NH.au && NH.au.isNative && typeof NH.au.setTransform==='function')
-    NH.au.setTransform(1, 0).catch(()=>{});
+  if(NH.au && NH.au.isNative && NH.playback)
+    NH.playback.setTransform(1, 0).catch(()=>{});
   NH.ST_SPEED=1;
   setKeyUI(0, false);
 }
@@ -694,8 +660,8 @@ async function applyNativeTransform(speed, key){
   stBusy=true;
   setTransformBusy(true);
   try{
-    if(typeof NH.au.setTransform!=='function') throw new Error('原生变速不可用');
-    await NH.au.setTransform(speed, key);
+    if(!NH.playback || typeof NH.playback.setTransform!=='function') throw new Error('原生变速不可用');
+    await NH.playback.setTransform(speed, key);
     if(token!==stToken) return;
     NH.ST_SPEED=speed; NH.ST_KEY=key;
     setSpeedUI(speed, false);
@@ -935,7 +901,7 @@ document.getElementById('rem').onclick=async()=>{
   let d;
   try{
     d = await NH.api('/api/rematch',{action:'rematch', uid:song.uid,
-      duration:(song.duration || (NH.isSelfPlaying()?NH.au.duration:0))});
+      duration:(song.duration || (NH.isSelfPlaying()?NH.playback.duration():0))});
   }catch(err){
     NH.done('匹配失败：'+err.message); NH.lock(null,false); return;
   }
@@ -992,7 +958,7 @@ document.getElementById('loop').onclick=async()=>{
   NH.loop=!NH.loop;
   if(NH.loop){
     const items=navItems();
-    const cur=idxAt(NH.au.currentTime);
+    const cur=idxAt(NH.playback.currentSongTime());
     const hit=items.find(x=>x.i>=cur) || items[0];
     NH.LOOP_ROW = hit? hit.i : -1;
   }
@@ -1102,8 +1068,7 @@ NH.au.addEventListener('ended', () => {
   setTimeout(async () => {
     if(String(NH.PLAYING_UID) !== String(endedUid)) return;
     if(NH.playMode === 'one'){
-      NH.au.currentTime = 0;
-      NH.au.play().catch(()=>{});
+      NH.playback.seekSong(0).then(()=>NH.au.play()).catch(()=>{});
       return;
     }
     await stepSong(1);

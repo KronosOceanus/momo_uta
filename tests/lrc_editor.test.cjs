@@ -5,7 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const staticDir = process.env.MOMO_TEST_STATIC || join(__dirname, '../src/momo_player/static');
-const scripts = ['04-native-audio', '05-audio', '06-state', '10-app', '11-vocals', '12-library', '20-editor', '30-playback', '40-shortcuts'].map(name =>
+const scripts = ['04-native-audio', '05-audio', '06-state', '07-playback', '10-app', '11-vocals', '12-library', '20-editor', '30-playback', '40-shortcuts'].map(name =>
   readFileSync(join(staticDir, name + '.js'), 'utf8')
 );
 
@@ -903,10 +903,6 @@ test('rendering the table clears the text edit cursor', () => {
   assert.equal(p.run('TEXT_EDIT_ROW'), null);
 });
 
-test('wave draw throttle constant is defined', () => {
-  assert.match(scripts[3], /const WAVE_DRAW_MS\s*=\s*16\b/);
-});
-
 test('B returns to the playing song only when the back button is visible', () => {
   const p = player();
   const back = p.document.getElementById('backplaying');
@@ -1074,21 +1070,6 @@ test('SoundTouch time mapping handles 1.25x and offset', () => {
   assert.equal(p.run('idxAt(4.1)'), 1);
 });
 
-test('SoundTouch wave playhead follows processed audio time', () => {
-  const p = player();
-  p.run("ST_ON=true; ST_SPEED=0.80; S={uid:'u0'}; PLAYING_UID='u0'; au={currentTime:4};");
-  assert.equal(p.run('waveTime()'), 3.2);
-});
-
-test('seekIdx translates source lyric time into processed audio time', async () => {
-  const p = player();
-  p.run("ST_ON=true; ST_SPEED=0.80; OFFSET=0; VIEW_MODE='normal'; S={uid:'u0',title:'x'}; PLAYING_UID='u0'; LINES=[{t:2,text:'a'}];");
-  p.run("au={paused:true,readyState:4,duration:100,currentTime:0,addEventListener(n,fn){if(n==='seeked'||n==='canplay')fn();},removeEventListener(){},pause(){},play(){return Promise.resolve();}}");
-  p.run('seekIdx(0)');
-  await nextTurn();
-  assert.equal(p.run('au.currentTime'), 2.5);
-});
-
 test('SoundTouch time mapping also works in LRC editor mode', () => {
   const p = player();
   p.run("ST_ON=true; ST_SPEED=0.80; OFFSET=0; VIEW_MODE='lrc'; EROWS=[{t:2,text:'a'},{t:4,text:'b'}];");
@@ -1163,14 +1144,6 @@ test('failed processed audio preload returns to the original source', async () =
   assert.match(p.run('messages.at(-1)'), /回到原曲/);
 });
 
-test('single-line loop rewinds processed time at non-1x speed', () => {
-  const p = player();
-  p.run("VIEW_MODE='normal'; ST_ON=true; ST_SPEED=0.80; S={uid:'u0'}; PLAYING_UID='u0'; LINES=[{t:2,text:'a'},{t:4,text:'b'}]; LOOP_ROW=0; loop=true;");
-  p.run("const handler=window.NH.au.ontimeupdate; au={currentTime:5,paused:false,duration:100,addEventListener(){},removeEventListener(){},pause(){},play(){return Promise.resolve();},ontimeupdate:handler};");
-  p.run('au.ontimeupdate()');
-  assert.equal(p.run('au.currentTime'), 2.5);
-});
-
 test('continuous seekPlayback stays on the latest target at non-1x speed', async () => {
   const p = player();
   p.run("ST_ON=true; ST_SPEED=0.80; PLAYING_UID='u0';");
@@ -1188,22 +1161,6 @@ test('client error reporting uses the shared dedupe map', () => {
   assert.equal(p.calls.at(-1).path, '/api/log');
   p.run("reportClientError('probe', 'boom')");
   assert.equal(p.calls.length, before + 1);
-});
-
-test('paintTicks maps source lines through offset and SoundTouch', () => {
-  const p = player();
-  const made = [];
-  p.document.createElement = () => {
-    const el = {style: {}, appendChild() {}};
-    made.push(el);
-    return el;
-  };
-  p.document.createDocumentFragment = () => ({appendChild() {}});
-  p.run("VIEW_MODE='normal'; S={uid:'u0'}; PLAYING_UID='u0'; ST_ON=true; ST_SPEED=0.80; OFFSET=1; LINES=[{t:2},{t:4}];");
-  p.run("au={duration:10};");
-  p.run('paintTicks()');
-  assert.equal(made[0].style.left, '37.5%');
-  assert.equal(made[1].style.left, '62.5%');
 });
 
 test('seekPlayback waits for audio preload before setting time', async () => {

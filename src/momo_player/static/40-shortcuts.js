@@ -82,8 +82,9 @@ function speed(delta){
 }
 function seek(delta){
   if(NH.PLAYING_UID===null || NH.PLAYING_UID===undefined) return;
-  const dur=isFinite(NH.au.duration)?NH.au.duration:0;
-  NH.seekPrecise(Math.max(0, Math.min(dur||0, (NH.au.currentTime||0)+delta)));
+  const cur=NH.playback.currentSongTime();
+  const dur=NH.playback.duration();
+  NH.playback.seekSong(Math.max(0, Math.min(dur||0, cur+delta)));
 }
 
 document.addEventListener('keydown', e=>{
