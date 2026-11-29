@@ -1,60 +1,28 @@
-# Changelog
+## [1.3.3] - 2026-11-29
 
-## [Unreleased]
-
-### 测试 / 文档
-
-- 新增 `make check-release`，检查 dist 版本、helper、签名和 zip。
-- 记录 CSP 必须保留 `unsafe-eval`（pywebview evaluate_js 依赖）。
-- 记录后端动态 import / 打包 hiddenimports 审计。
-
-### 清理
-
-- 删除工作区 `-pitch=2` 实验残留。
-
-## [Unreleased]
-
-### 文档
-
-- 删除已被新架构取代的 SoundTouch 原调闭环文档，修正旧路径引用。
-
-## [Unreleased]
-
-### 修复
-
-- NativeAudioEngine 请求增加 5 秒超时和 AbortController；切换源会取消旧请求。
-
-## [Unreleased]
-
-### 修复
-
-- vocals job 取消失败时不再永久 canceling：runner 每轮检查取消标志，超过宽限期强制结束 job。
-
-## [Unreleased]
-
-### 测试 / 文档
-
-- check_js 补 04-native-audio / 07-playback，并校验 player.html 脚本顺序。
-- 架构文档增加 NH 写入所有权表；修正 ST_SPEED/ST_KEY 旧名称。
-
-## [Unreleased]
-
-### 测试
-
-- 增加普通 LRC 与 V2 的播放投影等价测试（行、时间、翻译、body、metadata）。
-
-## [Unreleased]
-
-### 修复
+### 音频
 
 - 原生音频 status 增加 engine 状态；播放中 engine 停止时不再假装播放，提示重新播放。
 - 输出设备切换的自动 engine 重建暂缓并记入 TODO。
+- NativeAudioEngine 请求增加 5 秒超时和 AbortController；切换源会取消旧请求。
 
-## [Unreleased]
-
-### 变更
+### 播放 / 歌词
 
 - 回退 rematch 候选正文预抓：候选列表只按元数据过滤，无时间轴候选重新进入列表，pick 时再校验。
+- 增加普通 LRC 与 V2 的播放投影等价测试（行、时间、翻译、body、metadata）。
+
+### 任务
+
+- vocals job 取消失败时不再永久 canceling：runner 每轮检查取消标志，超过宽限期强制结束 job。
+
+### 检查与文档
+
+- check_js 补 04-native-audio / 07-playback，并校验 player.html 脚本顺序。
+- 架构文档增加 NH 写入所有权表和隐式 import 审计；修正 ST_SPEED/ST_KEY 旧名称。
+- 新增 `make check-release`，检查 dist 版本、helper、签名和 zip。
+- 记录 CSP 必须保留 `unsafe-eval`（pywebview evaluate_js 依赖）。
+- 删除已被新架构取代的 SoundTouch 原调闭环文档，修正旧路径引用。
+- 删除工作区 `-pitch=2` 实验残留。
 
 ## [1.3.2] - 2026-11-29
 
