@@ -1,58 +1,34 @@
 # Changelog
 
-## [Unreleased]
+## [1.3.0] - 2026-11-29
 
-### 新增
+### 音频
 
-- 新增 Swift 原生音频 helper POC：通过 `/api/native_audio` 播放本地音频，
-  绕过 WebKit 后台媒体挂起；默认关闭，配置项 `player.ui.native_audio`。
-- 原生音频前端增加 currentTime 插值，波形播放头从 10Hz 状态轮询提升到逐帧估算。
-- 原生音频前端增加 loadSeq / playSeq；切歌、暂停和旧加载响应不会覆盖当前歌曲。
-- 原生音频失败改为分类错误：helper 缺失/崩溃/超时会提示并只恢复一次；
-  恢复时重新 load、seek 到原时间并按原状态续播，不回退 WebAudio。
-- Swift 原生音频改用 AVAudioPlayerNode 的 render time 计算 currentTime，
-  状态读写走串行队列；不再使用 Date 作为时间源。
-- Swift helper 指定 macOS 12 deployment target，与 app 的最低系统版本保持一致。
-- 播放时用 requestAnimationFrame 刷新播放条；进度条和时间文字不再只有 10Hz。
-- NativeAudioEngine 标记为 native；可见性变化不再写 WebAudio 的
-  `audio_lifecycle` 误报日志，native 错误只走 error/recovered。
-- Swift helper IPC 回传请求 id；Python 校验不匹配响应并重建 helper，
-  避免迟到/错配响应污染播放状态。
-- helper stderr 由后台线程排空并写入 app.log，AVAudioEngine/解码诊断不再丢失。
-- Swift helper 增加 AVAudioUnitTimePitch；native 模式下速度/key 直接实时处理，
-  不再生成 SoundTouch WAV。
-- Swift helper 增加原生单句循环（scheduleBuffer .loops）；native 模式不再依赖 JS
-  轮询边界，循环边界按音频帧。
-- `/api/native_audio` 的 src 只接受 `/audio/<uid>`，不再允许任意本地路径。
-- 播放 seek 记录用户期望播放状态，连续拖动进度条不会把播放留在暂停。
-- native 音频 reload/recover 后重新应用 rate/key/loop，避免 UI 与 helper 状态不一致。
-- seek 超时和 helper 错误会记录日志并提示；旧 seek 被取消时保持静默。
-- play / pause / toggle / volume / muted 收口到 Playback API，UI 不再直接写 transport。
-- 单句循环中 seek 时循环窗口跟随目标位置平移，目标位置生效。
-- 单句循环支持 lead-in：从当前位置继续播到句尾，再从当前循环起点循环，不会点开就跳回句首。
-- 修复 Python bridge 丢失 loop 的 `from` 参数，开启循环时能真正从当前位置 lead-in。
-- seek 的 waitEvent 正确移除监听和定时器，目标按 duration clamp，ticker 兼容无 rAF 环境。
-- 补 lead-in 参数、seek 监听清理、seek 超时清理、seek clamp 回归测试。
-- 收口迁移文档，删除 SoundTouch 旧方案文档，历史审查加过时说明。
-- 删除播放/原生音频桥的确认死代码，recover loop 恢复崩溃前位置。
-- 删除无消费方的 `canplay_wait_ms` / `speed_step` 配置。
-- 新增 `07-playback.js`：播放快照、统一 seek、进度/波形共用一个 rAF；
-  进度条、波形、快捷键和歌词行定位改走 Playback API。
-- 删除旧 `seekPrecise/seekPlayback`，seek 完整收口到 `07-playback.seekSong`。
-- 删除 SoundTouch 后端、HTTP 接口、前端分支、缓存清理、打包依赖和测试。
-- 删除 SoundTouch 前端播放分支、Python service/routes、缓存清理和打包依赖。
-- Swift helper 在 quit/EOF 时显式停止 engine 并结束 activity。
-- 默认启用 native_audio；移除 WebAudio AudioEngine，音频输出只走 Swift helper。
-- 删除未使用的 `GET /api/native_audio`，只保留 POST 动作入口。
-- 波形拆成静态 peaks 缓存层 + 动态播放头，并将重绘节奏从 32ms 调整为 16ms。
-- 波形静态层增加左右各一屏 overscan；跟随播放时只平移裁剪，
-  不再每帧重画 peaks，修复跟随失效。
-- 波形点击改用当前屏幕窗口映射，并在播放帧更新 `NH.DRAWN`；
-  跟随中点击不再按静态缓存窗口计算，避免 seek 位置偏移。
-- 原生音频在窗口隐藏/系统唤醒时冻结插值并立即 status 重新同步，
-  避免合盖后进度条和波形时间跳变；插值超过 0.8s 不再外推。
-- 新增 `native/momo-audio` Swift 音频引擎、IPC、Python bridge 和前端 facade。
+- 音频输出切换为 Swift native helper，WebAudio 不再是播放路径。
+- 删除 SoundTouch 前端/后端、HTTP 接口、缓存清理、打包依赖和测试。
+- Swift helper 使用 AVAudioEngine / AVAudioPlayerNode / AVAudioUnitTimePitch，
+  支持播放、暂停、seek、音量、变速、变调和单句循环。
+- 原生音频使用 sampleTime 计算当前位置，窗口隐藏/唤醒时 freeze + resync。
+- helper 缺失、崩溃、超时、非法响应会分类上报，并只做一次恢复。
+- 原生音频只接受 `/audio/<uid>`，不接受任意本地路径。
+- 单句循环支持 lead-in：从当前位置继续播到句尾，再从循环起点循环。
+- 循环中 seek 时循环窗口跟随目标平移；恢复播放时保留 rate/key/loop。
+- seek 记录期望播放状态，连续拖动不会停在暂停；seek 超时/helper 错误会提示。
+
+### 播放层
+
+- 新增 `07-playback.js`：snapshot、currentSongTime、seekSong、play/pause/toggle、
+  volume/muted、loop、transform、单 rAF 统一入口。
+- 进度条、波形、快捷键和歌词行定位改走 Playback API。
+- 删除旧 `seekPrecise` / `seekPlayback` 和旧 SoundTouch 播放分支。
+- 修复 waitEvent 监听泄漏、seek 目标越界、无 rAF 环境报错。
+- 补并发 seek、lead-in、监听清理、seek clamp、recover 状态回归测试。
+
+### 打包与文档
+
 - 打包时把 `momo-audio` 放入 `Contents/Helpers` 并单独签名。
+- 收口 Swift 音频迁移文档，删除 SoundTouch 旧方案文档。
+- 新增 Swift 播放收口审计、死代码审计和合盖唤醒 TODO。
 
 ## [1.2.12] - 2026-11-28
 
