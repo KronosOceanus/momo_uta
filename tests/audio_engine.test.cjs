@@ -150,3 +150,37 @@ test('native audio sends loop and clear_loop commands', async () => {
   await engine.clearLoop();
   assert.equal(calls[calls.length - 1].body.action, 'clear_loop');
 });
+
+test('native audio reapplies transform and loop after reload', async () => {
+  const {engine, calls} = makeNativeEngine();
+  engine.src = '/audio/A';
+  await engine.preload();
+  await engine.setTransform(0.8, -2);
+  await engine.setLoop(2, 4);
+  calls.length = 0;
+  engine._ready = 0;
+  await engine.preload();
+  const actions = calls.map(c => c.body.action);
+  assert.deepEqual(actions.slice(0, 3), ['load', 'transform', 'loop']);
+  assert.equal(calls[1].body.rate, 0.8);
+  assert.equal(calls[1].body.key, -2);
+  assert.equal(calls[2].body.start, 2);
+  assert.equal(calls[2].body.end, 4);
+});
+
+test('native audio recovery reapplies transform and loop', async () => {
+  const {engine, calls} = makeNativeEngine();
+  engine.src = '/audio/A';
+  await engine.preload();
+  await engine.setTransform(0.8, -2);
+  await engine.setLoop(2, 4);
+  await engine.play();
+  engine._stopPoll();
+  calls.length = 0;
+  const ok = await engine._recover({code: 'helper_dead'});
+  assert.equal(ok, true);
+  const actions = calls.map(c => c.body.action);
+  assert.ok(actions.includes('transform'));
+  assert.ok(actions.lastIndexOf('loop') > actions.indexOf('seek'));
+  assert.equal(actions[actions.length - 1], 'play');
+});

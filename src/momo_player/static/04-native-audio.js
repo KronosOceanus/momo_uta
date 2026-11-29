@@ -7,6 +7,7 @@ class NativeAudioEngine {
     this.isNative=true;
     this._url=''; this._duration=0; this._current=0; this._ready=0;
     this._rate=1; this._pitch=0;
+    this._loopStart=0; this._loopEnd=0;
     this._playing=false; this._ended=false; this._volume=1; this._muted=false;
     this._handlers={}; this._poll=0; this._busy=false;
     this._clockAt=0; this._chain=Promise.resolve();
@@ -53,6 +54,8 @@ class NativeAudioEngine {
     if(Number.isFinite(d.rate)) this._rate=d.rate;
     if(Number.isFinite(d.pitch)) this._pitch=d.pitch;
     if(typeof d.loop==='boolean') this._loop=d.loop;
+    if(Number.isFinite(d.loop_start)) this._loopStart=d.loop_start;
+    if(Number.isFinite(d.loop_end)) this._loopEnd=d.loop_end;
     if(Number.isFinite(d.current)){
       this._current=d.current; this._clockAt=this._now();
     }
@@ -68,6 +71,7 @@ class NativeAudioEngine {
     this._url=u; this._duration=0; this._current=0; this._ready=0;
     this._playing=false; this._ended=false; this._loading=null;
     this._rate=1; this._pitch=0; this._loop=false;
+    this._loopStart=0; this._loopEnd=0;
     this._failed=false; this._recovering=false; this._recoverTries=0; this.lastError='';
     this._stale=false; this._resyncing=false;
     this._stopPoll();
@@ -101,6 +105,9 @@ class NativeAudioEngine {
   set playbackRate(v){ this.setTransform(+v || 1, this._pitch / 100).catch(()=>{}); }
   setLoop(start, end){
     const seq=this._srcSeq, url=this._url;
+    this._loop=true;
+    this._loopStart=Math.max(0,+start||0);
+    this._loopEnd=Math.max(0,+end||0);
     return this._queue(()=>{
       if(seq!==this._srcSeq || url!==this._url) return null;
       return this._call('loop',{start:Math.max(0,+start||0), end:Math.max(0,+end||0)},
@@ -109,7 +116,7 @@ class NativeAudioEngine {
   }
   clearLoop(){
     const seq=this._srcSeq, url=this._url;
-    this._loop=false;
+    this._loop=false; this._loopStart=0; this._loopEnd=0;
     return this._queue(()=>{
       if(seq!==this._srcSeq || url!==this._url) return null;
       return this._call('clear_loop',{},()=>seq===this._srcSeq && url===this._url);
@@ -180,16 +187,20 @@ class NativeAudioEngine {
     const current=()=>seq===this._srcSeq && playSeq===this._playSeq;
     try{
       if(!current()) return false;
-      await this._queue(()=>{
-        if(!current()) return null;
-        return this._call('load',{src},current);
-      });
+      await this._queue(()=>this._load(seq, src));
       if(!current()) return false;
       this._ready=4;
       await this._queue(()=>{
         if(!current()) return null;
         return this._call('seek',{seconds:cur},current);
       });
+      if(!current()) return false;
+      if(this._loop && this._loopEnd>this._loopStart){
+        await this._queue(()=>{
+          if(!current()) return null;
+          return this._call('loop',{start:this._loopStart, end:this._loopEnd},current);
+        });
+      }
       if(!current()) return false;
       if(wasPlaying){
         await this._queue(()=>{
@@ -213,7 +224,14 @@ class NativeAudioEngine {
   _load(seq, url){
     const current=()=>seq===this._srcSeq && url===this._url;
     if(!url || !current()) return Promise.resolve(null);
-    return this._call('load',{src:url},current).then(d=>{
+    return this._call('load',{src:url},current).then(async d=>{
+      if(!current()) return null;
+      if(this._rate!==1 || this._pitch!==0){
+        await this._call('transform',{rate:this._rate, key:this._pitch/100},current);
+      }
+      if(this._loop && this._loopEnd>this._loopStart){
+        await this._call('loop',{start:this._loopStart, end:this._loopEnd},current);
+      }
       if(!current()) return null;
       this._ready=4;
       this._emit('loadedmetadata'); this._emit('durationchange'); this._emit('canplay');
