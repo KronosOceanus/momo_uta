@@ -82,3 +82,18 @@ test('native seek keeps playing when two seeks overlap', async () => {
   assert.equal(nh.au.currentTime, 5);
   assert.equal(nh.au.paused, false);
 });
+
+test('playback owns toggle, volume, and mute', async () => {
+  const nh = playback();
+  nh.au.paused = true;
+  nh.playback.toggle();
+  await Promise.resolve();
+  assert.equal(nh.au.paused, false);
+  nh.playback.toggle();
+  assert.equal(nh.au.paused, true);
+  assert.equal(nh.playback.setVolume(0.4), 0.4);
+  assert.equal(nh.playback.getVolume(), 0.4);
+  assert.equal(nh.playback.setMuted(true), true);
+  assert.equal(nh.playback.getMuted(), true);
+  assert.equal(nh.playback.toggleMuted(), false);
+});
