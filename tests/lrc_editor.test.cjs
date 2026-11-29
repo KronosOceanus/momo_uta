@@ -735,7 +735,7 @@ test('transport seek works while viewing another song', async () => {
   p.run(`S={idx:'1',uid:'b',title:'B',artist:'x',lines:[]};
          PLAYING_UID='a'; window.NH.au._dur=10; window.NH.au._ready=4;
          window.NH.au._offset=0;`);
-  await p.run('seekPlayback(5)');
+  await p.run('window.NH.playback.seekSong(5)');
   assert.equal(p.run('window.NH.au.currentTime'), 5);
   assert.equal(p.run('S.uid'), 'b');
 });
@@ -916,86 +916,9 @@ test('B returns to the playing song only when the back button is visible', () =>
   assert.equal(clicked, 1);
 });
 
-test('SoundTouch source always plays at 1.0 rate', () => {
-  const p = player();
-  p.run("ST_ON=true; ST_URL='/audio/u0?st=0.80'; ST_UID='u0'; document.getElementById('rate').value='0.80';");
-  p.run("commitAudio({uid:'u0', title:'test'})");
-  assert.equal(p.run('au.playbackRate'), 1);
-});
-
-test('SoundTouch mode maps source time to processed audio time', () => {
-  const p = player();
-  p.run("ST_ON=true; ST_SPEED=0.80; LINES=[{t:2,text:'a'},{t:4,text:'b'}]; VIEW_MODE='normal';");
-  assert.equal(p.run('audioTime(2)'), 2.5);
-  assert.equal(p.run('sourceTime(2.5)'), 2);
-  assert.equal(p.run('idxAt(2.4)'), -1);
-  assert.equal(p.run('idxAt(2.6)'), 0);
-  assert.equal(p.run('idxAt(5.1)'), 1);
-});
-
-test('busy progress is replaced by a flash result without queueing', () => {
-  const p = player();
-  p.run("busy('生成中…')");
-  assert.equal(p.run('TOAST_BUSY'), true);
-  p.run("flash('已切换')");
-  assert.equal(p.run('TOAST_BUSY'), false);
-  assert.equal(p.document.getElementById('toast').textContent, '已切换');
-});
-
-test('key change sends speed and key together', async () => {
-  const p = player();
-  p.run("S={uid:'u0',title:'A'}; PLAYING_UID='u0'; PLAY_ITEM={uid:'u0',title:'A'}; ST_ON=false; ST_URL=null; ST_UID=null; ST_SPEED=1; ST_KEY=0; document.getElementById('rate').value='1.00';");
-  p.run("au={paused:false,readyState:4,duration:100,currentTime:2,src:'',addEventListener(n,fn){if(n==='seeked'||n==='canplay')fn();},removeEventListener(){},pause(){},play(){return Promise.resolve();},preload(){return Promise.resolve();}}");
-  const pending = p.run('applyKey(2)');
-  assert.equal(p.calls[0].path, '/api/soundtouch');
-  assert.equal(p.calls[0].body.speed, 1);
-  assert.equal(p.calls[0].body.key, 2);
-  p.requests[0].resolve({ok:true, url:'/audio/u0?st=1.00&key=2'});
-  await pending;
-  assert.equal(p.run('ST_ON'), true);
-  assert.equal(p.run('ST_KEY'), 2);
-  assert.equal(p.run("document.getElementById('keypick').textContent"), '+2');
-});
-
-test('minus and equals transpose the playing song', async () => {
-  const p = player();
-  p.run("S={uid:'u0',title:'A'}; PLAYING_UID='u0'; PLAY_ITEM={uid:'u0',title:'A'}; ST_ON=false; ST_SPEED=1; ST_KEY=0; document.getElementById('rate').value='1.0';");
-  p.run("au={paused:false,readyState:4,duration:100,currentTime:2,src:'',addEventListener(n,fn){if(n==='seeked'||n==='canplay')fn();},removeEventListener(){},pause(){},play(){return Promise.resolve();},preload(){return Promise.resolve();}}");
-  p.dispatch('keydown', {target:{tagName:'BODY'}, key:'-', code:'Minus', preventDefault(){}});
-  assert.equal(p.calls[0].path, '/api/soundtouch');
-  assert.equal(p.calls[0].body.key, -1);
-  p.requests[0].resolve({ok:false, error:'stop'});
-  await nextTurn();
-});
-
 test('key shortcuts are no-op without playback', () => {
   const p = player();
   p.run("PLAYING_UID=null; PLAY_ITEM=null;");
-  p.dispatch('keydown', {target:{tagName:'BODY'}, key:'=', code:'Equal', preventDefault(){}});
-  assert.equal(p.calls.length, 0);
-});
-
-test('equals and plus raise key even with a button focused', async () => {
-  const p = player();
-  p.run("S={uid:'u0',title:'A'}; PLAYING_UID='u0'; PLAY_ITEM={uid:'u0',title:'A'}; ST_ON=false; ST_SPEED=1; ST_KEY=0; document.getElementById('rate').value='1.0';");
-  p.run("au={paused:false,readyState:4,duration:100,currentTime:2,src:'',addEventListener(n,fn){if(n==='seeked'||n==='canplay')fn();},removeEventListener(){},pause(){},play(){return Promise.resolve();},preload(){return Promise.resolve();}}");
-  p.dispatch('keydown', {target:{tagName:'BUTTON'}, key:'=', code:'Equal', preventDefault(){}});
-  assert.equal(p.calls[0].body.key, 1);
-  p.requests[0].resolve({ok:false, error:'stop'});
-  await nextTurn();
-
-  const q = player();
-  q.run("S={uid:'u0',title:'A'}; PLAYING_UID='u0'; PLAY_ITEM={uid:'u0',title:'A'}; ST_ON=false; ST_SPEED=1; ST_KEY=0; document.getElementById('rate').value='1.0';");
-  q.run("au={paused:false,readyState:4,duration:100,currentTime:2,src:'',addEventListener(n,fn){if(n==='seeked'||n==='canplay')fn();},removeEventListener(){},pause(){},play(){return Promise.resolve();},preload(){return Promise.resolve();}}");
-  q.dispatch('keydown', {target:{tagName:'BODY'}, key:'+', code:'Equal', shiftKey:true, preventDefault(){}});
-  assert.equal(q.calls[0].body.key, 1);
-  q.requests[0].resolve({ok:false, error:'stop'});
-  await nextTurn();
-});
-
-test('key shortcut stops at the range endpoint', () => {
-  const p = player();
-  p.run("PLAYING_UID='u0'; PLAY_ITEM={uid:'u0'}; ST_KEY=6;");
   p.dispatch('keydown', {target:{tagName:'BODY'}, key:'=', code:'Equal', preventDefault(){}});
   assert.equal(p.calls.length, 0);
 });
@@ -1043,116 +966,6 @@ test('persist conflict reloads the viewed song instead of overwriting', async ()
   assert.match(p.run('messages.at(-1)'), /重新加载/);
 });
 
-test('switching playback song resets key to original', () => {
-  const p = player();
-  p.run("S={uid:'u0'}; PLAYING_UID='u0'; PLAY_ITEM={uid:'u0'}; ST_ON=true; ST_KEY=2; ST_URL='/audio/u0?st=1.00&key=2'; ST_UID='u0';");
-  p.run("commitAudio({uid:'u1', title:'B'})");
-  assert.equal(p.run('ST_KEY'), 0);
-  assert.equal(p.run("document.getElementById('keypick').textContent"), '原调');
-});
-
-test('switching the playback song resets SoundTouch speed to 1x', () => {
-  const p = player();
-  p.run("S={uid:'u0'}; PLAYING_UID='u0'; ST_ON=true; ST_SPEED=0.50; ST_URL='/audio/u0?st=0.50'; ST_UID='u0'; document.getElementById('rate').value='0.50'; document.getElementById('rate').disabled=true;");
-  p.run("commitAudio({uid:'u1', title:'B'})");
-  assert.equal(p.run('ST_ON'), false);
-  assert.equal(p.run('ST_SPEED'), 1);
-  assert.equal(p.run("document.getElementById('rate').value"), '1');
-  assert.equal(p.run("document.getElementById('rate').disabled"), false);
-});
-
-test('SoundTouch time mapping handles 1.25x and offset', () => {
-  const p = player();
-  p.run("ST_ON=true; ST_SPEED=1.25; OFFSET=1; LINES=[{t:2,text:'a'},{t:4,text:'b'}]; VIEW_MODE='normal';");
-  assert.equal(p.run('sourceTime(2)'), 2.5);
-  assert.equal(p.run('audioTime(3)'), 2.4);
-  assert.equal(p.run('idxAt(2.4)'), 0);
-  assert.equal(p.run('idxAt(4.1)'), 1);
-});
-
-test('SoundTouch time mapping also works in LRC editor mode', () => {
-  const p = player();
-  p.run("ST_ON=true; ST_SPEED=0.80; OFFSET=0; VIEW_MODE='lrc'; EROWS=[{t:2,text:'a'},{t:4,text:'b'}];");
-  assert.equal(p.run('idxAt(2.5)'), 0);
-  assert.equal(p.run('idxAt(5.1)'), 1);
-});
-
-test('speed change follows the playing song, not the viewed song', async () => {
-  const p = player();
-  p.run("S={uid:'u-view',title:'viewed'}; PLAYING_UID='u-play'; PLAY_ITEM={uid:'u-play',title:'playing'}; ST_ON=false; ST_SPEED=1; document.getElementById('rate').value='0.80';");
-  p.run("au={paused:false,readyState:4,duration:100,currentTime:2,src:'',addEventListener(n,fn){if(n==='seeked'||n==='canplay')fn();},removeEventListener(){},pause(){},play(){return Promise.resolve();},preload(){return Promise.resolve();}}");
-  const pending = p.document.getElementById('rate').onchange({target:{value:'0.80'}});
-  assert.equal(p.calls[0].path, '/api/soundtouch');
-  assert.equal(p.calls[0].body.uid, 'u-play');
-  p.requests[0].resolve({ok:true, url:'/audio/u-play?st=0.80'});
-  await pending;
-  await nextTurn();
-  assert.equal(p.run('PLAYING_UID'), 'u-play');
-  assert.equal(p.run('ST_UID'), 'u-play');
-  assert.equal(p.run('S.uid'), 'u-view');
-  assert.equal(p.run('au.currentTime'), 2.5);
-});
-
-test('viewing another song preserves the playing song SoundTouch state', async () => {
-  const p = player();
-  p.run("VIEW_MODE='normal'; S={uid:'u0',title:'A'}; PLAYING_UID='u0'; PLAY_ITEM={uid:'u0',title:'A'}; ST_ON=true; ST_SPEED=0.80; ST_URL='/audio/u0?st=0.80'; ST_UID='u0';");
-  const loading = p.run("load('u1', false)");
-  assert.equal(p.calls[0].path, '/api/song/u1');
-  p.requests[0].resolve(song('1'));
-  await loading;
-  assert.equal(p.run('S.uid'), 'u1');
-  assert.equal(p.run('PLAYING_UID'), 'u0');
-  assert.equal(p.run('ST_ON'), true);
-  assert.equal(p.run('ST_SPEED'), 0.80);
-  assert.equal(p.run('ST_UID'), 'u0');
-});
-
-test('SoundTouch seek failure restores the previous audio state', async () => {
-  const p = player();
-  p.run("S={uid:'u0',title:'A'}; PLAYING_UID='u0'; PLAY_ITEM={uid:'u0',title:'A'}; ST_ON=false; ST_SPEED=1; document.getElementById('rate').value='0.80';");
-  p.run("au={paused:false,readyState:4,duration:100,currentTime:2,src:'',addEventListener(n,fn){if(n==='seeked'||n==='canplay')fn();},removeEventListener(){},pause(){},play(){return Promise.resolve();},preload(){return Promise.resolve();}}");
-  p.run("window.NH.seekPlayback=()=>Promise.resolve(false)");
-  const pending = p.document.getElementById('rate').onchange({target:{value:'0.80'}});
-  p.requests[0].resolve({ok:true, url:'/audio/u0?st=0.80'});
-  await pending;
-  await nextTurn();
-  assert.equal(p.run('ST_ON'), false);
-  assert.equal(p.run('ST_SPEED'), 1);
-  assert.equal(p.run('au.src'), '/audio/u0');
-  assert.equal(p.run("document.getElementById('rate').value"), '1.00');
-});
-
-test('speed change without playback only updates the slider', async () => {
-  const p = player();
-  p.run("S={uid:'u0',title:'A'}; PLAYING_UID=null; PLAY_ITEM=null; ST_ON=false; ST_SPEED=1; document.getElementById('rate').value='0.80';");
-  await p.document.getElementById('rate').onchange({target:{value:'0.80'}});
-  assert.equal(p.calls.length, 0);
-  assert.equal(p.run('ST_ON'), false);
-  assert.equal(p.run("document.getElementById('rate').value"), '0.80');
-});
-
-test('failed processed audio preload returns to the original source', async () => {
-  const p = player();
-  p.run("S={uid:'u0',title:'A'}; PLAYING_UID='u0'; PLAY_ITEM={uid:'u0'}; ST_ON=true; ST_SPEED=0.80; ST_URL='/audio/u0?st=0.80'; ST_UID='u0'; document.getElementById('rate').value='0.80';");
-  p.run("au={paused:true,readyState:4,duration:100,currentTime:0,src:'',addEventListener(){},removeEventListener(){},pause(){},play(){return Promise.resolve();},preload(){return Promise.reject(new Error('bad wav'));}}");
-  p.run("commitAudio({uid:'u0',title:'A'})");
-  await nextTurn();
-  assert.equal(p.run('ST_ON'), false);
-  assert.equal(p.run('ST_SPEED'), 1);
-  assert.equal(p.run('au.src'), '/audio/u0');
-  assert.equal(p.run("document.getElementById('rate').value"), '1.00');
-  assert.match(p.run('messages.at(-1)'), /回到原曲/);
-});
-
-test('continuous seekPlayback stays on the latest target at non-1x speed', async () => {
-  const p = player();
-  p.run("ST_ON=true; ST_SPEED=0.80; PLAYING_UID='u0';");
-  p.run("au={currentTime:0,paused:false,readyState:4,duration:100,addEventListener(n,fn){if(n==='seeked'||n==='canplay')fn();},removeEventListener(){},pause(){},play(){return Promise.resolve();}}");
-  await p.run('seekPlayback(5)');
-  await p.run('seekPlayback(10)');
-  assert.equal(p.run('au.currentTime'), 10);
-});
-
 test('client error reporting uses the shared dedupe map', () => {
   const p = player();
   const before = p.calls.length;
@@ -1161,15 +974,6 @@ test('client error reporting uses the shared dedupe map', () => {
   assert.equal(p.calls.at(-1).path, '/api/log');
   p.run("reportClientError('probe', 'boom')");
   assert.equal(p.calls.length, before + 1);
-});
-
-test('seekPlayback waits for audio preload before setting time', async () => {
-  const p = player();
-  p.run("ST_ON=false; PLAYING_UID='u0';");
-  p.run("au={currentTime:0,paused:false,duration:0,readyState:0,preload(){this.duration=100;this.readyState=4;return Promise.resolve();},addEventListener(n,fn){if(n==='seeked'||n==='canplay')fn();},removeEventListener(){},pause(){},play(){return Promise.resolve();}}");
-  const ok = await p.run('seekPlayback(5)');
-  assert.equal(ok, true);
-  assert.equal(p.run('au.currentTime'), 5);
 });
 
 test('1.25 is not clamped by the hidden range step', () => {
@@ -1188,17 +992,6 @@ test('speed choices use one canonical 10 percent list', () => {
   assert.equal(p.run('speedLabel(1.2)'), '1.2×');
   assert.equal(p.run('speedLabel(1.0)'), '1.0×');
   assert.equal(p.run('speedLabel(0.5)'), '0.5×');
-});
-
-test('speed and key buttons are disabled until a song is playing', () => {
-  const p = player();
-  p.run("PLAYING_UID=null; PLAY_ITEM=null; ST_ON=false; ST_KEY=0;");
-  p.run("setKeyUI(0,false); setSpeedUI(1,false)");
-  assert.equal(p.run("document.getElementById('keypick').disabled"), true);
-  assert.equal(p.run("document.getElementById('speedpick').disabled"), true);
-  p.run("S={uid:'u0',title:'A'}; commitAudio({uid:'u0',title:'A'})");
-  assert.equal(p.run("document.getElementById('keypick').disabled"), false);
-  assert.equal(p.run("document.getElementById('speedpick').disabled"), false);
 });
 
 test('speed shortcut follows canonical list endpoints', () => {

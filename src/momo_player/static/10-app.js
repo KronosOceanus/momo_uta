@@ -10,7 +10,7 @@ NH.TOKEN = window.__MOMO_TOKEN || '';
 //   30-playback.js 统一时间语义、自绘播放条、波形跟随、键盘
 const _ERR_SEEN = new Map();
 NH.S = null; NH.LINES = []; NH.CREDITS = []; NH.NAV = []; NH.CUR = -1; NH.loop = false;
-NH.ST_ON = false; NH.ST_URL = null; NH.ST_UID = null; NH.ST_SPEED = 1; NH.MODE = 'rm'; NH.PLAYING_UID = null; NH.VIEW_MODE = 'normal'; NH.LRC_VERSION = null; NH.NO_MATCH = new Set(); NH.AUTO_REBUILD = false;
+NH.KEY = 0; NH.RATE = 1; NH.MODE = 'rm'; NH.PLAYING_UID = null; NH.VIEW_MODE = 'normal'; NH.LRC_VERSION = null; NH.NO_MATCH = new Set(); NH.AUTO_REBUILD = false;
 NH.isSelfPlaying = () => !!(NH.S && NH.PLAYING_UID !== null && String(NH.PLAYING_UID) === String(NH.S.uid));
 function esc(v){
   return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({
@@ -49,8 +49,6 @@ function clampStart(st, span){
 function waveMarker(idx){
   const v=NH.WMARK[idx]; return v==null ? 0 : v;
 }
-function audioTime(t){ return NH.ST_ON ? t / (NH.ST_SPEED || 1) : t; }
-function sourceTime(t){ return NH.ST_ON ? t * (NH.ST_SPEED || 1) : t; }
 function waveTime(){
   if(NH.isSelfPlaying()) return NH.playback.currentSongTime();
   const m=NH.WMARK[NH.S && NH.S.uid];
@@ -920,5 +918,5 @@ NH.prepareBackgroundFlush=prepareBackgroundFlush;
 NH.prepareShutdown=prepareShutdown;
 if(window.__MOMO_CONFIG_WARNING) setTimeout(()=>toast(window.__MOMO_CONFIG_WARNING), 300);
 if(window.__MOMO_TOOL_WARNING) setTimeout(()=>toast(window.__MOMO_TOOL_WARNING), 500);
-Object.assign(NH, {lyr, creditHtml, CFG, UI, clampStart, waveTime, waveMarker, waveStep, setWaveMarker, viewStart, spanText, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, fmt, waitJob, loadWave, saveOpen, load, _toastEl, _showToast, _nextToast, toast, clearToast, lock, busy, done, api, reportClientError, themeColor, applyTheme, audioTime, sourceTime, flash, esc});
+Object.assign(NH, {lyr, creditHtml, CFG, UI, clampStart, waveTime, waveMarker, waveStep, setWaveMarker, viewStart, spanText, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, fmt, waitJob, loadWave, saveOpen, load, _toastEl, _showToast, _nextToast, toast, clearToast, lock, busy, done, api, reportClientError, themeColor, applyTheme, flash, esc});
 })();

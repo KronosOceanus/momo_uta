@@ -1,6 +1,6 @@
 """可重建小缓存的启动清理：wave / annotations / lyrics。
 
-SoundTouch 和 vocals 有各自的容量 LRU；这里只处理没有独立上限的小文件，
+vocals 有独立容量 LRU；这里只处理没有独立上限的小文件，
 避免旧参数、旧注音版本和过期歌词缓存无限堆积。
 """
 from __future__ import annotations

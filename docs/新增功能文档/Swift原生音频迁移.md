@@ -1,6 +1,6 @@
 # Swift 原生音频迁移
 
-> 状态：已切换为默认播放路径；WebAudio 播放引擎已移除，SoundTouch 播放用途已停用。
+> 状态：已完成迁移；WebAudio 播放引擎和 SoundTouch 播放/后端已删除。
 > 分支：`feature/native-audio`。
 > 目标：只替换音频播放层，绕过 WKWebView/WebAudio 的后台挂起问题，不重写 Python 业务和前端 UI。
 

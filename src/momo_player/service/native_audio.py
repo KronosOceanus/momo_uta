@@ -11,11 +11,10 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import unquote, urlsplit
 
 from ..core import diag
 from ..core import library as LIB
-from . import soundtouch as ST
 
 _LOCK = threading.RLock()
 _PROC: subprocess.Popen | None = None
@@ -148,13 +147,6 @@ def _resolve(src: str) -> str:
         item = LIB.resolve(uid)
         if not item:
             raise KeyError("歌曲已不可用")
-        q = parse_qs(u.query)
-        if q.get("st"):
-            path = ST.cached_path(uid, float(q["st"][0]),
-                                  int((q.get("key") or ["0"])[0]))
-            if not path:
-                raise KeyError("变速缓存不存在")
-            return str(path)
         return str(item["file"])
     raise KeyError("原生音频只接受 /audio/<uid> 地址")
 

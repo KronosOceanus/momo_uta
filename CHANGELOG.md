@@ -26,6 +26,9 @@
 - `/api/native_audio` 的 src 只接受 `/audio/<uid>`，不再允许任意本地路径。
 - 新增 `07-playback.js`：播放快照、统一 seek、进度/波形共用一个 rAF；
   进度条、波形、快捷键和歌词行定位改走 Playback API。
+- 删除旧 `seekPrecise/seekPlayback`，seek 完整收口到 `07-playback.seekSong`。
+- 删除 SoundTouch 后端、HTTP 接口、前端分支、缓存清理、打包依赖和测试。
+- 删除 SoundTouch 前端播放分支、Python service/routes、缓存清理和打包依赖。
 - Swift helper 在 quit/EOF 时显式停止 engine 并结束 activity。
 - 默认启用 native_audio；移除 WebAudio AudioEngine，音频输出只走 Swift helper。
 - 删除未使用的 `GET /api/native_audio`，只保留 POST 动作入口。

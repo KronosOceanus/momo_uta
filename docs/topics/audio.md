@@ -95,14 +95,15 @@ ProcessInfo activity
 窗口隐藏时 JS 冻结时间插值，  
 重新可见/聚焦时立即 status 校正。
 
-## 7. 不再使用
+## 7. 已删除
 
 ```text
 AudioContext
 AudioBufferSourceNode
 decodeAudioData
 SoundTouch 播放切源
+SoundTouch service / HTTP 接口 / 缓存清理
+soundstretch / libSoundTouch 打包依赖
 ```
 
-SoundTouch 后端代码暂时保留，  
-但不属于播放路径。
+播放只剩 Swift native。
