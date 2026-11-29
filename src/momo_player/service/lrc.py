@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from ..core import library as LIB
 from ..core import lrc_files as LRC
-from ..core.lrc_doc import tokens_with_spans
+from ..core.lrc_doc import is_metadata_text, tokens_with_spans
 from . import lyric_document as LD
 from .song import load_lyrics, persist_cache, save_lyrics
 
@@ -38,9 +38,15 @@ def lrc_action(req):
         body_to_lyric = {}
         lyric = 0
         for bi, ln in enumerate(body_rows):
-            if (ln.get("text") or "").strip():
-                body_to_lyric[bi] = lyric
-                lyric += 1
+            text = (ln.get("text") or "").strip()
+            if not text:
+                continue
+            # timed credit 也是 metadata，不能占 compact lyric 下标；
+            # 否则 cache/旧文档的翻译会整体错位。
+            if ln.get("kind") == "metadata" or is_metadata_text(text):
+                continue
+            body_to_lyric[bi] = lyric
+            lyric += 1
         lines = []
         for bi, ln in enumerate(body_rows):
             li = body_to_lyric.get(bi)
