@@ -266,7 +266,7 @@ function seekToClientX(x){
   if(dur) NH.playback.seekSong(ratio*dur);
   paintTransport();
 }
-(function bindTransport(){
+function bindTransport(){
   const seek=document.getElementById('seek');
   let dragging=false;
   seek.addEventListener('mousedown', e=>{ dragging=true; seekToClientX(e.clientX); });
@@ -281,9 +281,9 @@ function seekToClientX(x){
   document.getElementById('mute').onclick=()=>{ NH.playback.toggleMuted(); paintTransport(); };
   ['timeupdate','loadedmetadata','durationchange','play','pause','volumechange'].forEach(ev=>
     NH.au.addEventListener(ev, ()=>{ paintTransport(); if(ev==='loadedmetadata') paintTicks(); }));
-})();
+}
 
-(function initRate(){
+function initRate(){
   const el=document.getElementById('rate');
   if(!el) return;
   el.min=PL.speed_min ?? 0.5;
@@ -291,7 +291,9 @@ function seekToClientX(x){
   el.step='any';                 // 1.25 不在 0.1 档上，不能让 range 吸附成 1.2
   const v=Math.min(+el.max, Math.max(+el.min, +el.value||1));
   el.value=v; if(typeof el.dispatchEvent==='function') el.dispatchEvent(new Event('input'));
-})();
+}
+NH.playback = NH.playback || {};
+NH.playback.init = () => { bindTransport(); initRate(); };
 let TOGGLE_AT=0;
 function togglePlayPause(){
   const now=performance.now();
