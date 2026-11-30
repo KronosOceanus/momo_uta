@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.5.10] - 2026-11-30
+
+### 任务 runtime
+
+- 完成统一异步任务 runtime 的自动化集成验收。
+- 修复 `JOBS.wait(committing_ok=True)` 在进入不可逆提交后不能及时返回 pending 的问题。
+- `/api/pick` 提交期间返回 `pending:true`、`job_id` 和 `stage`，后台任务继续完成。
+- `/api/pl` 的同步 `match` 保留提交中的 pending、阶段和 job ID。
+- 回环 HTTP 覆盖 `/api/rematch`、`/api/pick` 和 `/api/pl match` 的同步结果、网络失败、版本冲突与 pending。
+- 同步兼容接口保留原响应语义；正式页面继续走 job 接口。
+
+### 验证
+
+- 504 项 Python、158 项 Node。
+- 架构与前端检查、桌面 UI 冒烟、`git diff --check` 通过。
+
 ## [1.5.2] - 2026-11-30
 
 ### 原生音频

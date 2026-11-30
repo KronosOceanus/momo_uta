@@ -152,6 +152,28 @@ class TestJobs(unittest.TestCase):
         self.assertEqual(done["result"], 42)
         self.assertEqual(JOBS.cancel(successor["id"]), done)
 
+    def test_legacy_wait_returns_at_commit_boundary_without_finishing_job(self):
+        started = threading.Event()
+        release = threading.Event()
+
+        def runner():
+            started.set()
+            JOBS.begin_commit(time.monotonic() + 5, "saving")
+            release.wait(3)
+            return {"written": True}
+
+        job = JOBS.start("test", "legacy-wait-commit", runner)
+        try:
+            self.assertTrue(started.wait(2))
+            snapshot = JOBS.wait(job["id"], 2, committing_ok=True)
+            self.assertEqual((snapshot["state"], snapshot["stage"], snapshot["committing"]),
+                             ("running", "saving", True))
+            self.assertIsNone(JOBS.wait(job["id"], 0.01))
+            self.assertEqual(JOBS.get(job["id"])["state"], "running")
+        finally:
+            release.set()
+        self.assertEqual(wait(job["id"])["state"], "done")
+
     def test_unknown_id(self):
         self.assertIsNone(JOBS.get("missing"))
 

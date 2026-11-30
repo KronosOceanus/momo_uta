@@ -23,6 +23,7 @@ from momo_player.core import waveform as WAVE
 from momo_player.http.routes import TOKEN
 from momo_player.http.server import make_server
 from momo_player.service import jobs as SERVICE
+from momo_player.service import song as SONG
 
 
 OLD_LRC = "[00:01.00]古い歌詞\n[00:02.00]静かな海\n[00:03.00]遠い空\n"
@@ -80,7 +81,7 @@ class TestAsyncJobsHttp(unittest.TestCase):
         self.lyrics_path = LRC.store_path(self.audio, self.uid)
         self.shared_cache_path = LC.cache_path(self.item["title"], self.item["artist"])
 
-    def api(self, path, data=None):
+    def api_response(self, path, data=None):
         headers = {"X-Momo-Token": TOKEN}
         body = None
         if data is not None:
@@ -90,11 +91,14 @@ class TestAsyncJobsHttp(unittest.TestCase):
         try:
             conn.request("GET" if body is None else "POST", path, body=body, headers=headers)
             with conn.getresponse() as response:
-                payload = json.load(response)
-                self.assertEqual(response.status, 200, payload)
-                return payload
+                return response.status, json.load(response)
         finally:
             conn.close()
+
+    def api(self, path, data=None):
+        status, payload = self.api_response(path, data)
+        self.assertEqual(status, 200, payload)
+        return payload
 
     def start(self, kind, **fields):
         job = self.api("/api/jobs", {"kind": kind, **fields})
@@ -351,6 +355,101 @@ class TestAsyncJobsHttp(unittest.TestCase):
             self.now += 10
         self.assertIsNone(self.assert_outcome(path, "failed", "timeout"))
         self.assert_rebuild_unchanged()
+
+    def test_legacy_rematch_endpoint_keeps_sync_response_and_error_mapping(self):
+        self.enterContext(patch.object(SONG, "search_manual_candidates", return_value={
+            "stem": self.audio.stem, "candidates": [{"id": CANDIDATE_ID}], "status": "ok"
+        }))
+        status, result = self.api_response("/api/rematch", {"uid": self.uid, "duration": 60})
+        self.assertEqual(status, 200)
+        self.assertEqual(result, {"ok": True, "stem": self.audio.stem,
+                                  "candidates": [{"id": CANDIDATE_ID}], "status": "ok"})
+        self.assertEqual(JOBS.active("rematch"), [])
+
+        self.enterContext(patch.object(SONG, "search_manual_candidates",
+                                       side_effect=SONG.ManualSearchNetworkError("offline")))
+        status, result = self.api_response("/api/rematch", {"uid": self.uid, "duration": 60})
+        self.assertEqual(status, 200)
+        self.assertEqual(result, {"ok": True, "stem": self.audio.stem,
+                                  "candidates": [], "status": "network_error"})
+
+    def test_legacy_pick_endpoint_preserves_version_conflict_http_409(self):
+        fields = self.prepare_pick()
+        self.lyrics_path.write_text(EDITED_LRC, encoding="utf-8")
+        status, result = self.api_response("/api/pick", {
+            "uid": fields["uid"], "id": fields["id"], "version": fields["version"]
+        })
+        self.assertEqual(status, 409)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["conflict"])
+        self.assertIn("version", result)
+        self.assertEqual(self.lyrics_path.read_text(encoding="utf-8"), EDITED_LRC)
+        self.assertFalse((LRC.LYRICS / "bak").exists())
+
+    def test_legacy_playlist_match_returns_pending_at_commit_gate(self):
+        self.prepare_match()
+        pause = self.pause_commit(after_gate=True)
+        response = {}
+
+        def lazy_match(item, *, deadline, cancel_event, checkpoint, on_stage, begin_commit):
+            on_stage("saving")
+            begin_commit()
+            pause.block()
+            item["match_status"] = "ok"
+            return "ok"
+
+        with patch.object(SONG, "lazy_match", side_effect=lazy_match):
+            thread = threading.Thread(target=lambda: response.setdefault(
+                "value", self.api_response("/api/pl", {"action": "match", "uid": self.uid})),
+                daemon=True)
+            try:
+                thread.start()
+                self.assertTrue(pause.entered.wait(WAIT))
+                thread.join(WAIT)
+                self.assertFalse(thread.is_alive())
+            finally:
+                pause.release.set()
+                thread.join(WAIT)
+        status, payload = response["value"]
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        self.assertTrue(payload.get("pending"), payload)
+        self.assertEqual(payload["stage"], "saving", payload)
+        self.assertIn("lists", payload)
+        self.assertEqual(payload["job_id"], JOBS.active("match")[0]["id"])
+        self.assertEqual(self.wait_terminal(f'/api/jobs/{payload["job_id"]}') ["state"], "done")
+
+    def test_legacy_pick_endpoint_returns_pending_after_commit_gate(self):
+        fields = self.prepare_pick()
+        pause = self.pause_commit(after_gate=True)
+        response = {}
+
+        def call_legacy_pick():
+            response["value"] = self.api_response("/api/pick", {
+                "uid": fields["uid"], "id": fields["id"], "version": fields["version"]
+            })
+
+        thread = threading.Thread(target=call_legacy_pick, daemon=True)
+        try:
+            thread.start()
+            self.assertTrue(pause.entered.wait(WAIT))
+            # The old synchronous endpoint returns promptly at the irreversible
+            # boundary; the shared job continues and owns final publication.
+            thread.join(WAIT)
+            self.assertFalse(thread.is_alive())
+        finally:
+            pause.release.set()
+            thread.join(WAIT)
+        status, payload = response["value"]
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        self.assertTrue(payload["pending"])
+        self.assertEqual(payload["stage"], "saving")
+        self.assertRegex(payload["job_id"], r"^[0-9a-f]{32}$")
+        final = self.wait_terminal(f'/api/jobs/{payload["job_id"]}')
+        self.assertEqual((final["state"], final["error_code"]), ("done", None))
+        loaded = self.api("/api/lrc", {"uid": self.uid})
+        self.assertNotEqual(loaded["version"], fields["version"])
 
     def test_waveform_get_only_reads_cache_and_job_publishes_the_hit(self):
         pause = Pause()
