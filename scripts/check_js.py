@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "src" / "momo_player" / "static"
 DEMO = ROOT / "src" / "momo_uta_app"
 ORDER = ["00-bootstrap.js", "04-native-audio.js", "05-audio.js", "06-state.js", "07-playback.js",
-         "10-app.js", "11-vocals.js", "12-library.js", "21-editor-pure.js", "20-editor.js",
+         "09-app-pure.js", "10-app.js", "11-vocals.js", "12-library.js", "21-editor-pure.js", "20-editor.js",
          "30-playback.js", "31-playback-events.js", "40-shortcuts.js", "99-boot.js"]
 
 
