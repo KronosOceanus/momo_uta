@@ -36,6 +36,7 @@ function currentSongTime(){ return snapshot().songTime; }
 function currentDuration(){ return snapshot().duration; }
 let seekSeq=0;
 let desiredPlaying=false;
+let intentSeq=0;
 let seekDepth=0;
 let internalPause=false;
 function waitEvent(name, ms){
@@ -63,10 +64,12 @@ async function seekSong(t){
   let target=Math.max(0, +t || 0);
   const seq=++seekSeq;
   const url=audio.src;
-  if(seekDepth===0) desiredPlaying=!audio.paused;
+  if(intentSeq===0 && seekDepth===0) desiredPlaying=!audio.paused;
+  const intentAtStart=intentSeq;
   const wantPlaying=desiredPlaying;
   seekDepth++;
   const same=()=>seq===seekSeq && audio.src===url;
+  const intentCurrent=()=>intentAtStart===intentSeq;
   try{
     if(wantPlaying){
       internalPause=true;
@@ -104,7 +107,7 @@ async function seekSong(t){
         closeLineLoop?.();
       }
     }
-    if(wantPlaying) await audio.play();
+    if(wantPlaying && intentCurrent()) await audio.play();
     if(!same()) return false;
     paintTransport?.();
     return true;
@@ -113,20 +116,20 @@ async function seekSong(t){
     return false;
   }finally{
     seekDepth--;
-    if(seekDepth===0) desiredPlaying=!audio.paused;
+    if(seekDepth===0 && intentCurrent()) desiredPlaying=wantPlaying;
   }
 }
 function play(){
-  desiredPlaying=true;
+  desiredPlaying=true; intentSeq++;
   const p=audio ? audio.play() : Promise.resolve();
   return Promise.resolve(p).catch(e=>{
-    desiredPlaying=false;
+    desiredPlaying=false; intentSeq++;
     reportClientError?.('playback_play', e.message, '', {});
     showError?.('播放失败：'+e.message);
     throw e;
   });
 }
-function pause(){ desiredPlaying=false; if(audio) audio.pause(); }
+function pause(){ desiredPlaying=false; intentSeq++; if(audio) return audio.pause(); }
 function toggle(){
   if(!audio) return;
   if(audio.paused) return play();
@@ -175,10 +178,6 @@ function kick(){
 if(audio){
   ['play','playing','seeked','loadedmetadata'].forEach(ev=>audio.addEventListener(ev,kick));
   ['pause','ended','emptied'].forEach(ev=>audio.addEventListener(ev,stop));
-  audio.addEventListener('play',()=>{ if(seekDepth===0) desiredPlaying=true; });
-  audio.addEventListener('pause',()=>{
-    if(seekDepth===0 && !internalPause) desiredPlaying=false;
-  });
 }
 
 return {snapshot, currentSongTime, duration:currentDuration,

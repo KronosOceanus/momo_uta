@@ -1,0 +1,100 @@
+"""Protocol smoke tests against the built macOS Swift helper."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import wave
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+HELPER = ROOT / "dist/native/momo-audio"
+STATE_NUMBERS = ("current", "duration", "volume", "rate", "pitch", "loop_start", "loop_end")
+STATE_FLAGS = ("loop", "ended", "engine")
+STATE_KEYS = ("state", *STATE_NUMBERS, *STATE_FLAGS)
+
+
+@unittest.skipUnless(sys.platform == "darwin" and os.access(HELPER, os.X_OK),
+                     "Build the macOS helper with sh native/momo-audio/build.sh")
+class NativeAudioSwiftProtocolTest(unittest.TestCase):
+    def run_helper(self, commands, *args):
+        result = subprocess.run(
+            [str(HELPER), *args],
+            input="".join(json.dumps(command) + "\n" for command in commands),
+            capture_output=True, encoding="utf-8", timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.stdout.endswith("\n"))
+        return [json.loads(line) for line in result.stdout.splitlines()], result.stdout
+
+    def test_legacy_is_one_unframed_reply_per_command(self):
+        replies, _ = self.run_helper([
+            {"id": 1, "cmd": "status"},
+            {"id": 2, "cmd": "volume", "value": 0.25},
+            {"id": 3, "cmd": "quit"},
+        ])
+        self.assertEqual([reply["id"] for reply in replies], [1, 2, 3])
+        self.assertTrue(all(reply["ok"] is True for reply in replies))
+        self.assertEqual(replies[1]["volume"], 0.25)
+        for reply in replies:
+            self.assertTrue({"v", "type", "seq", "load_id", "event"}.isdisjoint(reply))
+
+    def test_v1_frame_order_and_load_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = Path(tmp) / "private fixture.wav"
+            missing = Path(tmp) / "private missing.wav"
+            with wave.open(str(wav), "wb") as output:
+                output.setparams((1, 2, 44100, 0, "NONE", "not compressed"))
+                output.writeframes(b"\0\0" * 44100)
+            frames, stdout = self.run_helper([
+                {"id": 1, "cmd": "status"},
+                {"id": 2, "cmd": "load", "path": str(wav)},
+                {"id": 3, "cmd": "seek", "seconds": 1},
+                {"id": 4, "cmd": "stop"},
+                {"id": 5, "cmd": "load", "path": str(wav)},
+                {"id": 6, "cmd": "load", "path": str(missing)},
+                {"id": 7, "cmd": "status"},
+                {"id": 8, "cmd": "load", "path": str(wav)},
+                {"id": 9, "cmd": "load"},
+                {"id": 10, "cmd": "play"},
+                {"id": 11, "cmd": "quit"},
+            ], "--events-v1")
+            for path in (wav, missing):
+                self.assertNotIn(path.name, stdout)
+
+        self.assertEqual([frame["seq"] for frame in frames], list(range(1, len(frames) + 1)))
+        self.assertTrue(all(type(frame["v"]) is int and frame["v"] == 1 for frame in frames))
+        self.assertTrue(all("path" not in frame for frame in frames))
+        replies = {frame["id"]: frame for frame in frames if frame["type"] == "reply"}
+        events = [frame for frame in frames if frame["type"] == "event"]
+        self.assertEqual(len(frames), len(replies) + len(events))
+        self.assertEqual(list(replies), list(range(1, 12)))
+        self.assertEqual([reply["load_id"] for reply in replies.values()],
+                         [None, 2, 2, 2, 5, None, None, 8, None, None, None])
+        self.assertEqual([reply["ok"] for reply in replies.values()],
+                         [True, True, True, True, True, False, True, True, False, False, True])
+        self.assertEqual(replies[6]["error"], "load failed")
+        self.assertEqual(replies[9]["error"], "missing path")
+        self.assertEqual(replies[10]["error"], "not loaded")
+        self.assertEqual(replies[7]["duration"], 0)
+        self.assertEqual(replies[4]["state"], "paused")
+        self.assertFalse(replies[4]["ended"])
+        self.assertEqual([(event["event"], event["cause_id"]) for event in events],
+                         [("state", cause) for cause in (2, 3, 4, 5, 8, 11)])
+        for event in events:
+            reply = replies[event["cause_id"]]
+            self.assertEqual(reply["seq"], event["seq"] + 1)
+            self.assertEqual(reply["load_id"], event["load_id"])
+            self.assertEqual({key: event[key] for key in STATE_KEYS},
+                             {key: reply[key] for key in STATE_KEYS})
+            for key in STATE_NUMBERS:
+                self.assertIn(type(event[key]), (int, float), key)
+            for key in STATE_FLAGS:
+                self.assertIs(type(event[key]), bool, key)
+
+
+if __name__ == "__main__":
+    unittest.main()

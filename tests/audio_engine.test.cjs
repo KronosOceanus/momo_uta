@@ -5,6 +5,7 @@ const {loadModule} = require('./helpers/frontend.cjs');
 
 async function makeNativeEngine(fetchImpl, timers = {}) {
   const calls = [];
+  const intervals = [];
   let now = 0;
   const advanceClock = ms => { now += ms; };
   const {createNativeAudio} = await loadModule(vm.createContext({}), 'playback/native-audio.js');
@@ -20,11 +21,12 @@ async function makeNativeEngine(fetchImpl, timers = {}) {
         duration: 10, ended: false
       })};
     }),
-    setInterval() { return 0; }, clearInterval() {},
+    setInterval(fn, ms) { const entry={fn,ms,id:intervals.length+1,active:true}; intervals.push(entry); return entry.id; },
+    clearInterval(id) { const entry=intervals.find(x=>x.id===id); if(entry) entry.active=false; },
     setTimeout() { return 0; }, clearTimeout() {},
     ...timers,
   });
-  return {engine, calls, advanceClock};
+  return {engine, calls, advanceClock, intervals};
 }
 
 test('native audio facade loads through the Python bridge', async () => {
@@ -249,6 +251,139 @@ test('native audio request times out and releases the queue', async () => {
   await engine.preload();
   assert.equal(requests, 2);
   assert.equal(engine.readyState, 4);
+});
+
+test('native audio applies v1 event batches through the confirmed state reducer', async () => {
+  const requests=[];
+  const {engine,intervals}=await makeNativeEngine(async (path,opts)=>{
+    const body=JSON.parse(opts.body); requests.push(body);
+    if(body.action==='events') return {ok:true,json:async()=>({ok:true,epoch:'e1',reset:false,cursor:14,events:[
+      {v:1,type:'event',seq:12,event:'current',load_id:1,current:7},
+      {v:1,type:'event',seq:14,event:'ended',load_id:1,ended:true},
+    ]})};
+    const ipc=body.action==='load' ? {v:1,epoch:'e1',seq:10,load_id:1} : {v:1,epoch:'e1',seq:11,load_id:1};
+    return {ok:true,json:async()=>({ok:true,ipc,state:'paused',current:2,duration:10,ended:false})};
+  });
+  let ended=0; engine.addEventListener('ended',()=>ended++);
+  engine.src='/audio/A'; await engine.preload();
+  const observer=intervals.find(x=>x.active && x.ms===250);
+  assert.ok(observer);
+  observer.fn(); await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.at(-1).action,'events');
+  assert.equal(requests.at(-1).after,10);
+  assert.equal(engine.currentTime,10);
+  assert.equal(engine.ended,true); assert.equal(ended,1);
+  assert.equal(engine._poll,0);
+});
+
+test('native audio v1 confirms play pause and seek without 100ms polling', async () => {
+  const requests=[];
+  const {engine,intervals}=await makeNativeEngine(async (path,opts)=>{
+    const body=JSON.parse(opts.body); requests.push(body);
+    const seq={load:10,play:12,pause:14,seek:16,status:18}[body.action] || 20;
+    const state=body.action==='play' ? 'playing' : 'paused';
+    return {ok:true,json:async()=>({ok:true,ipc:{v:1,epoch:'e1',seq,load_id:1},
+      state,current:body.action==='seek'?body.seconds:0,duration:10,ended:false})};
+  });
+  const seen=[];
+  for(const name of ['play','playing','pause','seeked']) engine.addEventListener(name,()=>seen.push(name));
+  engine.src='/audio/A'; await engine.preload();
+  assert.equal(engine._eventMode,true);
+  assert.equal(intervals.filter(x=>x.active && x.ms===100).length,0);
+  await engine.play();
+  await engine.pause();
+  await engine.seek(4);
+  assert.deepEqual(seen,['play','playing','pause','seeked']);
+  assert.equal(engine.currentTime,4);
+  assert.deepEqual(requests.map(x=>x.action),['load','play','pause','seek']);
+});
+
+test('native audio later same-track replies do not leapfrog the event cursor', async () => {
+  const requests=[];
+  const {engine,intervals}=await makeNativeEngine(async (path,opts)=>{
+    const body=JSON.parse(opts.body); requests.push(body);
+    return {ok:true,json:async()=>body.action==='events'
+      ? {ok:true,epoch:'e1',reset:false,cursor:13,events:[]}
+      : {ok:true,ipc:{v:1,epoch:'e1',seq:body.action==='load'?10:12,load_id:1},state:'paused',current:0,duration:10}};
+  });
+  engine.src='/audio/A'; await engine.preload();
+  await engine._call('status',{});
+  intervals.find(x=>x.active && x.ms===250).fn();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.at(-1).after,12);
+});
+
+test('native audio ignores old-load events and permits sequence gaps', async () => {
+  let batches=0;
+  const {engine,intervals}=await makeNativeEngine(async (path,opts)=>{
+    const body=JSON.parse(opts.body);
+    if(body.action==='events'){
+      batches++;
+      return {ok:true,json:async()=>({ok:true,epoch:'e1',reset:false,cursor:25,events:[
+        {v:1,type:'event',seq:22,event:'current',load_id:77,current:9},
+        {v:1,type:'event',seq:25,event:'state',load_id:2,state:'playing'},
+      ]})};
+    }
+    return {ok:true,json:async()=>({ok:true,ipc:{v:1,epoch:'e1',seq:20,load_id:2},state:'paused',current:1,duration:10})};
+  });
+  engine.src='/audio/A'; await engine.preload();
+  intervals.find(x=>x.active && x.ms===250).fn(); await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(batches,1);
+  const observer=engine._eventObserver;
+  assert.equal(observer.cursor,25); assert.equal(observer.lastEvent.event,'state');
+});
+
+test('native audio handles event reset baseline and detaches on epoch mismatch', async () => {
+  let responses=[
+    {ok:true,epoch:'e1',reset:true,events:[],cursor:50},
+    {ok:true,epoch:'e2',reset:true,events:[],cursor:0},
+  ];
+  const {engine,intervals}=await makeNativeEngine(async (path,opts)=>{
+    const body=JSON.parse(opts.body);
+    if(body.action==='events') return {ok:true,json:async()=>responses.shift()};
+    return {ok:true,json:async()=>({ok:true,ipc:{v:1,epoch:'e1',seq:10,load_id:1},state:'paused',current:0,duration:10})};
+  });
+  engine.src='/audio/A'; await engine.preload();
+  let observer=engine._eventObserver;
+  intervals.find(x=>x.active && x.ms===250).fn(); await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(observer.cursor,50);
+  intervals.find(x=>x.active && x.ms===250).fn(); await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(engine._eventObserver,null);
+  assert.equal(intervals.find(x=>x.id===observer.timer).active,false);
+});
+
+test('native audio ignores legacy bridge replies and waits for a loaded epoch after reset', async () => {
+  let mode='legacy';
+  const {engine,intervals}=await makeNativeEngine(async (path,opts)=>{
+    const body=JSON.parse(opts.body);
+    if(body.action==='events') return {ok:true,json:async()=>({ok:true,epoch:'old',reset:true,events:[],cursor:0})};
+    if(mode==='legacy') return {ok:true,json:async()=>({ok:true,state:'paused',current:0,duration:10})};
+    if(mode==='empty') return {ok:true,json:async()=>({ok:true,ipc:{v:1,epoch:'new',seq:1,load_id:null},state:'paused',current:0,duration:10})};
+    return {ok:true,json:async()=>({ok:true,ipc:{v:1,epoch:'new',seq:2,load_id:8},state:'paused',current:0,duration:10})};
+  });
+  engine.src='/audio/A'; await engine.preload();
+  assert.equal(engine._eventObserver,null);
+  mode='loaded'; await engine._call('load',{src:'/audio/A'});
+  let observer=engine._eventObserver; assert.equal(observer.epoch,'new');
+  // Simulate a lost epoch and make a null-load reply: it must not attach.
+  engine._eventLoad.epochInvalid=true; engine._stopEventObserver(); mode='empty';
+  await engine._call('status',{}); assert.equal(engine._eventObserver,null);
+});
+
+test('native audio source changes cancel event observer timer and in-flight batch', async () => {
+  let release;
+  const {engine,intervals}=await makeNativeEngine(async (path,opts)=>{
+    const body=JSON.parse(opts.body);
+    if(body.action==='events') return new Promise(resolve=>{release=()=>resolve({ok:true,json:async()=>({ok:true,epoch:'e1',reset:false,cursor:11,events:[]})});});
+    return {ok:true,json:async()=>({ok:true,ipc:{v:1,epoch:'e1',seq:10,load_id:1},state:'paused',current:0,duration:10})};
+  }, {createAbortController:()=>new AbortController()});
+  engine.src='/audio/A'; await engine.preload();
+  const old=engine._eventObserver, timer=intervals.find(x=>x.id===old.timer);
+  const pending=engine._pollEvents(old); await Promise.resolve();
+  engine.src='/audio/B';
+  assert.equal(timer.active,false); assert.equal(old.abort.signal.aborted,true);
+  release(); await pending;
+  assert.equal(engine._eventObserver,null);
 });
 
 test('native audio aborts a running request when the source changes', async () => {
