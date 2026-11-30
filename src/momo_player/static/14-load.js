@@ -36,5 +36,9 @@ async function loadWave(force){
   }
 }
 
-Object.assign(NH, {waitJob, loadWave});
+function saveOpen(){
+  return NH.api('/api/pl',{action:'ui_open', ids:[...NH.OPEN]})
+    .catch(err=>NH.reportClientError('ui_open', err.message));
+}
+Object.assign(NH, {waitJob, loadWave, saveOpen});
 })();
