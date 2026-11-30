@@ -5,10 +5,12 @@ const NH = window.NH || (window.NH = {});
 // 播放器 · LRC 编辑表格
 
 // ── LRC 编辑表格 ────────────────────────────────
-NH.EROWS = []; NH.ESEL = -1; NH.SEL = new Set(); NH.MARK = null; NH.EDIRTY = false; NH.UNDO = []; NH.REDO = [];
-NH.TEXT_EDIT_ROW = null;
-NH.TRANS_EDIT = true;
-NH.LRC_LOCKED = false; NH.LRC_REPLACING = false; NH.LRC_FLUSHING = false; NH.LRC_CONFLICT = false;
+function initEditorState(){
+  NH.EROWS = []; NH.ESEL = -1; NH.SEL = new Set(); NH.MARK = null; NH.EDIRTY = false; NH.UNDO = []; NH.REDO = [];
+  NH.TEXT_EDIT_ROW = null;
+  NH.TRANS_EDIT = true;
+  NH.LRC_LOCKED = false; NH.LRC_REPLACING = false; NH.LRC_FLUSHING = false; NH.LRC_CONFLICT = false;
+  }
 
 function setLrcLocked(locked){
   if(locked===NH.LRC_LOCKED) return;
@@ -1010,5 +1012,5 @@ function paint2(n){
 
 Object.assign(NH, {persistCurrentLyrics, rowKind, editorRowIndex, timeFitsRow, timeFitsInsert, updateTextRow, updateTransRow, saveBeforeReplace, resolveLrcConflict, reloadLrcFromServer, overwriteLrc, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow, newLid, ensureLid, sliceTokens, splitRow, mergeRows, mergeSavedIds, lrcPayload, saveLrc, flushLrc, undo, redo, lrcFmt, lrcParse, lrcText, openLrcEditor, rowHtml, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit, renderSide, paint2});
 NH.editor = NH.editor || {};
-NH.editor.init = () => { syncTransBtn(); syncModes(); };
+NH.editor.init = () => { initEditorState(); syncTransBtn(); syncModes(); };
 })();
