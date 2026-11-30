@@ -106,5 +106,16 @@ function timeFitsInsert(at, rows){
   if(timed.length && ((prev!=null && timed[0]<prev) || (next!=null && timed[timed.length-1]>next))) return false;
   return true;
 }
-Object.assign(NH, {lrcFmt, timeFitsRow, timeFitsInsert, lrcParse, newLid, newRowId, rowKind, sliceTokens, ensureLid, splitRow, mergeRows, editorRowIndex});
+
+function rowHtml(r,i){
+  return `<div class="lerow${i===NH.ESEL?' sel':''}${NH.SEL.has(i)?' picked':''}" data-i="${i}">
+    <span class="no">${String(i+1).padStart(2,'0')}</span>
+    <input class="ts${r.t===null?' none':''}" data-i="${i}" value="${r.t===null?'':lrcFmt(r.t)}" placeholder="mm:ss.xx">
+    <span class="bind" data-i="${i}" title="把标记时间写进这一行">↤</span>
+    <input class="tx" data-i="${i}" value="${(r.text||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}">
+    ${NH.TRANS_EDIT?`<input class="tx trans" data-i="${i}" value="${(r.trans||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}">`:''}
+    <span class="del" data-i="${i}" title="删除这一行">✕</span>
+  </div>`;
+}
+Object.assign(NH, {rowHtml, lrcFmt, timeFitsRow, timeFitsInsert, lrcParse, newLid, newRowId, rowKind, sliceTokens, ensureLid, splitRow, mergeRows, editorRowIndex});
 })();

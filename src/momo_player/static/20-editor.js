@@ -4,7 +4,7 @@
 const NH = window.NH || (window.NH = {});
 const lrcFmt = NH.lrcFmt, lrcParse = NH.lrcParse;
 const newLid = NH.newLid, newRowId = NH.newRowId, rowKind = NH.rowKind, sliceTokens = NH.sliceTokens;
-const ensureLid = NH.ensureLid, splitRow = NH.splitRow, mergeRows = NH.mergeRows, editorRowIndex = NH.editorRowIndex, timeFitsRow = NH.timeFitsRow, timeFitsInsert = NH.timeFitsInsert;
+const ensureLid = NH.ensureLid, splitRow = NH.splitRow, mergeRows = NH.mergeRows, editorRowIndex = NH.editorRowIndex, timeFitsRow = NH.timeFitsRow, timeFitsInsert = NH.timeFitsInsert, rowHtml = NH.rowHtml;
 // 播放器 · LRC 编辑表格
 
 // ── LRC 编辑表格 ────────────────────────────────
@@ -329,17 +329,6 @@ async function openLrcEditor(entering=false, opts={}){
   if(entering){ NH.measureCanvas(); NH.syncWaveLabels(); NH.syncFollow(); if(!NH.WAVE) NH.loadWave(); }
   if(entering) NH.startVocals?.(song.uid);
   return true;
-}
-
-function rowHtml(r,i){
-  return `<div class="lerow${i===NH.ESEL?' sel':''}${NH.SEL.has(i)?' picked':''}" data-i="${i}">
-    <span class="no">${String(i+1).padStart(2,'0')}</span>
-    <input class="ts${r.t===null?' none':''}" data-i="${i}" value="${r.t===null?'':lrcFmt(r.t)}" placeholder="mm:ss.xx">
-    <span class="bind" data-i="${i}" title="把标记时间写进这一行">↤</span>
-    <input class="tx" data-i="${i}" value="${(r.text||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}">
-    ${NH.TRANS_EDIT?`<input class="tx trans" data-i="${i}" value="${(r.trans||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}">`:''}
-    <span class="del" data-i="${i}" title="删除这一行">✕</span>
-  </div>`;
 }
 
 function updateTextRow(el){
@@ -911,7 +900,7 @@ function paint2(n){
   if(el2)el2.scrollIntoView({block:'center'});
 }
 
-Object.assign(NH, {persistCurrentLyrics, updateTextRow, updateTransRow, saveBeforeReplace, resolveLrcConflict, reloadLrcFromServer, overwriteLrc, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow,  mergeSavedIds, lrcPayload, saveLrc, flushLrc, undo, redo, lrcText, openLrcEditor, rowHtml, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit, renderSide, paint2});
+Object.assign(NH, {persistCurrentLyrics, updateTextRow, updateTransRow, saveBeforeReplace, resolveLrcConflict, reloadLrcFromServer, overwriteLrc, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow,  mergeSavedIds, lrcPayload, saveLrc, flushLrc, undo, redo, lrcText, openLrcEditor, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit, renderSide, paint2});
 NH.editor = NH.editor || {};
 NH.editor.init = () => { initEditorState(); syncTransBtn(); syncModes(); };
 })();
