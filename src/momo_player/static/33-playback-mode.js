@@ -5,8 +5,14 @@ const NH = window.NH || (window.NH = {});
 const songLoopBtn = document.getElementById('songloop');
 const ORDER = NH.PLAY_MODE_ORDER, LABEL = NH.PLAY_MODE_LABEL;
 function playModeIcon(mode){
-  const a = mode === 'one' ? 'transform="translate(-9 -5) scale(.72)"' : '';
-  return `<svg class="pm-icon" viewBox="0 0 24 24" aria-hidden="true"><g ${a}><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></g>${mode==='one'?'<path d="M11 10h1v4"/>':''}</svg>`;
+  const a='fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
+  if(mode === 'shuffle'){
+    return `<svg class="pm-icon" viewBox="0 0 24 24" aria-hidden="true"><g ${a}><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.8-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></g></svg>`;
+  }
+  if(mode === 'one'){
+    return `<svg class="pm-icon" viewBox="0 0 24 24" aria-hidden="true"><g ${a}><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/><path d="M11 10h1v4"/></g></svg>`;
+  }
+  return `<svg class="pm-icon" viewBox="0 0 24 24" aria-hidden="true"><g ${a}><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></g></svg>`;
 }
 function syncPlayMode(){ if(!songLoopBtn) return; const label=LABEL[NH.playMode]||LABEL.list; songLoopBtn.innerHTML=`<span class="pm-label">${label}</span>${playModeIcon(NH.playMode)}`; songLoopBtn.classList.add('on'); }
 let SEQ=0;
