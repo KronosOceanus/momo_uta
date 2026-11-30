@@ -58,10 +58,6 @@ def _new_tid() -> str:
     return "t_" + secrets.token_hex(4)
 
 
-def new_line_id() -> str:
-    return _new_lid()
-
-
 def new_token_ids(count: int) -> list[str]:
     return [_new_tid() for _ in range(max(0, int(count)))]
 

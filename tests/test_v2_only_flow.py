@@ -45,3 +45,55 @@ class TestV2OnlyFlow(unittest.TestCase):
                 self.assertEqual(got[2]["trans"], "唤醒")
                 self.assertEqual(got[3]["trans"], "挣扎")
                 self.assertEqual(got[2]["t"], 17.27)
+
+    def test_edit_reading_plain_rows_explains_missing_token(self):
+        from momo_player.service import lyric_document as LD
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audio = root / "曲.mp3"
+            audio.touch()
+            item = {"uid": "u1", "file": str(audio), "key": "k",
+                    "title": "曲", "artist": "歌手"}
+            LRF.save_rows(audio, [{"kind": "lyric", "t": 1.0, "text": "君",
+                                   "lid": "l_a", "tokens": []}], uid="u1")
+            with patch.object(LIB, "resolve", return_value=item):
+                out = LD.edit_reading("u1", "l_a", "t_missing", "きみ")
+            self.assertFalse(out["ok"])
+            self.assertIn("没有 token", out["error"])
+
+    def test_save_rows_allows_metadata_and_blank_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            audio = Path(tmp) / "曲.mp3"
+            audio.touch()
+            with patch.object(LRF, "LYRICS", Path(tmp) / "lyrics"):
+                rows = [{"kind": "metadata", "text": "[ar:X]", "t": None},
+                        {"kind": "blank", "text": "", "t": None}]
+                out = LRF.save_rows(audio, rows, uid="u1")
+                self.assertTrue(out["ok"], out)
+                got = LRF.load_rows(audio, "u1")["rows"]
+                self.assertEqual([r["kind"] for r in got], ["metadata", "blank"])
+
+    def test_empty_rows_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            audio = Path(tmp) / "曲.mp3"
+            audio.touch()
+            with patch.object(LRF, "LYRICS", Path(tmp) / "lyrics"):
+                self.assertFalse(LRF.save_rows(audio, [], uid="u1")["ok"])
+
+    def test_plain_untimed_cache_is_pending(self):
+        from momo_player.service import song as SONG
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audio = root / "曲.mp3"
+            audio.touch()
+            item = {"uid": "u1", "file": str(audio), "key": "k",
+                    "title": "曲", "artist": "歌手"}
+            with patch.object(LRF, "LYRICS", root / "lyrics"), \
+                 patch.object(LY, "get_lrc", return_value={"lrc": "だけの歌詞\n"}), \
+                 patch.object(SONG.LIB, "idx_for", return_value="0"), \
+                 patch.object(SONG.LY, "audio_duration", return_value=60), \
+                 patch.object(SONG.META, "get", return_value=None), \
+                 patch.object(SONG.VOC, "status", return_value={}):
+                d = SONG.song_payload(None, item)
+            self.assertTrue(d["pending"])
+            self.assertEqual(d["lines"], [])

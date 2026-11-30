@@ -192,9 +192,9 @@ class TestStrictPairing(unittest.TestCase):
                 "[00:05.00]別\n[00:10.00]歌\n[00:15.00]詞\n", encoding="utf-8")
             with patch.object(LRF, "LYRICS", root / "lyrics"):
                 res = importing.import_paths([str(root)], with_lrc=True)
-            self.assertIn(str(audio), res["pending"])
-            self.assertEqual(res["ambiguous"], 1)
-            self.assertFalse(LRF.store_path(audio).is_file())
+                self.assertIn(str(audio), res["pending"])
+                self.assertEqual(res["ambiguous"], 1)
+                self.assertFalse(LRF.store_path(audio).is_file())
 
 
 class TestReversePairingAmbiguity(unittest.TestCase):

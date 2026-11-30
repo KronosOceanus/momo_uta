@@ -396,7 +396,7 @@ disabled nhlrc
   → 新功能、新字段唯一入口
 
 旧兼容入口：
-  LRC.save(lines, ...)
+  LRC.save_rows(rows, ...)
   → 只做旧 body 参数到 rows 的适配
   → 不再新增保存语义
 ```

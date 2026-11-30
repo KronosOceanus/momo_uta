@@ -362,7 +362,7 @@ lid/tid 已在 rows 中。
 保存实现边界：
   save_rows(rows) 是新功能唯一写入入口
 
-  LRC.save(lines, ...) 仅保留旧兼容适配；
+  LRC.save_rows(rows, ...) 是唯一写入入口；
   新字段不得只加在旧入口
 ```
 

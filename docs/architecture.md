@@ -214,9 +214,8 @@ service.lyric_document
   → load_rows / save_rows
   → rows 直接读写
 
-service.song.save_lyrics()
-  → 旧兼容入口：body 入参 → rows
-  → LRC.save() 写 nhlrc
+service.lyric_document.save_rows()
+  → LRC.save_rows() 写 nhlrc
 ```
 
 ```text
@@ -367,7 +366,7 @@ pick
   → fetch_lyrics_by_id
   → 一次显式返回 {lrc, tlyric}
   → tlyric 按时间/行序配对原文
-  → save_lyrics(mode="replace")
+  → LRC.import_text()
   → 重写 nhlrc
 ```
 
@@ -385,9 +384,8 @@ POST /api/lrc {action:save_rows, rows, version}
   → lrc_files.save_rows（版本校验 + 备份 + 原子替换）
 
 旧 lines 入口：
-  → service.song.save_lyrics
-  → 内部转 rows
-  → lrc_files.save 写 nhlrc
+  → LRC.save_rows
+  → lrc_files.save_rows 写 nhlrc
 ```
 
 ```text

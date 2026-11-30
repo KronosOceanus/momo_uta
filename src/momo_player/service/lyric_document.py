@@ -71,8 +71,10 @@ def edit_reading(ref, lid, tid, reading, expected_version=None) -> dict:
                         token = tok
                         break
                 break
-        if not target or not token:
-            return {"ok": False, "error": "找不到歌词行或 token"}
+        if not target:
+            return {"ok": False, "error": "找不到歌词行"}
+        if not token:
+            return {"ok": False, "error": "该行还没有 token，请先通过读音编辑入口"}
         token["ruby"] = reading
         token["level"] = "A"
         res = LRC.save_rows(item["file"], rows, uid=item.get("uid"),

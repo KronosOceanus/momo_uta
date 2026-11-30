@@ -1,8 +1,14 @@
 """测试侧的旧 lines 视图适配器；只用于迁移测试，不属于运行时。"""
 from __future__ import annotations
 
-from momo_player.core.lrc_doc import (METADATA, is_metadata_text, new_line_id,
+import uuid
+
+from momo_player.core.lrc_doc import (METADATA, is_metadata_text,
                                        new_token_ids, tokens_with_spans)
+
+
+def new_line_id() -> str:
+    return "l_" + uuid.uuid4().hex[:8]
 
 
 def _rows_from_lines(lines, annotations=None, translations=None,

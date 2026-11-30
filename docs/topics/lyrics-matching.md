@@ -289,7 +289,7 @@ fetch_lyrics_by_id
   → lrc + tlyric 一次显式返回
   → valid_lrc
   → translations_from_lrc
-  → save_lyrics(mode="replace")
+  → LRC.import_text()
   → 重写 nhlrc
 ```
 
