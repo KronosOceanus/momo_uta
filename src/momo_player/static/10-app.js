@@ -3,7 +3,7 @@
 'use strict';
 const NH = window.NH || (window.NH = {});
 const esc = NH.esc, fmt = NH.fmt, creditHtml = NH.creditHtml, themeColor = NH.themeColor, authHeaders = NH.authHeaders;
-const waitJob = NH.waitJob, loadWave = NH.loadWave, saveOpen = NH.saveOpen;
+const waitJob = NH.waitJob, loadWave = NH.loadWave, saveOpen = NH.saveOpen, load = NH.load;
 const _toastEl = NH._toastEl, _showToast = NH._showToast, _nextToast = NH._nextToast, toast = NH.toast, clearToast = NH.clearToast, lock = NH.lock, busy = NH.busy, done = NH.done, flash = NH.flash;
 const clampStart = NH.clampStart, waveMarker = NH.waveMarker, spanText = NH.spanText, waveStep = NH.waveStep, viewStart = NH.viewStart;
 NH.TOKEN = window.__MOMO_TOKEN || '';
@@ -293,161 +293,6 @@ document.getElementById('offval').onclick=()=>{
 }
 
 NH.OPEN = new Set();
-function syncVocalStatus(d){
-  if(!d) return;
-  NH.VSTAT = d.vocals || {state:'none'};
-  NH.VSTAT_IDX = String(d.uid);
-  NH.paintVStatus?.();
-}
-
-async function load(ref, autoplay, nextMode){
-  if(NH.LRC_REPLACING) return false;
-  clearToast();                                   // 换歌前不留下上一首的提示
-  const request=NH.session.begin('load');
-  NH.viewDispatch({type:'LOAD_START', idx:ref, request});
-  NH.syncModes?.();
-  const editing=NH.VIEW_MODE==='lrc';
-  if(!editing){                                  // 点击后立即切换标题，别等接口
-    const it=NH.LIB.find(x=>String(x.uid)===String(ref));
-    if(it){
-      document.getElementById('vtitle').textContent=it.title+(it.artist?' · '+it.artist:'');
-      lyr.innerHTML='';
-      document.getElementById('rmcol').innerHTML='';
-    }
-  }
-  let d;
-  try{
-    if(editing){
-      NH.setLrcLocked(true);
-      if(!await NH.flushLrc()) return false;
-      if(!NH.session.isCurrent('load',request)) return false;
-    }
-    d=await api('/api/song/'+encodeURIComponent(ref));
-    if(!NH.session.isCurrent('load',request)) return false;
-    NH.LRC_VERSION = d.version || 'none';
-    NH.syncLyricMark(d.uid, !!(d.lines && d.lines.length) && !d.disabled);
-    NH.markShufflePlayed?.(d.uid);
-  }catch(e){
-    if(NH.session.isCurrent('load',request)){
-      NH.viewDispatch({type:'LOAD_FAILED', idx:ref, request, error:e.message});
-      NH.syncModes?.();
-      done('加载歌曲失败：'+e.message);
-    }
-    return false;
-  }finally{
-    if(editing && NH.session.isCurrent('load',request)) NH.setLrcLocked(false);
-  }
-  if(NH.loop && (NH.PLAYING_UID===null || String(NH.PLAYING_UID)!==String(d.uid))) NH.closeLineLoop?.();
-  const changedSong=!NH.S || String(NH.S.uid)!==String(d.uid);
-  if(changedSong) NH.session.begin('wave');   // 旧波形请求作废
-  if(changedSong){ NH.VSTAT=null; NH.VSTAT_IDX=null; NH.paintVStatus?.(); }
-  if(changedSong || nextMode!==undefined){
-    NH.VIEW_MODE=nextMode || 'normal';
-    NH.syncModes();
-  }
-  if(d.pending){                               // 没有歌词 → 先能播，再后台匹配
-    const knownNoMatch=NH.NO_MATCH.has(String(d.uid));
-    NH.viewDispatch({type:'LOAD_PENDING', idx:d.uid, request});
-    if(knownNoMatch){
-      NH.viewDispatch({type:'LOAD_FAILED', idx:d.uid, request, error:'no lyrics'});
-    }else{
-      NH.viewDispatch({type:'MATCH_START', idx:d.uid, request});
-    }
-    NH.syncModes?.();
-    NH.S=d; NH.LINES=[]; NH.CREDITS=[]; NH.CUR=-1;
-    NH.markViewing?.();
-    syncVocalStatus(d);
-    NH.syncBackPlaying?.();
-    NH.paintTicks?.();
-    NH.syncModes?.();   // 已有查看歌曲：开始可用，匹配中其他入口仍禁用
-    document.getElementById('vtitle').textContent=d.title+(d.artist?' · '+d.artist:'');
-    document.getElementById('rmcol').innerHTML='';
-    if(autoplay || NH.PLAYING_UID===null){            // 单击只换 UI，不打断旧音频
-      NH.commitAudio();
-      if(autoplay) NH.playFromStart?.();
-    }
-    if(knownNoMatch){                             // 已确认没歌词：不再重跑匹配
-      NH.syncModes?.();
-      lyr.innerHTML='';
-      return true;
-    }
-    lyr.innerHTML='';
-    busy('匹配歌词中…');
-    let d2=null, jobId=null, matchError=null;
-    try{
-      const job=await api('/api/jobs',{kind:'match', uid:d.uid});
-      jobId=job.id;
-      const st=await waitJob(jobId, null, {
-        timeoutMs: JOB.match_timeout_ms || 60000,
-        isCurrent: () => NH.session.isCurrent('load',request),
-      });
-      if(!NH.session.isCurrent('load',request)) return false;
-      if(st.state==='failed' || st.state==='canceled')
-        throw new Error(st.error || (st.state==='canceled' ? '匹配已取消' : '匹配失败'));
-      d2=await api('/api/song/'+encodeURIComponent(d.uid));
-      if(!NH.session.isCurrent('load',request)) return false;
-      if(!d2.pending) return load(d.uid, false, nextMode);   // 只刷新歌词，不重绑/重置音频
-    }catch(e){
-      if(!NH.session.isCurrent('load',request)) return false;
-      matchError=e;
-      try{ if(jobId) await api('/api/jobs/'+encodeURIComponent(jobId)+'/cancel',{}); }catch(_){}
-    }
-    if(!NH.session.isCurrent('load',request)) return false;
-    if(matchError){
-      const matchStatus = matchError.message==='timeout' ? 'timeout' : 'error';
-      NH.viewDispatch({type:'MATCH_FAILED', idx:d.uid, request, error:matchStatus});
-      NH.syncModes?.();
-      lyr.innerHTML='';
-      done(matchStatus==='timeout' ? '匹配超时，请重试' : '匹配失败，请重试');
-      return true;
-    }
-    const matchStatus = (d2 && d2.match_status) || d.match_status || 'no_match';
-    if(matchStatus !== 'network_error') NH.NO_MATCH.add(String(d.uid));
-    NH.viewDispatch({type:'MATCH_FAILED', idx:d.uid, request, error:matchStatus});
-    NH.syncModes?.();
-    lyr.innerHTML='';
-    const msg = matchStatus==='network_error' ? '网络请求失败，暂未匹配到歌词'
-      : matchStatus==='no_lyrics' ? '找到了候选，但没有可用歌词'
-      : '这首歌没匹配到歌词，仍可播放';
-    done(msg);
-    return true;
-  }
-  {
-    NH.viewDispatch({type:'LOAD_READY', idx:d.uid, request});
-    NH.NO_MATCH.delete(String(d.uid));
-    NH.S=d; NH.LINES=d.lines; NH.CREDITS=d.credits||[]; NH.CUR=-1;
-    NH.markViewing?.();
-    NH.syncBackPlaying?.();
-    NH.paintTicks?.();
-    if(String(NH.PLAYING_UID) !== String(d.uid)){
-      document.querySelectorAll('.ln.on,.ln2.on').forEach(el=>el.classList.remove('on'));
-    }
-    document.getElementById('vtitle').textContent=d.title+(d.artist?' · '+d.artist:'');
-    lyr.innerHTML=creditHtml(NH.CREDITS)+NH.LINES.map((l,n)=>{
-      const tr=l.trans ? `<div class="lntrans">${String(l.trans).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</div>` : '';
-      return `<div class="ln" data-n="${n}" data-lid="${l.lid||''}"><span class="tx">${String(n+1).padStart(2,'0')}</span> ${l.ruby}${tr}</div>`;
-    }).join('');
-    document.querySelectorAll('.ln').forEach(el=>{
-      const n=+el.dataset.n;
-      el.onclick=e=>{ if(e.detail>1) return; NH.selectLine(n); };
-      el.ondblclick=()=>NH.playLine(n);
-    });
-    NH.renderSide();
-    NH.OFFSET = d.offset || 0;
-    document.getElementById('offval').textContent = NH.OFFSET.toFixed(2)+'s';
-    NH.syncModes();
-    NH.paintTicks?.();
-    if(NH.VIEW_MODE==='lrc') NH.renderLrcTable();
-    else NH.WAVE=null;
-    if(NH.PLAYING_UID===null) NH.commitAudio();                 // 第一次载入才绑定音频
-
-    if(autoplay){ NH.commitAudio(); NH.playFromStart?.(); }
-  }
-  syncVocalStatus(d);
-  if(NH.VIEW_MODE!=='lrc') NH.WAVE=null;
-  return true;
-}
-
 NH.TOAST_T = null; NH.TOAST_Q = []; NH.TOAST_BUSY = false; NH.TOAST_SHOWN = false;
 const SLOW_MS=300;
 function perfNow(){
@@ -776,5 +621,5 @@ if(window.__MOMO_CONFIG_WARNING) setTimeout(()=>toast(window.__MOMO_CONFIG_WARNI
 if(window.__MOMO_TOOL_WARNING) setTimeout(()=>toast(window.__MOMO_TOOL_WARNING), 500);
 NH.player = NH.player || {};
 NH.player.init = () => { initPlayerState(); bindPlayer(); bindPlayerGlobals(); };
-Object.assign(NH, {lyr, CFG, UI, waveTime, setWaveMarker, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, load, api, reportClientError, applyTheme});
+Object.assign(NH, {lyr, CFG, UI, waveTime, setWaveMarker, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, api, reportClientError, applyTheme});
 })();
