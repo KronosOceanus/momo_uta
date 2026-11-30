@@ -4,6 +4,7 @@
 
 ### 前端
 
+- P1 审计修复：10/15 依赖方向、30 段顺序、state 独立、编辑器模型重命名。
 - 合并过度拆分模块：05→04、06→00、09/13/11-wave→10、14→15、29/32/33→30。
 - 新增 `00-bootstrap.js` 和 `NH.app/player/editor/playback/library/ui` facade；初始化改由 bootstrap 触发。
 - `10-app` / `20-editor` / `12-library` / `30-playback` / `40-shortcuts` 的初始化收口到各自 `init()`。

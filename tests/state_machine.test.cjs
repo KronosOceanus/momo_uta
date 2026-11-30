@@ -3,8 +3,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const test = require('node:test');
 
-const code = fs.readFileSync('src/momo_player/static/00-bootstrap.js', 'utf8');
-const ctx = {window: {addEventListener(){}}, document: {readyState: 'loading', addEventListener(){}}};
+const code = fs.readFileSync('src/momo_player/static/06-state.js', 'utf8');
+const ctx = {window: {}};
 vm.runInNewContext(code, ctx);
 const NH = ctx.window.NH;
 
