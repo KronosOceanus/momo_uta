@@ -301,6 +301,7 @@ async function loadWave(force){
     document.getElementById('wavehint').textContent='波形加载失败';
   }
 }
+function bindPlayer(){
 document.getElementById('wavefollow').onclick=()=>{
   if(NH.FOLLOW){
     NH.PAN_START = viewStart().start;    // 先冻结当前窗口，再关
@@ -376,6 +377,7 @@ document.getElementById('offval').onclick=()=>{
     }
   }});
 };
+}
 
 NH.OPEN = new Set();
 function saveOpen(){
@@ -824,6 +826,7 @@ NH.reportClientError=reportClientError;
   }
 })();
 
+function bindPlayerGlobals(){
 window.addEventListener('error', e=>{
   if(e.target && e.target!==window) return;      // 资源加载失败不当作 JS 异常
   const err=e.error;
@@ -849,6 +852,7 @@ document.getElementById('resetall').onclick=async()=>{
   if(!await load(NH.S.uid)) return;
   if(wasLrc && NH.VIEW_MODE==='lrc') await NH.openLrcEditor();
 };
+}
 
 function applyTheme(theme, persist){
   const light = theme === 'light';
@@ -915,5 +919,7 @@ NH.prepareBackgroundFlush=prepareBackgroundFlush;
 NH.prepareShutdown=prepareShutdown;
 if(window.__MOMO_CONFIG_WARNING) setTimeout(()=>toast(window.__MOMO_CONFIG_WARNING), 300);
 if(window.__MOMO_TOOL_WARNING) setTimeout(()=>toast(window.__MOMO_TOOL_WARNING), 500);
+NH.player = NH.player || {};
+NH.player.init = () => { bindPlayer(); bindPlayerGlobals(); };
 Object.assign(NH, {lyr, creditHtml, CFG, UI, clampStart, waveTime, waveMarker, waveStep, setWaveMarker, viewStart, spanText, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, fmt, waitJob, loadWave, saveOpen, load, _toastEl, _showToast, _nextToast, toast, clearToast, lock, busy, done, api, reportClientError, themeColor, applyTheme, flash, esc});
 })();

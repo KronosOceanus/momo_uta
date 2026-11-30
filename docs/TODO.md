@@ -138,7 +138,7 @@
 
 ### 2. 前端 NH 模块边界
 
-- 状态：🚧 进行中（`refactor/nh-boundaries`，阶段 1 已完成）
+- 状态：🚧 进行中（`refactor/nh-boundaries`，bootstrap/facade/初始化收口已做）
 - 优先级：高
 - 计划：[前端 NH 模块边界计划](项目整理/前端NH模块边界计划-2026-11-30.md)
 - 现状：
