@@ -22,6 +22,15 @@ function bindFacade(){
   NH.app.mediaToggle = () => NH.mediaToggle?.();
   NH.app.load = (...a) => NH.load?.(...a);
 
+  // UI owner：toast / busy / lock / confirm 的稳定入口。
+  NH.ui.toast = (...a) => NH.toast?.(...a);
+  NH.ui.clearToast = (...a) => NH.clearToast?.(...a);
+  NH.ui.flash = (...a) => NH.flash?.(...a);
+  NH.ui.busy = (...a) => NH.busy?.(...a);
+  NH.ui.lock = (...a) => NH.lock?.(...a);
+  NH.ui.confirm = (...a) => NH.uiConfirm?.(...a);
+  NH.ui.prompt = (...a) => NH.uiPrompt?.(...a);
+
   // 查看歌曲 / 页面模式。
   NH.player.load = (...a) => NH.load?.(...a);
   NH.player.setViewMode = mode => { NH.VIEW_MODE = mode; NH.syncModes?.(); };
