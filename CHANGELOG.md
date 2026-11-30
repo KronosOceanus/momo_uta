@@ -11,7 +11,8 @@
 - 收口 editor 保存状态写入，新增 `NH.editor.setDirty` 等命令和单写入守卫测试。
 - 异步会话 token 统一到 `NH.session`。
 - 拆出 `21-editor-pure.js`（时间格式化/解析、行/ token 纯函数）。
-- 拆出 `09-app-pure.js`（HTML 转义/时间格式）。
+- 拆出 `09-app-pure.js`（HTML 转义/时间格式/creditHtml）。
+- 修复 player 状态初始化缺失 VIEW/OFFSET/FOLLOW/OPEN/TOAST/BUSY。
 - 拆出编辑器 split/merge/ensureLid 纯函数。
 - 查看/曲库/波形/UI 状态默认值移入 `NH.player.init`。
 - 播放模式/KEY/PLAY_ITEM/shuffle 状态默认值移入 `NH.playback.init`。
