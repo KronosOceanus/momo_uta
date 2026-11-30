@@ -614,7 +614,7 @@ check_js.py
 本文只保留边界。字段、流程和实现细节看各专题：
 
 ```text
-reference/歌词数据模型.md     单一行模型设计
+reference/lyrics-data-model.md     单一行模型设计
 reference/nhlrc.md            歌词文件格式
 reference/nhlrc-token-ids.md  行/token 身份升级
 reference/cache.md            缓存/持久化

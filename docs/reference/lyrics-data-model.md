@@ -1,6 +1,6 @@
-# 歌词数据模型V2设计
+# Lyrics Data Model · V2
 
-> 历史设计记录：`body_rows` / `compact lines` 已在当前实现中删除，运行时只保留 rows。
+> 当前模型说明：`body_rows` / `compact lines` 已删除，运行时只保留 rows。
 
 > 状态：已实施。
 > 目标：消除 `body_rows` / `compact lines` 两套行空间。

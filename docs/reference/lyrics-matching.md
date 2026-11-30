@@ -402,7 +402,7 @@ disabled 跳过懒匹配
 
 ```text
 nhlrc 格式 → nhlrc.md
-单一行模型 → 歌词数据模型.md
+单一行模型 → lyrics-data-model.md
 缓存 TTL/失效 → cache.md
 LRC 翻译列 → lrc-editor.md
 ```
