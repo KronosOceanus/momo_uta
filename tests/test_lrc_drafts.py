@@ -63,18 +63,22 @@ class TestLrcDrafts(unittest.TestCase):
         from momo_player.service import song as SVC
         item = {"uid": "u0", "file": "/tmp/x.mp3", "title": "x", "artist": ""}
         cache = {"ok": True, "kind": "cache", "version": "none", "disabled": False,
+                 "rows": [{"kind": "lyric", "t": 1.0, "text": "君",
+                           "lid": "l_a", "tokens": [], "trans": ""}],
                  "body_rows": [{"t": 1.0, "text": "君"}],
                  "lines": [{"t": 1.0, "text": "君"}],
                  "metadata": [{"before": 0, "text": "[ar:X]"}],
                  "trans_lang": "zh"}
         with patch.object(SVC, "load_lyrics", return_value=(cache, True)), \
-             patch.object(SVC, "save_lyrics", return_value={"ok": True, "version": "v2"}) as save:
+             patch.object(SVC.LRC, "save_rows",
+                          return_value={"ok": True, "version": "v2"}) as save, \
+             patch.object(SVC.LIB, "refresh", return_value={}):
             res = SVC.persist_cache(item)
         self.assertTrue(res["ok"])
         self.assertFalse(res["already"])
         self.assertEqual(res["version"], "v2")
-        self.assertEqual(save.call_args.args[1], cache["body_rows"])
-        self.assertEqual(save.call_args.args[2], "align")
+        self.assertEqual(save.call_args.args[1], cache["rows"])
+        self.assertEqual(save.call_args.kwargs["uid"], "u0")
 
         nhlrc = {**cache, "kind": "nhlrc", "version": "v1"}
         with patch.object(SVC, "load_lyrics", return_value=(nhlrc, True)), \
@@ -89,7 +93,7 @@ class TestLrcDrafts(unittest.TestCase):
         from unittest.mock import patch
         from momo_player.service import song as SVC
         empty = {"ok": True, "kind": "cache", "version": "none", "disabled": False,
-                 "body_rows": [], "lines": [], "metadata": []}
+                 "rows": [], "body_rows": [], "lines": [], "metadata": []}
         with patch.object(SVC, "load_lyrics", return_value=(empty, False)):
             res = SVC.persist_cache({"uid": "u0"})
         self.assertFalse(res["ok"])
