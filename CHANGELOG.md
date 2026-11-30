@@ -18,6 +18,7 @@
 - 修正脚本顺序：11-wave-pure 必须在 10-app 前加载。
 - 新增 `NH.ui` 稳定入口。
 - 拆出 `13-ui.js`（toast / busy / lock / done / flash）。
+- editor 保存/替换状态增加 begin/end 命令。
 - 修复 player 状态初始化缺失 VIEW/OFFSET/FOLLOW/OPEN/TOAST/BUSY。
 - 拆出编辑器 split/merge/ensureLid 纯函数。
 - 查看/曲库/波形/UI 状态默认值移入 `NH.player.init`。

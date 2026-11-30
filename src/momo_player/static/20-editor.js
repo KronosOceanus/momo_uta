@@ -26,6 +26,10 @@ NH.editor.setSavePending = setSavePending;
 NH.editor.setConflict = setConflict;
 NH.editor.setReplacing = setReplacing;
 NH.editor.setFlushing = setFlushing;
+NH.editor.beginSave = p => setSavePending(p);
+NH.editor.endSave = () => setSavePending(null);
+NH.editor.beginReplace = () => { setReplacing(true); setFlushing(true); };
+NH.editor.endReplace = () => { setFlushing(false); setReplacing(false); };
 
 function setLrcLocked(locked){
   if(locked===NH.LRC_LOCKED) return;
@@ -174,7 +178,7 @@ async function saveLrc(silent, force){
   clearTimeout(NH.SAVE_T);
   const revision=NH.EDIT_REVISION;
   const h=document.getElementById('savehint');
-  setSavePending((async()=>{
+  NH.editor.beginSave((async()=>{
     try{
       const body={action:'save_rows', uid:song.uid, version:NH.LRC_VERSION,
                   rows:lrcPayload()};
@@ -208,7 +212,7 @@ async function saveLrc(silent, force){
     }
   })());
   try{ return await NH.SAVE_PENDING; }
-  finally{ setSavePending(null); }
+  finally{ NH.editor.endSave(); }
 }
 
 async function reloadLrcFromServer(refresh){
@@ -623,8 +627,7 @@ async function saveBeforeReplace(){
 async function replaceLrc(req, pending, success){
   const song=NH.S;
   if(!song) return;
-  setReplacing(true);
-  setFlushing(true);          // 允许本次覆盖前的 flush，同时阻止切歌
+  NH.editor.beginReplace();          // 允许本次覆盖前的 flush，同时阻止切歌
   setLrcLocked(true);
   NH.busy(pending);
   try{
@@ -640,8 +643,7 @@ async function replaceLrc(req, pending, success){
   }catch(err){
     NH.done('歌词替换失败：'+err.message);
   }finally{
-    setFlushing(false);
-    setReplacing(false);
+    NH.editor.endReplace();
     setLrcLocked(false);
   }
 }
@@ -663,8 +665,7 @@ document.getElementById('lrcfiledel').onclick=async()=>{
   const song=NH.S;
   if(!await NH.uiConfirm('删除这首歌的歌词文件？',
       '歌词将被禁用，备份会保留。\n这首歌仍可播放，但不会自动匹配歌词。\n以后可以通过重新匹配或保存新歌词重新启用。', true)) return;
-  setReplacing(true);
-  setFlushing(true);                           // 允许删除前的 flush，同时阻止切歌
+  NH.editor.beginReplace();                           // 允许删除前的 flush，同时阻止切歌
   setLrcLocked(true);                             // 和导入/恢复共用切歌锁
   try{
     if(!await saveBeforeReplace()) return;
@@ -673,8 +674,7 @@ document.getElementById('lrcfiledel').onclick=async()=>{
     if(!r.ok) throw new Error(r.error||'删除失败');
     if(NH.S!==song || NH.VIEW_MODE!=='lrc') return;  // 迟到响应不碰新会话
     setDirty(false);
-    setFlushing(false);
-    setReplacing(false);
+    NH.editor.endReplace();
     setLrcLocked(false);
     await NH.load(song.uid,false,'normal');     // 退出 LRC，回到普通页
     NH.flash('已禁用这首歌的歌词');
