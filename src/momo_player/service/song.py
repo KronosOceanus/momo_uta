@@ -205,6 +205,8 @@ def edit_line(uid, li, start, reading, lid=None, expected_version=None):
         items = playable_rows(rows)
         row = items[li] if 0 <= li < len(items) else None
     if not row:
+        if lid:
+            return {"ok": False, "error": "歌词行已变化，请重新加载"}
         return None
     text = row.get("text") or ""
     if not text.strip():
@@ -232,7 +234,7 @@ def edit_line(uid, li, start, reading, lid=None, expected_version=None):
                                             else doc.get("version")),
                           trans_lang=doc.get("trans_lang") or "zh")
     if not saved.get("ok"):
-        return None
+        return saved
     try:
         LIB.refresh(item.get("uid"), flush=False)
     except Exception as e:

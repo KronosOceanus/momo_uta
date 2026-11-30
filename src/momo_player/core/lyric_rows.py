@@ -155,7 +155,7 @@ def parse_rows(text: str) -> list[dict]:
             continue
         if seg and "".join(str(x[0] or "") for x in seg) != row["text"].rstrip():
             continue
-        row["lid"] = ent.get("lid") or _new_lid()
+        row["lid"] = ent.get("lid")
         tids = ent.get("tid") or []
         row["tokens"] = _tokens(seg, tids, row["text"])
 
@@ -175,10 +175,14 @@ def parse_rows(text: str) -> list[dict]:
             continue
         row["trans"] = str(ent.get("text") or "")
 
-    # 没有尾部的纯正文，也给 lyric 行补一个临时身份。
-    for row in rows:
+    # 未落盘的歌词会为展示和写入分别解析；临时身份必须跨读取稳定，
+    # 但正文变化后应失效。用正文摘要与原始行号区分重复歌词行。
+    body_id = None
+    for i, row in enumerate(rows):
         if row["kind"] == "lyric" and not row.get("lid"):
-            row["lid"] = _new_lid()
+            if body_id is None:
+                body_id = hashlib.sha256(body.encode("utf-8")).hexdigest()[:32]
+            row["lid"] = f"l_body_{body_id}_{i}"
     return rows
 
 

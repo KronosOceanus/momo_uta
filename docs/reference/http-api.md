@@ -171,9 +171,11 @@ uid / line / start / reading
 
 ```text
 改一处读音
-立即写 nhlrc
+立即写 nhlrc；只有缓存歌词时，首次改读音会创建 nhlrc
 返回 line / ruby / rm / ky / rmH / kyH / version
 ```
+
+页面同时提交从 `/api/song/<uid>` 读到的 `lid` 和 `version`。如果 `lid` 已失效，返回错误并提示重新加载，不退回按 `line` 写入。如果目标行仍存在但版本冲突，返回 HTTP `409`，不覆盖已保存的歌词。
 
 ### 2.3 `/api/rematch`（同步兼容）
 
