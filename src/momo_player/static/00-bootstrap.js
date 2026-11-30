@@ -50,12 +50,20 @@ function bindFacade(){
   NH.library.select = (...a) => NH.selectSongRange?.(...a);
 
   // 初始化由 bootstrap 统一触发；模块顶层不再互相调用。
-  // 状态 -> 播放 -> 曲库 -> 编辑器 -> 快捷键；顺序错误会让 init 抛错并中断 boot。
-  NH.player.init?.();
-  NH.playback.init?.();
-  NH.library.init?.();
-  NH.editor.init?.();
-  NH.shortcuts?.init?.();
+  // 状态 -> 播放 -> 曲库 -> 编辑器 -> 快捷键；单个 init 失败不能拖垮快捷键。
+  const runInit = (name, fn) => {
+    try { fn?.(); }
+    catch(e){
+      NH.__bootError = name + ': ' + (e && e.message || e);
+      try { NH.reportClientError?.('nh_boot', NH.__bootError, e && e.stack || ''); } catch(_) {}
+      console.error('[nh boot]', name, e);
+    }
+  };
+  runInit('player', NH.player.init);
+  runInit('playback', NH.playback.init);
+  runInit('library', NH.library.init);
+  runInit('editor', NH.editor.init);
+  runInit('shortcuts', NH.shortcuts && NH.shortcuts.init);
 }
 
 NH.boot = bindFacade;
