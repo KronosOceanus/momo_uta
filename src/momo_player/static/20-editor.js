@@ -4,7 +4,7 @@
 const NH = window.NH || (window.NH = {});
 const lrcFmt = NH.lrcFmt, lrcParse = NH.lrcParse;
 const newLid = NH.newLid, newRowId = NH.newRowId, rowKind = NH.rowKind, sliceTokens = NH.sliceTokens;
-const ensureLid = NH.ensureLid, splitRow = NH.splitRow, mergeRows = NH.mergeRows, editorRowIndex = NH.editorRowIndex;
+const ensureLid = NH.ensureLid, splitRow = NH.splitRow, mergeRows = NH.mergeRows, editorRowIndex = NH.editorRowIndex, timeFitsRow = NH.timeFitsRow, timeFitsInsert = NH.timeFitsInsert;
 // 播放器 · LRC 编辑表格
 
 // ── LRC 编辑表格 ────────────────────────────────
@@ -94,35 +94,6 @@ function retokenizeRow(row, nextText){
     return [];
   });
 }
-function timeFitsRow(i, t){
-  if(t===null || t===undefined) return true;
-  let prev=null, next=null;
-  for(let k=i-1;k>=0;k--){
-    if(NH.EROWS[k] && NH.EROWS[k].t!==null && NH.EROWS[k].t!==undefined){ prev=NH.EROWS[k].t; break; }
-  }
-  for(let k=i+1;k<NH.EROWS.length;k++){
-    if(NH.EROWS[k] && NH.EROWS[k].t!==null && NH.EROWS[k].t!==undefined){ next=NH.EROWS[k].t; break; }
-  }
-  return (prev===null || prev <= t) && (next===null || t <= next);
-}
-
-function timeFitsInsert(at, rows){
-  let prev=null, next=null;
-  for(let k=at-1;k>=0;k--){
-    if(NH.EROWS[k] && NH.EROWS[k].t!==null && NH.EROWS[k].t!==undefined){ prev=NH.EROWS[k].t; break; }
-  }
-  for(let k=at;k<NH.EROWS.length;k++){
-    if(NH.EROWS[k] && NH.EROWS[k].t!==null && NH.EROWS[k].t!==undefined){ next=NH.EROWS[k].t; break; }
-  }
-  let last=prev;
-  for(const row of (rows||[])){
-    if(!row || row.t===null || row.t===undefined) continue;
-    if(last!==null && row.t < last) return false;
-    last=row.t;
-  }
-  return next===null || last===null || last <= next;
-}
-
 function timeRejected(){
   NH.done('时间顺序不正确，请先调整前后行的时间');
 }
@@ -940,7 +911,7 @@ function paint2(n){
   if(el2)el2.scrollIntoView({block:'center'});
 }
 
-Object.assign(NH, {persistCurrentLyrics, timeFitsRow, timeFitsInsert, updateTextRow, updateTransRow, saveBeforeReplace, resolveLrcConflict, reloadLrcFromServer, overwriteLrc, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow,  mergeSavedIds, lrcPayload, saveLrc, flushLrc, undo, redo, lrcText, openLrcEditor, rowHtml, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit, renderSide, paint2});
+Object.assign(NH, {persistCurrentLyrics, updateTextRow, updateTransRow, saveBeforeReplace, resolveLrcConflict, reloadLrcFromServer, overwriteLrc, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow,  mergeSavedIds, lrcPayload, saveLrc, flushLrc, undo, redo, lrcText, openLrcEditor, rowHtml, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit, renderSide, paint2});
 NH.editor = NH.editor || {};
 NH.editor.init = () => { initEditorState(); syncTransBtn(); syncModes(); };
 })();
