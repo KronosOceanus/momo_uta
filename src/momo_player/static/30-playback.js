@@ -71,7 +71,7 @@ function commitAudio(song){
   if(!song) return;
   const prev=NH.PLAYING_UID;
   if(prev!==null && prev!==undefined && String(prev)!==String(song.uid)) closeLineLoop();
-  NH.track('seek'); NH.track('lineplay');
+  NH.session.begin('seek'); NH.session.begin('lineplay');
   const switched = prev !== null && prev !== undefined
     && String(prev) !== String(song.uid);
   if(switched) resetSpeedTo1();
@@ -157,11 +157,11 @@ async function playLine(i){
   const song = NH.S;
   NH.WMARK[song.uid]=lineT(l);
   if(String(NH.PLAYING_UID)!==String(song.uid)) NH.commitAudio();
-  const seq=NH.track('lineplay');
+  const seq=NH.session.begin('lineplay');
   const ok=await NH.playback.seekSong(Math.max(0, lineT(l)));
-  if(!ok || !NH.isCurrent('lineplay', seq) || NH.S !== song) return;
+  if(!ok || !NH.session.isCurrent('lineplay', seq) || NH.S !== song) return;
   await NH.playback.play().catch(()=>{});
-  if(!NH.isCurrent('lineplay', seq) || NH.S !== song) return;
+  if(!NH.session.isCurrent('lineplay', seq) || NH.S !== song) return;
   highlight(i);
 }
 

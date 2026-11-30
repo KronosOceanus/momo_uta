@@ -71,13 +71,13 @@ test('view helpers are phase-based', () => {
 });
 
 test('request tokens are scoped per domain', () => {
-  const a = NH.track('load');
-  const b = NH.currentToken('load');
+  const a = NH.session.begin('load');
+  const b = NH.session.current('load');
   assert.equal(a, b);
-  const c = NH.track('load');
-  assert.equal(NH.isCurrent('load', a), false);
-  assert.equal(NH.isCurrent('load', c), true);
-  const w = NH.track('wave');
-  assert.equal(NH.isCurrent('wave', w), true);
-  assert.equal(NH.isCurrent('load', w), false);
+  const c = NH.session.begin('load');
+  assert.equal(NH.session.isCurrent('load', a), false);
+  assert.equal(NH.session.isCurrent('load', c), true);
+  const w = NH.session.begin('wave');
+  assert.equal(NH.session.isCurrent('wave', w), true);
+  assert.equal(NH.session.isCurrent('load', w), false);
 });

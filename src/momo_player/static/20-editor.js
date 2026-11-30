@@ -400,9 +400,9 @@ async function openLrcEditor(entering=false, opts={}){
     if(!await flushLrc()) return false;
   }
   const revision=NH.EDIT_REVISION;
-  const song=NH.S, request=NH.currentToken('load'), opening=NH.track('lrcOpen');
+  const song=NH.S, request=NH.session.current('load'), opening=NH.session.begin('lrcOpen');
   const d=await NH.api('/api/lrc',{action:'load', uid:song.uid});
-  if(NH.S!==song || !NH.isCurrent('load',request) || !NH.isCurrent('lrcOpen',opening) || (!entering && NH.VIEW_MODE!=='lrc')) return false;
+  if(NH.S!==song || !NH.session.isCurrent('load',request) || !NH.session.isCurrent('lrcOpen',opening) || (!entering && NH.VIEW_MODE!=='lrc')) return false;
   if(!d.ok) throw new Error(d.error||'无法读取歌词');
   if(NH.EDIT_REVISION!==revision){
     NH.done('加载期间有编辑，已保留当前草稿');
@@ -887,7 +887,7 @@ document.getElementById('offchip').onclick=async()=>{
 
 document.getElementById('edit').onclick=()=>{
   if(NH.VIEW_MODE==='lrc') return NH.load(NH.S.uid, false, 'kana');
-  NH.track('lrcOpen');   // 如果正在读取 LRC，保留用户最后选择的模式
+  NH.session.begin('lrcOpen');   // 如果正在读取 LRC，保留用户最后选择的模式
   NH.VIEW_MODE = NH.VIEW_MODE==='kana' ? 'normal' : 'kana';
   syncModes();
 };
