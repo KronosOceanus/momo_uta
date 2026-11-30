@@ -1,0 +1,16 @@
+/* 播放纯函数：速度档位与标签 */
+(function(){
+'use strict';
+const NH = window.NH || (window.NH = {});
+const SPEED_VALUES = [1.25, 1.2, 1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5];
+function normalizeSpeed(speed){
+  speed = Math.max(0.5, Math.min(1.25, +speed || 1));
+  return SPEED_VALUES.reduce((best, v) =>
+    Math.abs(v - speed) < Math.abs(best - speed) ? v : best, SPEED_VALUES[0]);
+}
+function speedLabel(speed){
+  const text=(+speed || 1).toFixed(2).replace(/0$/, '');
+  return text + '×';
+}
+Object.assign(NH, {SPEED_VALUES, normalizeSpeed, speedLabel});
+})();
