@@ -4,7 +4,7 @@
 const NH = window.NH || (window.NH = {});
 const lrcFmt = NH.lrcFmt, lrcParse = NH.lrcParse;
 const newLid = NH.newLid, newRowId = NH.newRowId, rowKind = NH.rowKind, sliceTokens = NH.sliceTokens;
-const ensureLid = NH.ensureLid, splitRow = NH.splitRow, mergeRows = NH.mergeRows, editorRowIndex = NH.editorRowIndex, timeFitsRow = NH.timeFitsRow, timeFitsInsert = NH.timeFitsInsert, rowHtml = NH.rowHtml;
+const ensureLid = NH.ensureLid, splitRow = NH.splitRow, mergeRows = NH.mergeRows, editorRowIndex = NH.editorRowIndex, timeFitsRow = NH.timeFitsRow, timeFitsInsert = NH.timeFitsInsert, rowHtml = NH.rowHtml, lrcText = NH.lrcText;
 // 播放器 · LRC 编辑表格
 
 // ── LRC 编辑表格 ────────────────────────────────
@@ -274,13 +274,6 @@ function redo(){
   NH.EROWS=JSON.parse(NH.REDO.pop()); NH.TEXT_EDIT_ROW=null;
   NH.ESEL=Math.min(NH.ESEL, NH.EROWS.length-1);
   NH.SEL.clear(); markDirty(); renderLrcTable();
-}
-
-function lrcText(){
-  return NH.EROWS.map(r=>{
-    const stamp=lrcFmt(r.t);
-    return `${stamp ? `[${stamp}]` : ''}${r.text||''}`;
-  }).join('\n')+'\n';
 }
 
 async function openLrcEditor(entering=false, opts={}){
@@ -900,7 +893,7 @@ function paint2(n){
   if(el2)el2.scrollIntoView({block:'center'});
 }
 
-Object.assign(NH, {persistCurrentLyrics, updateTextRow, updateTransRow, saveBeforeReplace, resolveLrcConflict, reloadLrcFromServer, overwriteLrc, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow,  mergeSavedIds, lrcPayload, saveLrc, flushLrc, undo, redo, lrcText, openLrcEditor, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit, renderSide, paint2});
+Object.assign(NH, {persistCurrentLyrics, updateTextRow, updateTransRow, saveBeforeReplace, resolveLrcConflict, reloadLrcFromServer, overwriteLrc, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow,  mergeSavedIds, lrcPayload, saveLrc, flushLrc, undo, redo, openLrcEditor, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit, renderSide, paint2});
 NH.editor = NH.editor || {};
 NH.editor.init = () => { initEditorState(); syncTransBtn(); syncModes(); };
 })();
