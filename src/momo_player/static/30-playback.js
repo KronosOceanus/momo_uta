@@ -497,12 +497,12 @@ function stepSong(dir){
   else playTarget(target);
 }
 
-document.getElementById('rem').onclick=async()=>{
+async function openRematchMenu(){
   if(!NH.S || NH.BUSY) return;
   if(NH.VIEW_MODE==='lrc' && !await NH.load(NH.S.uid, false, 'normal')) return;
   const song=NH.S;
   document.querySelectorAll('.menu').forEach(m=>m.remove());
-  NH.busy('匹配中…'); NH.lock(this, true);
+  NH.busy('匹配中…'); NH.lock(document.getElementById('rem'), true);
   let d;
   try{
     d = await NH.api('/api/rematch',{action:'rematch', uid:song.uid,
@@ -553,8 +553,10 @@ document.getElementById('rem').onclick=async()=>{
   let top=r0.bottom+6;
   if(top+bh>window.innerHeight-12) top=Math.max(12, r0.top-bh-6);   // 放不下就往上开
   box.style.left=left+'px'; box.style.top=top+'px';
-};
-document.getElementById('loop').onclick=async()=>{
+}
+NH.openRematchMenu = openRematchMenu;
+
+async function toggleLineLoop(){
   if(NH.PLAYING_UID===null) return;
   if(!NH.isSelfPlaying()){
     const ok=await NH.load(NH.PLAYING_UID, false);
@@ -569,7 +571,7 @@ document.getElementById('loop').onclick=async()=>{
   }
   syncLoopBtn();
   syncNativeLoop();
-};
+}
 
 // ── 播放模式：列表循环 / 单曲循环 / 随机播放 ──────────
 const PLAY_MODE_ORDER = ['list', 'one', 'shuffle'];
@@ -650,6 +652,8 @@ function markShufflePlayed(uid){
   const u = String(uid);
   NH.shufflePool = (NH.shufflePool || []).filter(x => String(x) !== u);
 }
+NH.toggleLineLoop = toggleLineLoop;
+
 
 function takeShuffleUid(uids, current){
   const list = [...new Set((uids || []).map(String).filter(Boolean))];

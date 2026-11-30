@@ -106,6 +106,13 @@ function bindEnded(){
   });
 }
 
+
+function bindRematch(){
+  document.getElementById('rem').onclick=()=>NH.openRematchMenu();
+}
+function bindLoop(){
+  document.getElementById('loop').onclick=()=>NH.toggleLineLoop();
+}
 NH.LOOP_ROW = -1;
-NH.playback.bindEvents = () => { bindAudioState(); bindMainControls(); bindMenus(); bindRate(); bindNav(); bindSongModes(); bindEnded(); };
+NH.playback.bindEvents = () => { bindAudioState(); bindMainControls(); bindMenus(); bindRate(); bindNav(); bindSongModes(); bindEnded(); bindRematch(); bindLoop(); };
 })();
