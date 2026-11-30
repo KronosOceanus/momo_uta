@@ -10,6 +10,7 @@
 - LRC 编辑状态默认值移入 `NH.editor.init`。
 - 查看/曲库/波形/UI 状态默认值移入 `NH.player.init`。
 - 播放模式/KEY/PLAY_ITEM/shuffle 状态默认值移入 `NH.playback.init`。
+- Python 热键/退出/提示改走 `NH.app` facade。
 
 ## [1.4.0] - 2026-11-30
 
