@@ -1,5 +1,7 @@
 # 播放器状态机
 
+> 当前实现使用各功能 owner，不再有 NH 全局对象。本文旧字段名已改成 owner 语义；具体接口见 `docs/契约.md`。
+
 > 本文说明“查看/播放/视图/编辑”四层状态。音频算法、歌词匹配、nhlrc 格式各自有专题。
 > 总体边界见 [架构文档](../architecture.md)。
 
@@ -28,16 +30,16 @@
 
 | 状态 | 归属 |
 |---|---|
-| `NH.VSTATE` | 查看歌曲的加载/匹配阶段 |
-| `NH.PLAYING_UID` | 当前播放源 |
-| `NH.VIEW_MODE` | `normal` / `lrc` / `kana` |
-| `NH.EDIRTY` | LRC 草稿有未保存修改 |
-| `NH.SAVE_PENDING` | 当前保存请求 |
-| `NH.LRC_REPLACING` | 导入/恢复/删除期间 |
-| `NH.LRC_LOCKED` | 编辑/flush 锁 |
-| `NH.loop` / `NH.LOOP_ROW` | 单句循环 |
-| `NH.playMode` | 播放模式：`list` / `one` / `shuffle` |
-| `NH.TRANS_EDIT` | 翻译列开关，只影响显示 |
+| `view phase` | 查看歌曲的加载/匹配阶段 |
+| `playing.uid()` | 当前播放源 |
+| `view.mode()` | `normal` / `lrc` / `kana` |
+| `draft.dirty` | LRC 草稿有未保存修改 |
+| `draft.pendingSave` | 当前保存请求 |
+| `draft.replacing` | 导入/恢复/删除期间 |
+| `draft.locked` | 编辑/flush 锁 |
+| `playing.loop` / `playing.loopRow` | 单句循环 |
+| `playing.mode` | 播放模式：`list` / `one` / `shuffle` |
+| `draft.translation` | 翻译列开关，只影响显示 |
 
 ## 2. 查看状态机
 
@@ -122,21 +124,21 @@ failed 仍可播放；只是没有歌词。
 ## 3. 音频播放状态
 
 ```text
-NH.PLAYING_UID
-NH.au.paused
-NH.au.currentTime
-NH.au.duration
+playing.uid()
+audio.paused
+controller.currentSongTime()
+controller.duration()
 ```
 
 ```text
 PLAYING_UID 是播放源。
-NH.S 是当前查看页面。
+view.song() 是当前查看页面。
 ```
 
 ```text
 查看 B，播放 A：
-  NH.S = B
-  NH.PLAYING_UID = A
+  view.song() = B
+  playing.uid() = A
 ```
 
 ### 3.1 单击 / 双击
@@ -203,8 +205,8 @@ ready + lrc 合法。
 ## 5. 单句循环
 
 ```text
-NH.loop       单句循环开关
-NH.LOOP_ROW   锚定行
+playing.loop       单句循环开关
+playing.loopRow   锚定行
 ```
 
 ```text
@@ -229,7 +231,7 @@ NH.LOOP_ROW   锚定行
 ## 6. 播放模式
 
 ```text
-NH.playMode = 'list' | 'one' | 'shuffle'
+playing.mode = 'list' | 'one' | 'shuffle'
 ```
 
 默认：
@@ -281,9 +283,9 @@ player.ui.play_mode
 ## 6.1 查看歌曲与播放歌曲分离
 
 ```text
-NH.S          当前查看的歌曲 B
-NH.PLAYING_UID 当前播放的歌曲 A
-NH.PLAY_ITEM   A 的元数据
+view.song()          当前查看的歌曲 B
+playing.uid() 当前播放的歌曲 A
+playing.item()   A 的元数据
 ```
 
 当 B ≠ A：
@@ -374,7 +376,7 @@ LRC_REPLACING 是排他锁。
 普通歌词页 `Cmd+S`：
 
 ```text
-只处理当前查看歌曲 NH.S
+只处理当前查看歌曲 view.song()
 只保存缓存歌词
 已有 nhlrc → 只提示，不重写
 成功后更新 S.version / LRC_VERSION，并重新加载当前查看歌曲

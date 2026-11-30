@@ -13,7 +13,7 @@
 
 - 状态：⏸ 暂缓（以后再做）
 - 现象：播放中合盖再开盖，进度/波形按睡眠时长跳变；实际音频可能正常。
-- 已做防护：`05-audio.js` 的 freeze/resync、`04-native-audio.js` 的 stale 状态、`07-playback.js` 的 0.8s 外推上限。
+- 已做防护：`playback/controller.js` 的 freeze/resync、`playback/native-audio.js` 的 stale 状态、播放帧的 0.8s 外推上限。
 - 不足：合盖通常不触发 `visibilitychange` / `focus` / `pageshow`，freeze 不会执行；还需确认 `AVAudioPlayerNode.lastRenderTime` 在 sleep/wake 后是否连续。
 - 方向：
   - 07 ticker 记录墙钟，gap > 2s 时先 `resync`，不绘制旧外推值；
@@ -136,28 +136,19 @@
   - 补 plain LRC / V2 等价性测试
   - 分阶段迁移 load / edit / save
 
-### 2. 前端 NH 模块边界
+### 2. 前端模块边界
 
-- 状态：🚧 进行中（`refactor/nh-boundaries`，bootstrap/facade/初始化收口已做）
-- 优先级：高
-- 计划：[前端 NH 模块边界计划](项目整理/前端NH模块边界计划-2026-11-30.md)
-- 现状：
-  - `window.NH`
-  - 所有模块 Object.assign
-  - 加载顺序是隐式依赖
-  - 10-app / 20-editor / 30-playback 都是大文件
-- 目标：
-  - 明确 state / playback / editor / library 边界
-  - 只有 owner 写状态
-  - 大文件按职责拆分
-- 不建议：
-  - 一次性重写前端
-  - 引入 React/Vue
-- 先做：
-  - 纯函数下沉
-  - NH 所有权表（已有）
-  - check_js 加载顺序（已有）
-  - 逐步拆 picker / 菜单 / 纯时间函数
+- 状态：✅ 已完成（v1.5.0）
+- 计划/记录：[前端模块化实施记录](项目整理/前端模块化实施记录.md)
+- 当前：
+  - 唯一 ESM 入口 `app.js`
+  - 功能 owner + workflows + platform ports
+  - `window.MomoApp` 桌面桥；demo 使用独立 API
+  - 生产代码不再有 `NH` / `window.NH`
+- 后续只做：
+  - 文档同步
+  - 实机 E2E（媒体键、设备切换、冷启动）
+  - 发现实际回归再修
 
 ### 3. 统一异步任务 runtime
 
@@ -187,7 +178,7 @@
 - 现状：
   - JS 每 100ms status
   - 前端插值
-  - helper `_playing`、`NH.PLAYING_UID`、`desiredPlaying` 多份状态
+  - helper `_playing`、`playing.uid()`、`desiredPlaying` 多份状态
   - 设备切换 / 睡眠 / helper 崩溃靠补偿
 - 目标：
   - helper 主动推送 state / current / engine / ended / error

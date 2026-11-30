@@ -1,5 +1,9 @@
 # LRC 编辑器
 
+> 当前实现使用 editor owner / editor session，不再有 `NH` 全局。本文中的旧字段名按下列映射理解：
+> `EROWS/ESEL/SEL/UNDO/REDO/EDIRTY` → `editor draft`；`LRC_VERSION` → 查看文档/保存版本；
+> `switchViewedSong` → `switchViewedSong`；`waveform marker` → waveform marker。
+
 > 本文说明 LRC 编辑模式的数据模型、编辑操作、保存/导入/导出和翻译列。
 > 文件格式见 [nhlrc](nhlrc.md)，状态组合见 [player-state](player-state.md)。
 
@@ -39,7 +43,7 @@ lrcOpen token 仍然有效
 
 ```text
 再点一次“LRC 编辑模式：开”
-  → NH.load(uid, false, 'normal')
+  → switchViewedSong(uid, false, 'normal')
 ```
 
 ```text
@@ -50,25 +54,25 @@ lrcOpen token 仍然有效
 ## 2. 数据模型
 
 ```text
-NH.EROWS
+draft.rows
   [{t, text, trans, lid, tokens}, ...]
 
-NH.ESEL
+draft.selected
   当前行
 
-NH.SEL
+draft.selection
   多选行 Set
 
-NH.UNDO / NH.REDO
+draft.undo / draft.redo
   快照栈
 
-NH.EDIRTY
+draft.dirty
   有未保存修改
 
-NH.LRC_VERSION
+viewed document version
   nhlrc 全文件版本
 
-NH.LRC_METADATA
+document version
   [ar:] / [ti:] / [offset:] 等原始元数据
 ```
 
@@ -259,7 +263,7 @@ tokens: [{tid, start, end, base, ruby, level}]
 先在波形上点一个位置
 再点行内 ↤
   → 检查时间顺序
-  → r.t = NH.MARK
+  → r.t = waveform marker
   → 光标移到下一行
 ```
 
@@ -329,7 +333,7 @@ SAVE_PENDING
 ### 版本
 
 ```text
-saveLrc 发送 NH.LRC_VERSION
+saveLrc 发送 viewed document version
 服务端版本不匹配 → conflict
 冲突 → 保留草稿，不覆盖
 ```
@@ -344,7 +348,7 @@ saveLrc 发送 NH.LRC_VERSION
 
 ```text
 保存成功后更新 LRC_VERSION。
-普通页改读音响应同时更新 NH.S.version。
+普通页改读音响应同时更新 view.song().version。
 ```
 
 ### 保存响应
@@ -370,7 +374,7 @@ lid/tid 已在 rows 中。
 
 ```text
 普通 / 振假名歌词页
-  → 只保存当前查看歌曲 NH.S
+  → 只保存当前查看歌曲 view.song()
   → /api/lrc action=persist
   → 只把缓存歌词落成 nhlrc
   → 已有 nhlrc：只提示，不重写
@@ -378,7 +382,7 @@ lid/tid 已在 rows 中。
   → 重新加载当前查看歌曲
 ```
 
-不跟随 `NH.PLAYING_UID`。
+不跟随 `playing.uid()`。
 LRC 编辑模式仍走 `saveLrc()`，两者不共用编辑行。
 
 ### 保存提示
