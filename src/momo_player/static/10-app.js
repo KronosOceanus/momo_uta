@@ -1,3 +1,109 @@
+/* 应用纯函数：HTML 转义 / 时间格式，无 DOM 状态 */
+(function(){
+'use strict';
+const NH = window.NH || (window.NH = {});
+function esc(v){
+  return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+  }[c]));
+}
+function fmt(t){ const m=Math.floor(t/60), s=Math.round(t%60); return `${m}:${String(s).padStart(2,'0')}`; }
+function creditHtml(credits){ return (credits||[]).map(c=>`<div class="lmeta">${esc(c.text||'')}</div>`).join(''); }
+function authHeaders(extra){
+  const h = Object.assign({}, extra || {});
+  if(NH.TOKEN) h['X-Momo-Token'] = NH.TOKEN;
+  return h;
+}
+function themeColor(name, fallback){
+  try{
+    const v=getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return v || fallback;
+  }catch(e){ return fallback; }
+}
+Object.assign(NH, {esc, fmt, creditHtml, themeColor, authHeaders});
+})();
+
+/* UI owner：toast / busy / lock */
+(function(){
+'use strict';
+const NH = window.NH || (window.NH = {});
+const UI=((window.__CFG||{}).player||{}).ui || {};
+function _toastEl(){
+  let t=document.getElementById('toast');
+  if(!t){ t=document.createElement('div'); t.id='toast'; document.body.appendChild(t); }
+  return t;
+}
+function _showToast(msg, ms){
+  const t=_toastEl();
+  t.textContent=msg; t.classList.add('on'); NH.TOAST_SHOWN=true;
+  clearTimeout(NH.TOAST_T);
+  NH.TOAST_BUSY = ms===0;
+  if(ms>0) NH.TOAST_T=setTimeout(()=>{
+    t.classList.remove('on'); NH.TOAST_SHOWN=false; NH.TOAST_BUSY=false; _nextToast();
+  }, ms);
+}
+function _nextToast(){
+  if(NH.TOAST_BUSY || !NH.TOAST_Q.length) return;
+  const [msg, ms]=NH.TOAST_Q.shift(); _showToast(msg, ms);
+}
+function toast(msg, ms=(UI.toast_ms||4200)){
+  if(ms===0){ NH.TOAST_Q=[]; _showToast(msg, 0); return; }
+  if(NH.TOAST_BUSY){ _showToast(msg, ms); return; }
+  if(!NH.TOAST_SHOWN){ _showToast(msg, ms); return; }
+  if(NH.TOAST_Q.length>=2) NH.TOAST_Q.shift();
+  NH.TOAST_Q.push([msg, ms]);
+}
+function clearToast(){
+  NH.TOAST_Q=[]; clearTimeout(NH.TOAST_T); NH.TOAST_BUSY=false; NH.TOAST_SHOWN=false;
+  const t=document.getElementById('toast'); if(t) t.classList.remove('on');
+}
+function lock(btn, on){
+  NH.BUSY=on;
+  document.querySelectorAll('#rem').forEach(b=>{ if(!b) return;
+    b.style.pointerEvents = on ? 'none' : ''; b.style.opacity = on ? '.45' : ''; });
+  if(btn) btn.disabled=on;
+}
+function busy(msg){ toast(msg, 0); }
+function done(msg){ toast(msg, UI.toast_ms||4200); }
+function flash(msg){ toast(msg, 2000); }
+Object.assign(NH, {_toastEl, _showToast, _nextToast, toast, clearToast, lock, busy, done, flash});
+})();
+
+/* 波形纯函数：只用 NH 状态，不直接绑定 DOM */
+(function(){
+'use strict';
+const NH = window.NH || (window.NH = {});
+function clampStart(st, span){
+  const dur=(NH.WAVE && NH.WAVE.duration) || 0;
+  return Math.max(0, Math.min(Math.max(0, dur-span), st));
+}
+function waveMarker(idx){
+  const v=NH.WMARK[idx]; return v==null ? 0 : v;
+}
+function spanText(v){ return (Math.round(v*10)/10).toString().replace(/\.0$/,'')+'s'; }
+
+function waveStep(delta){
+  if(!NH.S) return;
+  const self=NH.isSelfPlaying();
+  const base=self ? NH.playback.currentSongTime() : waveMarker(NH.S.uid);
+  const dur=self ? NH.playback.duration() : ((NH.WAVE&&NH.WAVE.duration)||NH.S.duration||0);
+  const t=Math.max(0, dur ? Math.min(dur, base+delta) : base+delta);
+  NH.WMARK[NH.S.uid]=t; NH.MARK=t;
+  if(self) NH.playback.seekSong(t);
+  else { NH.paintTicks?.(); NH.drawWaveFrame?.(); }
+}
+function viewStart(){
+  const view=NH.VIEW||(NH.VIEW={span:5});
+  const dur=(NH.WAVE&&NH.WAVE.duration)||0;
+  const span=Math.min(view.span, dur||view.span);
+  if(!NH.FOLLOW) return {start:clampStart(NH.PAN_START, span), span};
+  let s0=NH.waveTime()-span/2;
+  s0=Math.max(0, Math.min((dur||0)-span, s0));
+  return {start:s0, span};
+}
+Object.assign(NH, {clampStart, waveMarker, spanText, waveStep, viewStart});
+})();
+
 /* 命名空间模块：唯一全局是 window.NH */
 (function(){
 'use strict';
