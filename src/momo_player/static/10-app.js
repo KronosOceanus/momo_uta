@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 const NH = window.NH || (window.NH = {});
-const esc = NH.esc, fmt = NH.fmt;
+const esc = NH.esc, fmt = NH.fmt, creditHtml = NH.creditHtml;
 NH.TOKEN = window.__MOMO_TOKEN || '';
 // 播放器 · 界面与逻辑总入口（按加载顺序共享全局作用域）
 // 文件划分（player.html 里按顺序加载）：
@@ -16,30 +16,26 @@ function initPlayerState(){
   NH.LIB = []; NH.PLS = []; NH.DRAG = null;
   NH.SELU = new Set(); NH.SEL_LIST = null; NH.SEL_ANCHOR = null;
   NH.WMARK = {};
-          }
+  NH.WAVE = null; NH.VIEW = {span:UI.wave_span||5}; NH.OFFSET = 0; NH.FOLLOW = true;
+  NH.PAN_START = 0;
+  NH.OPEN = new Set();
+  NH.TOAST_T = null; NH.TOAST_Q = []; NH.TOAST_BUSY = false; NH.TOAST_SHOWN = false;
+  NH.BUSY = false;
+}
 NH.isSelfPlaying = () => !!(NH.S && NH.PLAYING_UID !== null && String(NH.PLAYING_UID) === String(NH.S.uid));
 const lyr=document.getElementById('lyr');
-function creditHtml(credits){
-  return (credits||[]).map(c=>`<div class="lmeta">${esc(c.text||'')}</div>`).join('');
-}
-
-// ── 波形与整体偏移 ────────────────────────────────
 const CFG=(window.__CFG)||{};
 const UI=(CFG.player&&CFG.player.ui)||{};
 const JOB=(CFG.jobs)||{};
-NH.WAVE = null; NH.VIEW = {span:UI.wave_span||5}; NH.OFFSET = 0; NH.FOLLOW = true;
+const SPAN_MIN=UI.wave_span_min||2, SPAN_MAX=UI.wave_span_max||10;
 const cv=document.getElementById('wave'), cx=cv.getContext('2d');
-if(cv.style) cv.style.height=(UI.wave_height||120)+'px';
-const SPAN_MIN=UI.wave_span_min||2, SPAN_MAX=UI.wave_span_max||10;   // 秒
-
 function themeColor(name, fallback){
   try{
     const v=getComputedStyle(document.documentElement).getPropertyValue(name).trim();
     return v || fallback;
   }catch(e){ return fallback; }
 }
-
-NH.PAN_START = 0;
+if(cv.style) cv.style.height=(UI.wave_height||120)+'px';
 function clampStart(st, span){
   const dur=(NH.WAVE && NH.WAVE.duration) || 0;
   return Math.max(0, Math.min(Math.max(0, dur-span), st));
@@ -104,8 +100,9 @@ function nearestWaveRow(t){
   return n;
 }
 function viewStart(){
+  const view=NH.VIEW||(NH.VIEW={span:UI.wave_span||5});
   const dur=(NH.WAVE && NH.WAVE.duration) || 0;
-  const span=Math.min(NH.VIEW.span, dur||NH.VIEW.span);
+  const span=Math.min(view.span, dur||view.span);
   if(!NH.FOLLOW) return {start:clampStart(NH.PAN_START, span), span};
   let s0=waveTime() - span/2;
   s0=Math.max(0, Math.min((dur||0)-span, s0));
@@ -917,5 +914,5 @@ if(window.__MOMO_CONFIG_WARNING) setTimeout(()=>toast(window.__MOMO_CONFIG_WARNI
 if(window.__MOMO_TOOL_WARNING) setTimeout(()=>toast(window.__MOMO_TOOL_WARNING), 500);
 NH.player = NH.player || {};
 NH.player.init = () => { initPlayerState(); bindPlayer(); bindPlayerGlobals(); };
-Object.assign(NH, {lyr, creditHtml, CFG, UI, clampStart, waveTime, waveMarker, waveStep, setWaveMarker, viewStart, spanText, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, waitJob, loadWave, saveOpen, load, _toastEl, _showToast, _nextToast, toast, clearToast, lock, busy, done, api, reportClientError, themeColor, applyTheme, flash});
+Object.assign(NH, {lyr, CFG, UI, clampStart, waveTime, waveMarker, waveStep, setWaveMarker, viewStart, spanText, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, waitJob, loadWave, saveOpen, load, _toastEl, _showToast, _nextToast, toast, clearToast, lock, busy, done, api, reportClientError, themeColor, applyTheme, flash});
 })();
