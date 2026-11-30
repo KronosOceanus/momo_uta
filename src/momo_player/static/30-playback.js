@@ -6,7 +6,6 @@ let txBusy = false;
 let txToken = 0;
 let txWantSpeed = null;
 let txWantKey = null;
-NH.KEY = NH.KEY || 0;
 const KEY_MIN = -6, KEY_MAX = 6;
 const SPEED_VALUES = [1.25, 1.2, 1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5];
 const CFG=(window.__CFG)||{};
@@ -270,7 +269,7 @@ function initRate(){
   el.value=v; if(typeof el.dispatchEvent==='function') el.dispatchEvent(new Event('input'));
 }
 NH.playback = NH.playback || {};
-NH.playback.init = () => { bindTransport(); initRate(); initMediaKeys(); NH.playback.bindEvents?.(); };
+NH.playback.init = () => { initPlaybackState(); bindTransport(); initRate(); initMediaKeys(); if(songLoopBtn) songLoopBtn.onclick = cyclePlayMode; syncPlayMode(); NH.playback.bindEvents?.(); };
 let TOGGLE_AT=0;
 function togglePlayPause(){
   const now=performance.now();
@@ -577,11 +576,14 @@ async function toggleLineLoop(){
 const PLAY_MODE_ORDER = ['list', 'one', 'shuffle'];
 const PLAY_MODE_LABEL = {list: '列表循环', one: '单曲循环', shuffle: '随机播放'};
 const initialPlayMode = (CFG.player && CFG.player.ui && CFG.player.ui.play_mode);
-NH.playMode = PLAY_MODE_ORDER.includes(initialPlayMode) ? initialPlayMode : 'list';
-NH.PLAY_ITEM = null;
-NH.shufflePool = [];
-NH.shuffleListKey = '';
 const songLoopBtn = document.getElementById('songloop');
+function initPlaybackState(){
+  NH.KEY = NH.KEY || 0;
+  NH.playMode = PLAY_MODE_ORDER.includes(initialPlayMode) ? initialPlayMode : 'list';
+  NH.PLAY_ITEM = null;
+  NH.shufflePool = [];
+  NH.shuffleListKey = '';
+}
 function playModeIcon(mode){
   const a='fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
   if(mode === 'shuffle'){
@@ -632,8 +634,6 @@ function cyclePlayMode(){
   const at = PLAY_MODE_ORDER.indexOf(NH.playMode);
   setPlayMode(PLAY_MODE_ORDER[(at + 1) % PLAY_MODE_ORDER.length], true);
 }
-if(songLoopBtn) songLoopBtn.onclick = cyclePlayMode;
-syncPlayMode();
 
 function currentPlayUid(){
   return NH.PLAYING_UID !== null && NH.PLAYING_UID !== undefined
