@@ -38,12 +38,6 @@ function bindFacade(){
   NH.editor.replace = (...a) => NH.replaceLrc?.(...a);
 
   // 播放。
-  NH.playback.toggle = () => NH.togglePlayPause?.();
-  NH.playback.playLine = (...a) => NH.playLine?.(...a);
-  NH.playback.seekIdx = (...a) => NH.seekIdx?.(...a);
-  NH.playback.setSpeed = (...a) => NH.applySpeed?.(...a);
-  NH.playback.setKey = (...a) => NH.applyKey?.(...a);
-  NH.playback.setMode = (...a) => NH.setPlayMode?.(...a);
 
   // 曲库。
   NH.library.refresh = () => NH.loadLib?.();
