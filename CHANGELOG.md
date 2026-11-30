@@ -15,6 +15,7 @@
 - 拆出 `editorRowIndex` / 时间顺序判断 / rowHtml 到编辑器纯函数。
 - 拆出 `29-playback-pure.js`（速度档位/标签/调性标签）。
 - 拆出 `11-wave-pure.js`（波形起始/标记/窗口文本）。
+- 修正脚本顺序：11-wave-pure 必须在 10-app 前加载。
 - 新增 `NH.ui` 稳定入口。
 - 拆出 `13-ui.js`（toast / busy / lock / done / flash）。
 - 修复 player 状态初始化缺失 VIEW/OFFSET/FOLLOW/OPEN/TOAST/BUSY。
