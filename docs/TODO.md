@@ -114,6 +114,7 @@
 - 状态：🚧 进行中（`refactor/v2-only`）
 - 优先级：高
 - 计划：[V2-only 迁移计划](项目整理/V2-only迁移计划-2026-11-30.md)
+- 审计：[V2-only 删除审计](项目整理/V2-only删除审计-2026-11-30.md)
 - 现状：
   - V2 rows
   - compact lines
