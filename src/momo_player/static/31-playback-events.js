@@ -50,6 +50,62 @@ function bindMainControls(){
 }
 
 NH.playback = NH.playback || {};
+
+function bindMenus(){
+  document.addEventListener('click', ev=>{
+    if(!NH.closeValueMenu) return;
+    const a=document.getElementById('keypick'), b=document.getElementById('speedpick');
+    if((a && a.contains(ev.target)) || (b && b.contains(ev.target))) return;
+    NH.closeValueMenu();
+  });
+  document.addEventListener('keydown', ev=>{ if(ev.key==='Escape') NH.closeValueMenu(); });
+}
+
+function bindRate(){
+  document.getElementById('rate').oninput=e=>{
+    const v=+e.target.value;
+    const sp=document.getElementById('speedpick');
+    if(sp) sp.textContent=NH.speedLabel(v);
+    const rv=document.getElementById('rv');
+    if(rv) rv.textContent=NH.speedLabel(v);
+  };
+  document.getElementById('rate').onchange=e=>NH.applySpeed(+e.target.value);
+  const keyPick=document.getElementById('keypick');
+  if(keyPick) keyPick.onclick=NH.openKeyPicker;
+  const speedPick=document.getElementById('speedpick');
+  if(speedPick) speedPick.onclick=NH.openSpeedPicker;
+  NH.setKeyUI(0, false);
+  NH.setSpeedUI(1, false);
+}
+
+function bindNav(){
+  document.getElementById('prev').onclick=()=>NH.stepPlaying(-1);
+  document.getElementById('next').onclick=()=>NH.stepPlaying(1);
+}
+
+
+function bindSongModes(){
+  document.getElementById('prevSong').onclick=()=>NH.stepSong(-1);
+  document.getElementById('nextSong').onclick=()=>NH.stepSong(1);
+  document.getElementById('t-rm').onclick=e=>{NH.MODE='rm';e.target.classList.add('on');document.getElementById('t-ky').classList.remove('on');NH.renderSide();};
+  document.getElementById('t-ky').onclick=e=>{NH.MODE='ky';e.target.classList.add('on');document.getElementById('t-rm').classList.remove('on');NH.renderSide();};
+}
+
+function bindEnded(){
+  NH.au.addEventListener('ended', () => {
+    const endedUid = NH.PLAYING_UID;
+    if(endedUid === null || endedUid === undefined) return;
+    setTimeout(async () => {
+      if(String(NH.PLAYING_UID) !== String(endedUid)) return;
+      if(NH.playMode === 'one'){
+        NH.playback.seekSong(0).then(()=>NH.playback.play()).catch(()=>{});
+        return;
+      }
+      await NH.stepSong(1);
+    }, 0);
+  });
+}
+
 NH.LOOP_ROW = -1;
-NH.playback.bindEvents = () => { bindAudioState(); bindMainControls(); };
+NH.playback.bindEvents = () => { bindAudioState(); bindMainControls(); bindMenus(); bindRate(); bindNav(); bindSongModes(); bindEnded(); };
 })();

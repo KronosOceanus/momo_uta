@@ -403,15 +403,7 @@ function openSpeedPicker(){
     SPEED_VALUES, currentTransformSpeed(),
     v=>{ setSpeedUI(v, false); applySpeed(v); }, v=>speedLabel(v));
 }
-document.addEventListener('click', ev=>{
-  if(!valueMenu) return;
-  const a=document.getElementById('keypick'), b=document.getElementById('speedpick');
-  if((a && a.contains(ev.target)) || (b && b.contains(ev.target))) return;
-  if(!valueMenu.contains(ev.target)) closeValueMenu();
-});
-document.addEventListener('keydown', ev=>{
-  if(ev.key==='Escape') closeValueMenu();
-});
+
 
 async function applyTransform(speed, key){
   speed = normalizeSpeed(speed);
@@ -463,20 +455,7 @@ async function applyKey(key){
   return applyTransform(currentTransformSpeed(), key);
 }
 
-document.getElementById('rate').oninput=e=>{
-  const v=+e.target.value;
-  const sp=document.getElementById('speedpick');
-  if(sp) sp.textContent=speedLabel(v);
-  const rv=document.getElementById('rv');
-  if(rv) rv.textContent=speedLabel(v);
-};
-document.getElementById('rate').onchange=e=>applySpeed(+e.target.value);
-const keyPick=document.getElementById('keypick');
-if(keyPick) keyPick.onclick=openKeyPicker;
-const speedPick=document.getElementById('speedpick');
-if(speedPick) speedPick.onclick=openSpeedPicker;
-setKeyUI(0, false);
-setSpeedUI(1, false);
+
 async function stepPlaying(dir){
   if(NH.PLAYING_UID===null) return;
   if(!NH.isSelfPlaying()){
@@ -485,8 +464,6 @@ async function stepPlaying(dir){
   }
   const n=nextIdx(dir); if(n!==null) seekIdx(n);
 }
-document.getElementById('prev').onclick=()=>stepPlaying(-1);
-document.getElementById('next').onclick=()=>stepPlaying(1);
 
 function songOrderUids(){
   const cur=NH.PLAYING_UID!==null && NH.PLAYING_UID!==undefined
@@ -519,10 +496,7 @@ function stepSong(dir){
   if(follow) NH.load(target, true);
   else playTarget(target);
 }
-document.getElementById('prevSong').onclick=()=>stepSong(-1);
-document.getElementById('nextSong').onclick=()=>stepSong(1);
-document.getElementById('t-rm').onclick=e=>{NH.MODE='rm';e.target.classList.add('on');document.getElementById('t-ky').classList.remove('on');const l=NH.LINES[NH.CUR];NH.renderSide();};
-document.getElementById('t-ky').onclick=e=>{NH.MODE='ky';e.target.classList.add('on');document.getElementById('t-rm').classList.remove('on');const l=NH.LINES[NH.CUR];NH.renderSide();};
+
 document.getElementById('rem').onclick=async()=>{
   if(!NH.S || NH.BUSY) return;
   if(NH.VIEW_MODE==='lrc' && !await NH.load(NH.S.uid, false, 'normal')) return;
@@ -692,19 +666,6 @@ function takeShuffleUid(uids, current){
   return NH.shufflePool.length ? NH.shufflePool.shift() : (list[0] || null);
 }
 
-NH.au.addEventListener('ended', () => {
-  const endedUid = NH.PLAYING_UID;
-  if(endedUid === null || endedUid === undefined) return;
-  // 等引擎的 ended/pause 流程走完再起新 source，避免把 watch 循环覆盖。
-  setTimeout(async () => {
-    if(String(NH.PLAYING_UID) !== String(endedUid)) return;
-    if(NH.playMode === 'one'){
-      NH.playback.seekSong(0).then(()=>NH.playback.play()).catch(()=>{});
-      return;
-    }
-    await stepSong(1);
-  }, 0);
-});
 
 
 function initMediaKeys(){
@@ -712,7 +673,7 @@ function initMediaKeys(){
   NH.mediaNext = () => stepSong(1);
   NH.mediaToggle = () => togglePlayPause();
 }
-Object.assign(NH, {syncPlayBtn, markPlaying, markViewing, applySpeed, applyKey, setKeyUI, setSpeedUI,
+Object.assign(NH, {syncPlayBtn, stepPlaying, navItems, markPlaying, markViewing, applySpeed, applyKey, setKeyUI, setSpeedUI,
   SPEED_VALUES, normalizeSpeed, speedLabel,
   openKeyPicker, openSpeedPicker, closeValueMenu, commitAudio, playTarget, syncBackPlaying, stepSong, togglePlayPause, viewLines, lineT, isMetaLine, idxAt, seekIdx, selectLine, playLine, nextIdx, highlight, fmtTime, paintTransport, paintTicks, seekToClientX, setPlayMode, cyclePlayMode, syncPlayMode, takeShuffleUid, resetShufflePool, markShufflePlayed, currentPlayUid, syncNativeLoop});
 })();
