@@ -242,32 +242,6 @@ function seekToClientX(x){
   if(dur) NH.playback.seekSong(ratio*dur);
   paintTransport();
 }
-function bindTransport(){
-  const seek=document.getElementById('seek');
-  let dragging=false;
-  seek.addEventListener('mousedown', e=>{ dragging=true; seekToClientX(e.clientX); });
-  document.addEventListener('mousemove', e=>{ if(dragging) seekToClientX(e.clientX); });
-  document.addEventListener('mouseup', ()=>{ dragging=false; });
-  document.getElementById('play2').onclick=togglePlayPause;
-  document.getElementById('back10').onclick=()=>{ if(NH.PLAYING_UID===null) return;
-    NH.playback.seekSong(Math.max(0, NH.playback.currentSongTime()-10)); };
-  document.getElementById('fwd10').onclick=()=>{ if(NH.PLAYING_UID===null) return;
-    NH.playback.seekSong(Math.min(NH.playback.duration(), NH.playback.currentSongTime()+10)); };
-  document.getElementById('volume').oninput=e=>{ const v=NH.playback.setVolume(e.target.value); NH.playback.setMuted(v===0); paintTransport(); };
-  document.getElementById('mute').onclick=()=>{ NH.playback.toggleMuted(); paintTransport(); };
-  ['timeupdate','loadedmetadata','durationchange','play','pause','volumechange'].forEach(ev=>
-    NH.au.addEventListener(ev, ()=>{ paintTransport(); if(ev==='loadedmetadata') paintTicks(); }));
-}
-
-function initRate(){
-  const el=document.getElementById('rate');
-  if(!el) return;
-  el.min=PL.speed_min ?? 0.5;
-  el.max=PL.speed_max ?? 1.25;
-  el.step='any';                 // 1.25 不在 0.1 档上，不能让 range 吸附成 1.2
-  const v=Math.min(+el.max, Math.max(+el.min, +el.value||1));
-  el.value=v; if(typeof el.dispatchEvent==='function') el.dispatchEvent(new Event('input'));
-}
 NH.playback = NH.playback || {};
 NH.playback.init = () => {
   const run = (name, fn) => { try { fn(); } catch(e) {
@@ -276,9 +250,9 @@ NH.playback.init = () => {
     try { NH.reportClientError?.('nh_boot', NH.__bootError, e && e.stack || ''); } catch(_) {} 
   } };
   run('state', initPlaybackState);
-  run('transport', bindTransport);
-  run('rate', initRate);
-  run('mediaKeys', initMediaKeys);
+  run('transport', () => NH.transport?.bindTransport?.());
+  run('rate', () => NH.transport?.initRate?.());
+  run('mediaKeys', () => NH.transport?.initMediaKeys?.());
   run('mode', () => { if(songLoopBtn) songLoopBtn.onclick = cyclePlayMode; syncPlayMode(); });
   run('events', () => NH.playback.bindEvents?.());
 };
@@ -676,11 +650,6 @@ function takeShuffleUid(uids, current){
 
 
 
-function initMediaKeys(){
-  NH.mediaPrev = () => stepSong(-1);
-  NH.mediaNext = () => stepSong(1);
-  NH.mediaToggle = () => togglePlayPause();
-}
 Object.assign(NH, {syncPlayBtn, stepPlaying, navItems, markPlaying, markViewing, applySpeed, applyKey, setKeyUI, setSpeedUI,
   openKeyPicker, openSpeedPicker, closeValueMenu, commitAudio, playTarget, syncBackPlaying, stepSong, togglePlayPause, viewLines, lineT, isMetaLine, idxAt, seekIdx, selectLine, playLine, nextIdx, highlight, fmtTime, paintTransport, paintTicks, seekToClientX, setPlayMode, cyclePlayMode, syncPlayMode, takeShuffleUid, resetShufflePool, markShufflePlayed, currentPlayUid, syncNativeLoop});
 })();
