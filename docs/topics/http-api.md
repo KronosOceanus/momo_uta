@@ -245,12 +245,12 @@ uid
 动作：
 
 ```text
-load / save / export / backup / snapshot / restore / persist
+load / export / backup / snapshot / restore / persist
 delete / import_lrc / load_rows / save_rows / edit_reading / playback
 ```
 
 ```text
-save 带 version；冲突 → 409 {ok:false, conflict:true}
+save_rows 带 version；冲突 → 409 {ok:false, conflict:true}
 ```
 
 ```text
@@ -261,11 +261,12 @@ load:
   nhlrc 文档的 rows 与 version 来自同一次读取
   每行：id/kind/text/t/lid/tokens/trans
 
-save:
-  旧 lines 入口仍接受，内部转 nhlrc
-  nhlrc 编辑器使用 save_rows
+save_rows:
+  nhlrc 编辑器唯一写入口
+  rows 按 V2 保存
   translations 是 body-keyed 快照；{} 表示清空全部
   trans_lang 缺省时沿用旧文档
+  不接受旧 lines 入口
 ```
 
 ```text
@@ -289,26 +290,16 @@ snapshot：破坏性操作前保存当前时间戳快照
   普通歌词页 Cmd+S 使用；成功后前端重新加载当前查看歌曲
 ```
 
-### 2.8 `/api/soundtouch`
+### 2.8 `/api/native_audio`
 
 ```json
-{"uid": "...", "speed": 0.8, "key": 2}
+{"action": "load|play|pause|seek|status|volume|transform|loop|clear_loop|quit", "...": "..."}
 ```
 
 ```text
-speed: 0.5..1.25
-key:   -6..+6，可省略，默认 0
-
-返回 {ok, uid, speed, key, url, duration, bytes}
-key=0 时保持旧调用 {uid, speed} 兼容
-```
-
-```text
-error_code:
-  invalid_speed
-  invalid_key
-  song_missing
-  soundtouch_failed
+Swift helper 协议；只接受 /audio/<uid>，不接受任意本地路径
+播放/循环/变速/变调全走这里
+原生错误返回 {ok:false, error, kind}
 ```
 
 ### 2.9 `/api/jobs`

@@ -12,7 +12,7 @@
   app → http → service → core → yomi
 
 请求：
-  NH → HTTP → service → core / yomi → data/
+  app.js / feature owners → HTTP → service → core / yomi → data/
 
 三条硬约束：
   1. 数据有唯一归属
@@ -72,7 +72,7 @@ routes 中确实有 library / diag 这类只读辅助引用。
 ### 1.2 请求链
 
 ```text
-前端 window.NH
+app.js / feature owners
   → /api/*
   → http.routes
   → service.*
@@ -307,24 +307,47 @@ hotkeys    macOS 全局快捷键
 
 ### static
 
+当前是原生 ES module，`player.html` 只有 `app.js` 一个入口：
+
 ```text
-04-native-audio Swift helper facade
-05-audio       创建 NativeAudioEngine（不再创建 WebAudio）
-06-state       查看歌曲状态机
-10-app         状态、加载、波形、toast、主题
-11-vocals      人声任务
-12-library     歌单、多选、拖拽、导入
-20-editor      LRC 编辑 + picker + 行/时间/IME
-30-playback    时间语义、播放条、高亮、循环、播放模式
-40-shortcuts   应用内快捷键分发
+app.js                 组合根：owner / ports / workflows / boot
+workflows.js           切歌、标注重置、退出/后台保存
+shell.js               页面外壳、主题、全局错误提示
+shortcuts.js           应用内快捷键；返回 destroy()
+ui.js                  toast / dialog / lock / 格式化
+library.js             曲库状态 owner（无 DOM）
+library-view.js        曲库列表视图；mount 幂等
+waveform.js            波形、视口、绘制、标记
+vocals.js              人声任务与状态
+lyrics/
+  view-state.js        查看阶段 reducer + session token
+  document.js          查看文档 owner
+  reader-view.js       阅读视图 DOM / 读音编辑
+  timeline.js          时间线纯函数
+editor/
+  rows.js              V2 行模型与纯变换
+  view.js              编辑器状态 / 表格 / 交互
+  session.js           保存、冲突、覆盖、flush
+playback/
+  native-audio.js      Swift helper 协议适配
+  controller.js        音频时间 / seek / loop / 帧
+  player.js            音源 / 模式 / 变速 / 变调
+  transport-events.js  传输栏与音频事件
+platform/
+  http.js              fetch / 认证 / 诊断
+  desktop.js           pywebview API
+  momo-app.js          window.MomoApp bridge
+  demo-api.js          __MOMO_DEMO_API__
 ```
+
+禁止 `window.NH`、`installX(NH)` 和模块间 `NH.*` 查找。
 
 ## 4. 请求与数据流
 
 ### 4.1 GET `/api/song/<uid>`
 
 ```text
-NH.load
+switchViewedSong / 查看文档 loadDocument
   → GET /api/song/<uid>
   → service.song.song_payload
   → service.lyric_document.load_rows
@@ -464,11 +487,11 @@ SoundTouch 后端、缓存接口和打包依赖已删除。
 | `fsio.atomic_write` | 单文件替换不出现半写 |
 | `fsio.locked` + `LRC.LOCK` | 歌词读改写线程/进程串行 |
 | `expected_version` | 拒绝过期草稿 |
-| `SAVE_PENDING` | 当前会话的保存串行 |
-| `LRC_REPLACING` | 替换/删除期间禁止切歌 |
-| `LRC_FLUSHING` | 允许覆盖前保存，同时保持排他锁 |
-| `LRC_CONFLICT` | 版本冲突后暂停 autosave，等待用户选择 |
-| `NH.track(domain)` | 旧异步响应不能改当前状态 |
+| `draft.pendingSave` | 当前会话的保存串行 |
+| `draft.replacing` | 替换/删除期间禁止切歌 |
+| `draft.flushing` | 允许覆盖前保存，同时保持排他锁 |
+| `draft.conflict` | 版本冲突后暂停 autosave，等待用户选择 |
+| `session token` | 旧异步响应不能改当前状态（load/wave/lrcOpen/seek） |
 | 单实例锁 | 第二个 app 不写日志、不清 vocals |
 | `NativeAudioEngine._srcSeq` | 旧 load/play 响应不能写当前音频 |
 | `stToken` | 旧 transform / loop 操作不能覆盖新状态 |
@@ -477,8 +500,8 @@ SoundTouch 后端、缓存接口和打包依赖已删除。
 
 ```text
 token        请求归属（load / wave / lrcOpen / seek）
-SAVE_PENDING 保存队列
-LRC_REPLACING 排他锁
+draft.pendingSave 保存队列
+draft.replacing 排他锁
 ```
 
 ```text
@@ -487,11 +510,20 @@ NativeAudioEngine._srcSeq 保留实例内序号，不提升为全局。
 
 ## 6. 前端状态
 
-### 6.1 例子：查看 B，播放 A
+### 6.1 四层状态
 
 ```text
-NH.S = B           当前查看
-NH.PLAYING_UID = A 当前播放
+查看文档：song / lines / credits / current / mode / offset / phase
+播放：source uid / item / mode / shuffle / loop / rate / key
+编辑草稿：rows / selection / dirty / conflict / baseVersion / generation
+页面：主题、快捷键、toast、波形视口
+```
+
+查看 B、播放 A 是合法组合：
+
+```text
+view.song() = B       当前查看
+playing.uid() = A     当前播放
 ```
 
 ```text
@@ -501,68 +533,45 @@ A ≠ B：只切音频，页面保持 B。
 句级操作会先回到 A。
 ```
 
-### 6.2 例子：关闭翻译列后保存
+### 6.2 关闭翻译列
 
 ```text
-NH.TRANS_EDIT = false
-EROWS[i].trans 仍然存在
+editor 的 draft.translation = false
+草稿行仍然保留 trans
 lrcPayload() 仍然携带 trans
 保存不会清空翻译
 ```
 
-### 6.3 变量表
+翻译列开关只影响显示，不是数据。
 
-| 变量 | 归属 |
-|---|---|
-| `NH.S` | 当前查看歌曲 |
-| `NH.PLAYING_UID` | 当前播放歌曲 |
-| `NH.VIEW_MODE` | `normal` / `lrc` / `kana` |
-| `NH.LINES` | 普通页歌词 |
-| `NH.EROWS` | LRC 编辑行（含 trans） |
-| `NH.LRC_VERSION` | 文档版本 |
-| `NH.SELU` | 歌单多选 |
-| `NH.loop` / `NH.LOOP_ROW` | 单句循环 |
-| `NH.playMode` | `list` / `one` / `shuffle` |
-| `NH.PLAY_ITEM` | 当前播放 A 的元数据 |
-| `NH.shufflePool` | 随机播放本轮未播放 uid |
-| `NH.RATE` / `NH.KEY` | 当前原生速度 / 升降 key |
-| `NH.TRANS_EDIT` | 翻译列开关，默认开，不是数据 |
-| `NH.REQ` | 请求 domain 序号 |
-| `NH.SAVE_PENDING` | 保存队列 |
-| `NH.LRC_REPLACING` / `NH.LRC_FLUSHING` | 替换排他锁 / 覆盖前保存许可 |
-| `NH.LRC_CONFLICT` | 版本冲突等待选择 |
-| `NH.TEXT_EDIT_ROW` | 连续文本编辑的撤销批次 |
+### 6.3 Owner 与状态
 
-### 6.3.1 NH 写入所有权
+| Owner | 状态 | 公开方式 |
+|---|---|---|
+| `lyrics/view-state.js` | phase / request / domain token | `session`、`snapshot`、`dispatch`、`isMatching` |
+| `lyrics/document.js` | song / lines / credits / current / mode / offset / noMatch | selector + `loadDocument` / 查找与编辑命令 |
+| `editor/view.js` | rows / selection / undo / dirty / conflict / baseVersion / generation | 编辑命令、`rowsForTimeline`、`isDirty` / `isLocked` |
+| `editor/session.js` | 保存队列 / 冲突 / 保存代次 | `saveLrc` / `flushLrc` / `resolveLrcConflict` |
+| `playback/player.js` | source uid / item / mode / shuffle / loop / rate / key | `loadSource` / 播放命令 / selector |
+| `playback/controller.js` | 当前音频时间 / seek / loop / 帧 | `currentSongTime` / `seekSong` / `play` / `pause` |
+| `library.js` | lists / items / selection / open / drag | `findSong` / `songOrderUids` / 列表命令 / summaries |
+| `waveform.js` | 波形数据 / 视口 / 缩放 / 标记 | `load` / `draw` / 定位 |
+| `vocals.js` | 人声任务 / 状态 | `showSong` / `start` / `hasAudio` |
 
-约定：
+规则：
 
 ```text
-只有 owner 写字段
-其他模块只读
-跨模块动作调用 owner 暴露的函数，不直接改状态
+只有 owner 写自己的状态。
+外部不拿 live 数组、Set、Map 或行对象。
+播放 tick 只读 primitive 或缓存 DTO。
+跨域写操作走 workflows / 组合根。
 ```
-
-| 模块 | 写入 |
-|---|---|
-| `04-native-audio.js` | `NH.NativeAudioEngine` |
-| `05-audio.js` | `NH.au` |
-| `06-state.js` | `NH.REQ` / `NH.VSTATE` / `NH.viewDispatch` |
-| `07-playback.js` | `NH.playback` |
-| `10-app.js` | `NH.S` / `LINES` / `CREDITS` / `CUR` / `WAVE` / `VIEW` / `OFFSET` / `FOLLOW` / `WMARK` / `LIB` / `PLS` / `NO_MATCH` |
-| `11-vocals.js` | `NH.VJOBS` / `NH.VSTAT` / 人声任务派生状态 |
-| `12-library.js` | `NH.SELU` / `NH.SEL_LIST` / `NH.DRAG` / 歌单菜单 |
-| `20-editor.js` | `NH.EROWS` / `NH.ESEL` / `NH.SEL` / `NH.UNDO` / `NH.REDO` / `NH.TRANS_EDIT` / `NH.SAVE_PENDING` / `NH.LRC_CONFLICT` |
-| `30-playback.js` | `NH.PLAYING_UID` / `PLAY_ITEM` / `loop` / `LOOP_ROW` / `playMode` / `shufflePool` / `RATE` / `KEY` |
-| `40-shortcuts.js` | 不写状态，只调用 owner API |
-
-`NH.LRC_VERSION` 由 `10-app.js` 载入、`20-editor.js` 保存后更新，属于明确的共享字段。
 
 ### 6.4 快捷键
 
 ```text
-应用内：40-shortcuts.js
-全局：momo_uta_app/hotkeys.py（⌃⌥←/→/P）
+应用内：shortcuts.js（mountShortcuts）
+全局：momo_uta_app 的 Carbon 热键
 ```
 
 ```text
@@ -593,9 +602,10 @@ check_arch.py
   不查动态 import / 行为 / 前端
 
 check_js.py
-  语法
-  IIFE / window.NH 命名空间
-  多文件拼接后的重复定义
+  player.html 唯一 ESM 入口
+  import 路径 / 循环 / 跨域白名单
+  禁止 NH / 测试 runtime 导出
+  禁止越权创建 window.MomoApp / demo API
   不查运行时行为
 ```
 
