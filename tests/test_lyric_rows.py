@@ -151,12 +151,11 @@ class TestRowsStorage(unittest.TestCase):
                 path = LRF.store_path(audio)
                 path.write_text("[00:01.00]君\n\n#NHLRC 1\n{\"v\":1}\n",
                                 encoding="utf-8")
-                # rows 只认 V2；播放按“其他文件”的普通 LRC 读取。
-                self.assertFalse(LRF.load_rows(audio)["ok"])
-                got = LRF.load(audio)
+                # V1 / 其他文件按普通 LRC 正文读取成 rows。
+                got = LRF.load_rows(audio)
                 self.assertTrue(got["ok"])
                 self.assertEqual(got["kind"], "lrc")
-                self.assertEqual([ln["text"] for ln in got["lines"]], ["君"])
+                self.assertEqual([r["text"] for r in got["rows"]], ["君"])
                 self.assertTrue(LRF.store_index()[LRF.uid_of(audio)])
 
 

@@ -31,9 +31,11 @@ LAT_RE = re.compile(r"[A-Za-z]")
 
 def load_lyrics(item: dict) -> tuple[dict, bool]:
     """普通页与 LRC 编辑共用的唯一歌词入口。"""
-    doc = LRC.load(item["file"], item.get("uid"),
-                   item["title"], item.get("artist", ""))
-    return doc, LRC.usable_doc(doc)
+    doc = LRC.load_rows(item["file"], item.get("uid"),
+                        item["title"], item.get("artist", ""))
+    has_lyric = any(row.get("kind") == "lyric" and (row.get("text") or "").strip()
+                    for row in (doc.get("rows") or []))
+    return doc, has_lyric
 
 
 def persist_cache(item: dict, expected_version: str | None = None) -> dict:
@@ -373,6 +375,11 @@ def _reset_v2(item: dict, expected_version=None) -> dict | None:
     return res
 
 
+def reset_readings(item: dict, expected_version=None) -> dict | None:
+    """重置全部读音：body/metadata/translation 不动，只重建 token。"""
+    return _reset_v2(item, expected_version=expected_version)
+
+
 def save_lyrics(item: dict, lines=None, mode="align", annotations=None,
                 text=None, expected_version=None, translations=None,
                 trans_lang=None, line_ids=None, token_ids=None,
@@ -644,7 +651,7 @@ def pick(uid, song_id, expected_version=None) -> dict:
 
 def lazy_match(item: dict) -> str:
     """按需抓歌词；返回 ok/no_match/no_lyrics/network_error。"""
-    if LRC.load(item["file"], item.get("uid"), item.get("title"), item.get("artist", "")).get("disabled"):
+    if LRC.load_rows(item["file"], item.get("uid"), item.get("title"), item.get("artist", "")).get("disabled"):
         item["match_status"] = "disabled"
         return "disabled"
     artist, title = LY.split_name(item["stem"])
