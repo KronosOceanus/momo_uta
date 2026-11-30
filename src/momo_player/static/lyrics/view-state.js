@@ -1,8 +1,4 @@
 /* 纯状态层：当前查看歌曲的加载/匹配阶段。不碰 DOM。 */
-(function(){
-'use strict';
-const NH = window.NH || (window.NH = {});
-
 const PHASES = Object.freeze({
   IDLE: 'idle', LOADING: 'loading', PENDING: 'pending',
   MATCHING: 'matching', READY: 'ready', FAILED: 'failed'
@@ -19,11 +15,7 @@ const NEXT = {
   failed:   {LOAD_START: 'loading'}
 };
 
-function initial(){
-  return {phase: PHASES.IDLE, idx: null, request: 0, jobId: null, error: null};
-}
-
-function reduceView(state, ev){
+export function reduceView(state, ev){
   if(!state || !ev) return state;
   if(ev.type !== 'LOAD_START' && ev.request !== undefined
      && String(ev.request) !== String(state.request)) return state;
@@ -38,19 +30,25 @@ function reduceView(state, ev){
   };
 }
 
-NH.REQ = Object.create(null);       // domain → 最近一次请求序号
-function sessionBegin(domain){ return (NH.REQ[domain] = (NH.REQ[domain] || 0) + 1); }
-function sessionCurrent(domain){ return NH.REQ[domain] || 0; }
-function sessionIsCurrent(domain, seq){ return sessionCurrent(domain) === seq; }
-NH.session = Object.freeze({
-  begin: sessionBegin,
-  current: sessionCurrent,
-  isCurrent: sessionIsCurrent,
-  cancel: sessionBegin,            // 让旧 token 失效
-});
+export function createViewState() {
+  const requests = Object.create(null); // domain → 最近一次请求序号
+  const current = domain => requests[domain] || 0;
+  const begin = domain => (requests[domain] = current(domain) + 1);
+  const session = Object.freeze({
+    begin,
+    current,
+    isCurrent: (domain, seq) => current(domain) === seq,
+    cancel: begin, // 让旧 token 失效
+  });
+  let state = Object.freeze({phase: PHASES.IDLE, idx: null, request: 0, jobId: null, error: null});
 
-NH.VSTATE = initial();
-NH.reduceView = reduceView;
-NH.viewDispatch = ev => (NH.VSTATE = reduceView(NH.VSTATE, ev));
-NH.viewMatching = () => NH.VSTATE.phase === PHASES.MATCHING;
-})();
+  return Object.freeze({
+    session,
+    snapshot: () => state,
+    dispatch(ev) {
+      state = Object.freeze(reduceView(state, ev));
+      return state;
+    },
+    isMatching: () => state.phase === PHASES.MATCHING,
+  });
+}

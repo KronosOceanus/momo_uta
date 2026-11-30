@@ -1,29 +1,39 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const vm = require('node:vm');
-const test = require('node:test');
+const {before, test} = require('node:test');
+const {loadModule} = require('./helpers/frontend.cjs');
 
-const code = fs.readFileSync('src/momo_player/static/06-state.js', 'utf8');
-const ctx = {window: {}};
-vm.runInNewContext(code, ctx);
-const NH = ctx.window.NH;
+let createViewState, reduceView;
+before(async () => {
+  ({createViewState, reduceView} = await loadModule(vm.createContext({}), 'lyrics/view-state.js'));
+});
 
-function run(events, request = 7) {
-  let s = {phase: 'idle', idx: null, request, jobId: null, error: null};
-  for (const e of events) s = NH.reduceView(s, {request, ...e});
-  return s;
+function run(events) {
+  const view = createViewState();
+  const request = view.session.begin('load');
+  for (const event of events) view.dispatch({request, ...event});
+  return view.snapshot();
 }
 
 test('loading -> pending -> matching -> reload -> ready', () => {
-  const s = run([
-    {type: 'LOAD_START', idx: 3},
-    {type: 'LOAD_PENDING', idx: 3},
-    {type: 'MATCH_START', idx: 3},
-    {type: 'LOAD_START', idx: 3},
-    {type: 'LOAD_READY', idx: 3}
-  ]);
+  const view = createViewState();
+  const {session, dispatch, isMatching, snapshot} = view;
+  const request = session.begin('load');
+  dispatch({type: 'LOAD_START', idx: 3, request});
+  dispatch({type: 'LOAD_PENDING', idx: 3, request});
+  dispatch({type: 'MATCH_START', idx: 3, request});
+  assert.equal(isMatching(), true);
+
+  const reload = session.begin('load');
+  const loading = dispatch({type: 'LOAD_START', idx: 3, request: reload});
+  assert.equal(loading.phase, 'loading');
+  assert.equal(isMatching(), false);
+  assert.equal(dispatch({type: 'LOAD_READY', idx: 3, request}), loading);
+  const s = dispatch({type: 'LOAD_READY', idx: 3, request: reload});
+  assert.equal(s, snapshot());
   assert.equal(s.phase, 'ready');
   assert.equal(s.idx, 3);
+  assert.equal(s.request, reload);
 });
 
 test('matching failure opens failed state', () => {
@@ -46,10 +56,14 @@ test('known no match goes straight to failed', () => {
 });
 
 test('stale request cannot change current state', () => {
-  const s = NH.reduceView(
-    {phase: 'matching', idx: 5, request: 10, jobId: 'a', error: null},
-    {type: 'MATCH_FAILED', request: 9, idx: 5}
-  );
+  const s = {phase: 'matching', idx: 5, request: 10, jobId: 'a', error: null};
+  assert.equal(reduceView(s, {type: 'MATCH_FAILED', request: 9, idx: 5}), s);
+  const failed = reduceView(s, {type: 'MATCH_FAILED', request: '10', error: 'timeout'});
+  assert.equal(failed.phase, 'failed');
+  assert.equal(failed.idx, 5);
+  assert.equal(failed.request, '10');
+  assert.equal(failed.jobId, 'a');
+  assert.equal(failed.error, 'timeout');
   assert.equal(s.phase, 'matching');
 });
 
@@ -64,20 +78,47 @@ test('switch song during matching goes back to loading', () => {
   assert.equal(s.idx, 2);
 });
 
-test('view helpers are phase-based', () => {
-  const base = {idx: 1, request: 1, jobId: null, error: null};
-  assert.equal(NH.reduceView({...base, phase: 'matching'}, {type: 'NOOP', request: 1}).phase, 'matching');
-  assert.equal(NH.reduceView({...base, phase: 'ready'}, {type: 'NOOP', request: 1}).phase, 'ready');
+test('unknown events and mismatched phases preserve the current state', () => {
+  const view = createViewState();
+  const idle = view.snapshot();
+  assert.equal(view.dispatch({type: 'LOAD_READY'}), idle);
+  const loading = view.dispatch({type: 'LOAD_START'});
+  assert.equal(view.dispatch({type: 'MATCH_START'}), loading);
+  assert.equal(view.dispatch({type: 'NOOP'}), loading);
 });
 
-test('request tokens are scoped per domain', () => {
-  const a = NH.session.begin('load');
-  const b = NH.session.current('load');
-  assert.equal(a, b);
-  const c = NH.session.begin('load');
-  assert.equal(NH.session.isCurrent('load', a), false);
-  assert.equal(NH.session.isCurrent('load', c), true);
-  const w = NH.session.begin('wave');
-  assert.equal(NH.session.isCurrent('wave', w), true);
-  assert.equal(NH.session.isCurrent('load', w), false);
+test('request generations are scoped per domain and cancel invalidates old tokens', () => {
+  const {session} = createViewState();
+  assert.equal(session.current('load'), 0);
+  const load = session.begin('load');
+  assert.equal(load, 1);
+  assert.equal(session.current('load'), load);
+  const wave = session.begin('wave');
+  assert.equal(wave, 1);
+  const canceled = session.cancel('load');
+  assert.equal(canceled, load + 1);
+  assert.equal(session.isCurrent('load', load), false);
+  assert.equal(session.isCurrent('load', canceled), true);
+  assert.equal(session.isCurrent('load', String(canceled)), false);
+  assert.equal(session.isCurrent('wave', wave), true);
+  assert.equal(session.isCurrent('load', wave), false);
+});
+
+test('factory instances isolate their state, generations, and snapshots', () => {
+  const first = createViewState();
+  const second = createViewState();
+  const firstIdle = first.snapshot();
+  const secondIdle = second.snapshot();
+  const request = first.session.begin('load');
+  const firstLoading = first.dispatch({type: 'LOAD_START', idx: 3, request});
+
+  assert.equal(firstIdle.phase, 'idle');
+  assert.equal(Reflect.set(firstLoading, 'phase', 'matching'), false);
+  assert.equal(first.snapshot().phase, 'loading');
+  assert.equal(first.isMatching(), false);
+  assert.equal(second.snapshot(), secondIdle);
+  assert.equal(secondIdle.phase, 'idle');
+  assert.equal(secondIdle.idx, null);
+  assert.equal(second.session.current('load'), 0);
+  assert.equal(second.session.begin('load'), 1);
 });

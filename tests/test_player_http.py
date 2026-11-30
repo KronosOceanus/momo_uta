@@ -96,6 +96,14 @@ class TestPlayerHttp(unittest.TestCase):
         html = self.get("/").read().decode()
         self.assertIn("momo uta", html)
         self.assertIn("resetall", html)
+        self.assertIn('<script type="module" src="/static/app.js"></script>', html)
+
+    def test_module_entry_and_nested_dependencies_are_public_javascript(self):
+        for path in ("/static/app.js", "/static/editor/rows.js"):
+            with self.subTest(path=path), urllib.request.urlopen(self.url(path)) as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.headers.get_content_type(), "application/javascript")
+                self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
 
     def test_page_does_not_leak_token_or_paths_and_has_no_cors(self):
         r = self.get("/")

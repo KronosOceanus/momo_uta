@@ -1,7 +1,9 @@
-/* 命名空间模块：应用内快捷键分发（全局热键在 Python 侧） */
-(function(){
-'use strict';
-const NH = window.NH || (window.NH = {});
+/* 应用内快捷键分发。全局媒体键由桌面宿主处理。 */
+export function mountShortcuts({
+  playingUid, speedValues, currentSongTime, duration, seekSong, viewMode,
+  editorLocked, saveDraft, persistLyrics, selectAll, redo, undo, stepSong,
+  togglePlayPause, toggleMuted, paintTransport, key, applyKey, addRow, deleteRows,
+}) {
 
 function helpEl(){
   let el=document.getElementById('shortcuthelp');
@@ -67,9 +69,9 @@ function isButton(t){
   return !!t && (t.tagName||'').toUpperCase()==='BUTTON';
 }
 function speed(delta){
-  if(NH.PLAYING_UID===null || NH.PLAYING_UID===undefined) return;
+  if(playingUid() == null) return;
   const el=document.getElementById('rate'); if(!el) return;
-  const vals=(NH.SPEED_VALUES || [1.25,1.2,1.1,1.0,0.9,0.8,0.7,0.6,0.5]);
+  const vals=speedValues;
   const cur=+el.value||1;
   let at=0;
   for(let i=1;i<vals.length;i++)
@@ -81,14 +83,13 @@ function speed(delta){
   el.dispatchEvent(new Event('change',{bubbles:true}));
 }
 function seek(delta){
-  if(NH.PLAYING_UID===null || NH.PLAYING_UID===undefined) return;
-  const cur=NH.playback.currentSongTime();
-  const dur=NH.playback.duration();
-  NH.playback.seekSong(Math.max(0, Math.min(dur||0, cur+delta)));
+  if(playingUid() == null) return;
+  const cur=currentSongTime();
+  const dur=duration();
+  seekSong(Math.max(0, Math.min(dur||0, cur+delta)));
 }
 
-function bindShortcuts(){
-document.addEventListener('keydown', e=>{
+function onKeyDown(e){
   if(e.isComposing || e.keyCode===229 || e.defaultPrevented) return;
   const t=e.target || {};
   if(isTyping(t)) return;
@@ -103,15 +104,15 @@ document.addEventListener('keydown', e=>{
     const k=(e.key||'').toLowerCase();
     if(k==='s'){
       e.preventDefault();
-      if(NH.VIEW_MODE==='lrc' && !NH.LRC_LOCKED)
-        NH.saveLrc(false,true);
-      else if(NH.VIEW_MODE==='normal' || NH.VIEW_MODE==='kana')
-        NH.persistCurrentLyrics?.();
+      if(viewMode()==='lrc' && !editorLocked())
+        saveDraft(false,true);
+      else if(viewMode()==='normal' || viewMode()==='kana')
+        persistLyrics();
       return;
     }
-    if(NH.VIEW_MODE==='lrc' && !NH.LRC_LOCKED){
-      if(k==='a'){ e.preventDefault(); NH.selectAll(); return; }
-      if(k==='z'){ e.preventDefault(); e.shiftKey?NH.redo():NH.undo(); return; }
+    if(viewMode()==='lrc' && !editorLocked()){
+      if(k==='a'){ e.preventDefault(); selectAll(); return; }
+      if(k==='z'){ e.preventDefault(); e.shiftKey?redo():undo(); return; }
     }
     return;
   }
@@ -126,19 +127,19 @@ document.addEventListener('keydown', e=>{
     return;
   }
   if(e.altKey){
-    if(e.key==='ArrowLeft'){ e.preventDefault(); NH.stepSong(-1); }
-    else if(e.key==='ArrowRight'){ e.preventDefault(); NH.stepSong(1); }
+    if(e.key==='ArrowLeft'){ e.preventDefault(); stepSong(-1); }
+    else if(e.key==='ArrowRight'){ e.preventDefault(); stepSong(1); }
     return;
   }
   if(e.shiftKey && (e.key==='ArrowLeft' || e.key==='ArrowRight')){
     e.preventDefault(); seek(e.key==='ArrowLeft'?-10:10); return;
   }
   if(e.key===' ' || e.code==='Space'){
-    e.preventDefault(); NH.togglePlayPause(); return;
+    e.preventDefault(); togglePlayPause(); return;
   }
   if(e.key==='ArrowLeft'){ e.preventDefault(); document.getElementById('prev').click(); return; }
   if(e.key==='ArrowRight'){ e.preventDefault(); document.getElementById('next').click(); return; }
-  if(e.key==='m' || e.key==='M'){ e.preventDefault(); NH.playback.toggleMuted(); NH.paintTransport(); return; }
+  if(e.key==='m' || e.key==='M'){ e.preventDefault(); toggleMuted(); paintTransport(); return; }
   if(e.key==='['){ e.preventDefault(); speed(-1); return; }
   if(e.key===']'){ e.preventDefault(); speed(1); return; }
   const keyDown = (e.key === '-' || e.code === 'Minus') && !e.shiftKey;
@@ -146,8 +147,8 @@ document.addEventListener('keydown', e=>{
   if(keyDown || keyUp){
     e.preventDefault();
     if(e.repeat) return;
-    if(NH.PLAYING_UID===null || NH.PLAYING_UID===undefined) return;
-    NH.applyKey((NH.KEY || 0) + (keyUp ? 1 : -1));
+    if(playingUid() == null) return;
+    applyKey((key() || 0) + (keyUp ? 1 : -1));
     return;
   }
   if(e.key==='l' || e.key==='L'){
@@ -156,14 +157,15 @@ document.addEventListener('keydown', e=>{
     else document.getElementById('loop').click();
     return;
   }
-  if(NH.VIEW_MODE==='lrc' && !NH.LRC_LOCKED){
-    if(e.key==='Enter'){ e.preventDefault(); NH.addRow(); return; }
-    if(e.key==='Delete' || e.key==='Backspace'){ e.preventDefault(); NH.delRows(); return; }
+  if(viewMode()==='lrc' && !editorLocked()){
+    if(e.key==='Enter'){ e.preventDefault(); addRow(); return; }
+    if(e.key==='Delete' || e.key==='Backspace'){ e.preventDefault(); deleteRows(); return; }
     if(e.key==='t' || e.key==='T'){ e.preventDefault(); document.getElementById('lrctrans').click(); return; }
   }
-});
 }
-NH.shortcuts = NH.shortcuts || {};
-NH.shortcuts.init = bindShortcuts;
-NH.toggleShortcutHelp = toggleHelp;
-})();
+document.addEventListener('keydown', onKeyDown);
+return {destroy() {
+  document.removeEventListener('keydown', onKeyDown);
+  document.getElementById('shortcuthelp')?.remove();
+}};
+}

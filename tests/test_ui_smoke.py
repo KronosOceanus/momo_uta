@@ -2,6 +2,7 @@
 
 需要图形环境（macOS 桌面）。没有 GUI 或没装 pywebview 时自动跳过。
 """
+import json
 import sys
 import threading
 import time
@@ -18,6 +19,7 @@ try:
 except Exception:                     # pragma: no cover
     HAVE_WEBVIEW = False
 
+from momo_uta_app.desktop_bridge import momo_app_call
 from momo_player.core import library as LIB
 from momo_player.core import lrc_files as LRF
 from momo_player.core import vocals as VOC
@@ -60,17 +62,25 @@ class TestUiSmoke(unittest.TestCase):
         """开窗口 → 等页面就绪 → 依次执行 actions(window) → 关闭。"""
         out = {}
 
+        class DesktopBridge:
+            def shutdown_ready(self, ok, attempt):
+                out["shutdown_ready"] = (ok, attempt)
+
         def worker(window):
-            time.sleep(5)                 # 等 fetch + 渲染
             window.evaluate_js("window.__err=[];"
                                "addEventListener('error',e=>__err.push(e.message));"
                                "addEventListener('unhandledrejection',e=>__err.push('rej:'+e.reason))")
+            self._wait_js(window, "typeof window.MomoApp?.prepareShutdown === 'function'")
+            self._wait_js(window, "typeof window.pywebview?.api?.shutdown_ready === 'function'")
             for fn in actions:
                 fn(window)
+            window.evaluate_js(momo_app_call("prepareShutdown", 1))
+            self._wait_js(window, "true", ready=lambda: "shutdown_ready" in out)
             out["err"] = window.evaluate_js("(__err||[]).join(' | ')")
 
         window = webview.create_window(
-            "ui-smoke", f"http://127.0.0.1:{self.port}/#token={TOKEN}", width=1000, height=700)
+            "ui-smoke", f"http://127.0.0.1:{self.port}/#token={TOKEN}",
+            js_api=DesktopBridge(), width=1000, height=700)
 
         def safe_worker(w):
             try:
@@ -83,21 +93,36 @@ class TestUiSmoke(unittest.TestCase):
                 except Exception:
                     pass
 
-        threading.Thread(target=safe_worker, args=(window,), daemon=True).start()
-        threading.Timer(40, lambda: window.destroy()).start()   # 兜底：最多 40 秒
-        webview.start()
+        deadline = threading.Timer(40, window.destroy)
+        deadline.daemon = True
+        deadline.start()
+        try:
+            webview.start(safe_worker, window)
+        finally:
+            deadline.cancel()
         return out
+
+    def _wait_js(self, window, expression, ready=lambda: True):
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            if ready() and window.evaluate_js(expression):
+                return
+            time.sleep(0.05)
+        raise AssertionError(f"页面未就绪：{expression}")
 
     def test_playlists_render_and_song_opens(self):
         results = {}
 
         def check_playlists(w):
+            self._wait_js(w, "document.querySelectorAll('.pl').length > 0")
             results["pl"] = w.evaluate_js("document.querySelectorAll('.pl').length")
             results["it"] = w.evaluate_js("document.querySelectorAll('.it').length")
 
         def click_song(w):
-            w.evaluate_js(f"NH.load('{self.uid}')")
-            time.sleep(3)
+            row = f"document.querySelector('.it[data-u=' + CSS.escape({json.dumps(self.uid)}) + ']')"
+            self._wait_js(w, f"!!{row}")
+            w.evaluate_js(f"void {row}?.click()")
+            self._wait_js(w, "document.querySelector('#lyr .ln') !== null")
             results["lines"] = w.evaluate_js("document.querySelectorAll('#lyr .ln').length")
             results["side"] = w.evaluate_js("document.querySelectorAll('#rmcol .ln2').length")
 
@@ -108,6 +133,7 @@ class TestUiSmoke(unittest.TestCase):
         self.assertGreater(results.get("side", 0), 0, "右侧罗马音没出来")
         self.assertNotIn("fatal", out, f"测试线程异常：{out.get('fatal')}")
         self.assertEqual(out.get("err", ""), "", f"页面有 JS 错误：{out.get('err')}")
+        self.assertEqual(out.get("shutdown_ready"), (True, 1))
 
 
 if __name__ == "__main__":

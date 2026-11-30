@@ -5,7 +5,7 @@
 <h1 align="center">桃歌 · momo uta</h1>
 
 <p align="center">
-  <strong>v1.4.0</strong>
+  <strong>v1.5.0</strong>
   <br>
 
   日语歌练习神器

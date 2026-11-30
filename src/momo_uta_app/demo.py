@@ -6,17 +6,25 @@ import time
 from pathlib import Path
 
 
+_REQUEST_READY = """
+if (!window.__MOMO_DEMO_API__) {
+    window.dispatchEvent(new Event('momo:request-demo-api'));
+}
+!!window.__MOMO_DEMO_API__?.isReady();
+"""
+
+
 def install(window, auto: bool = False) -> None:
     script = Path(__file__).with_name("demo_driver.js").read_text(encoding="utf-8")
 
     def boot():
         for _ in range(120):
             try:
-                if window.evaluate_js("!!(window.NH && NH.LIB && NH.LIB.length)"):
+                if window.evaluate_js(_REQUEST_READY):
                     window.evaluate_js(script)
                     if auto:
                         time.sleep(0.3)
-                        window.evaluate_js("window.__demoStart && window.__demoStart()")
+                        window.evaluate_js("void document.getElementById('demo-start')?.click()")
                     return
             except Exception:
                 pass

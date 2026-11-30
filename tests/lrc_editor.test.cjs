@@ -1,13 +1,10 @@
 const assert = require('node:assert/strict');
+const {getEventListeners} = require('node:events');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
-
-const staticDir = process.env.MOMO_TEST_STATIC || join(__dirname, '../src/momo_player/static');
-const scripts = ['00-bootstrap', '06-state', '04-native-audio', '07-playback', '10-app', '15-song-load', '11-vocals', '12-library', '21-editor-model', '20-editor', '22-editor-save', '30-playback', '31-playback-events', '40-shortcuts', '99-boot'].map(name =>
-  readFileSync(join(staticDir, name + '.js'), 'utf8')
-);
+const {loadModule, staticDir} = require('./helpers/frontend.cjs');
 
 function deferred() {
   let resolve;
@@ -15,10 +12,11 @@ function deferred() {
   return {promise, resolve};
 }
 
-function player() {
+async function player(checkBridge) {
   const elements = new Map();
   const classes = {add() {}, remove() {}, toggle() {}};
   const handlers = new Map();
+  const window = new EventTarget();
   const document = {
     getElementById(id) {
       if (!elements.has(id)) elements.set(id, {
@@ -39,12 +37,15 @@ function player() {
     addEventListener(event, handler) {
       if (!handlers.has(event)) handlers.set(event, []);
       handlers.get(event).push(handler);
+    },
+    removeEventListener(event, handler) {
+      handlers.set(event, (handlers.get(event) || []).filter(fn => fn !== handler));
     }
   };
   const calls = [];
   const requests = [];
   const context = vm.createContext({
-    document, window: {addEventListener() {}}, requestAnimationFrame() {},
+    document, window, requestAnimationFrame() {},
     Event: class { constructor(type, opts={}) { this.type=type; Object.assign(this, opts); } },
     setTimeout() {}, clearTimeout() {}, messages: [],
     fetch(path, options) {
@@ -67,18 +68,94 @@ function player() {
       return pending.promise.then(data => ({ok: true, json: async () => data}));
     }
   });
-  const run = code => vm.runInContext(code, context);
-  for (const script of scripts) run(script);
-  run('window.NH.boot && window.NH.boot()');
-  // 前端已收进 window.NH；测试通过访问器继续用短名字读写同一份状态。
-  // boot 之后再建访问器，确保 editor 等 init 产生的键也能被测试看到。
-  run(`for (const k of Object.keys(window.NH)) {
-    Object.defineProperty(globalThis, k, {
-      get: () => window.NH[k], set: v => { window.NH[k] = v; }, configurable: true });
-  }`);
-  run(`done=msg=>messages.push(msg); loadWave=()=>{};
-       S={idx:'0',uid:'u0'}; VIEW_MODE='lrc'; EROWS=[{t:1,text:'original'}];`);
-  const edit = text => run(`EROWS[0].text=${JSON.stringify(text)}; markDirty()`);
+  const editorState = {}, viewedState = {}, playingState = {}, libraryState = {};
+  const fixture = {};
+  const run = code => vm.runInContext(`with (fixture) { ${code}\n }`, context);
+  context.fixture = fixture;
+  if (checkBridge) {
+    // Verify the unmodified production module, without any substituted owners.
+    const namespace = await loadModule(context, 'app.js');
+    checkBridge(context.window, namespace, handlers);
+    return;
+  }
+  const [ui, http, lyrics, reader, audio, controller, playback, library, editor, session, rows, waveform, vocals, workflows] = await Promise.all([
+    'ui.js', 'platform/http.js', 'lyrics/document.js', 'lyrics/reader-view.js',
+    'playback/native-audio.js', 'playback/controller.js', 'playback/player.js', 'library.js',
+    'editor/view.js', 'editor/session.js', 'editor/rows.js', 'waveform.js', 'vocals.js', 'workflows.js',
+  ].map(path => loadModule(context, path)));
+  const forward = name => (...args) => fixture[name](...args);
+  const exposed = (owner, names) => { for (const name of names) fixture[name] = owner[name]; };
+  const substitutes = {
+    './ui.js': {createUi(ports) {
+      const view = ui.createUi(ports);
+      fixture.done = msg => context.messages.push(msg);
+      exposed(view, ['flash', 'busy', 'creditHtml', 'uiConfirm', 'uiLrcConflict']);
+      return {...view, done: forward('done'), busy: forward('busy'),
+        flash: msg => context.messages.push(msg), uiConfirm: forward('uiConfirm'), uiLrcConflict: forward('uiLrcConflict')};
+    }},
+    './platform/http.js': {createApi(ports) {
+      const service = http.createApi(ports);
+      exposed(service, ['api', 'reportClientError']);
+      return {...service, api: forward('api')};
+    }},
+    './lyrics/document.js': {createLyricsDocument(ports) {
+      const doc = lyrics.createLyricsDocument(ports, viewedState);
+      exposed(doc, ['waitJob', 'persistCurrentLyrics']);
+      return doc;
+    }},
+    './lyrics/reader-view.js': {createReader(ports) {
+      const view = reader.createReader(ports);
+      exposed(view, ['applyEdit']);
+      return view;
+    }},
+    './playback/native-audio.js': {createNativeAudio(ports) {
+      return fixture.audio = audio.createNativeAudio(ports);
+    }},
+    './playback/controller.js': {...controller, createPlaybackController(ports) {
+      return fixture.controller = controller.createPlaybackController(ports);
+    }},
+    './playback/player.js': {...playback, createPlayer(ports) {
+      const player = playback.createPlayer({...ports, playing: playingState});
+      exposed(player, ['idxAt', 'navItems', 'nextIdx', 'setPlayMode', 'cyclePlayMode', 'stepSong',
+        'takeShuffleUid', 'playTarget', 'syncNativeLoop', 'setSpeedUI']);
+      exposed(playback, ['SPEED_VALUES', 'speedLabel']);
+      return player;
+    }},
+    './library.js': {createLibrary(ports) { return library.createLibrary(ports, libraryState); }},
+    './editor/view.js': {createEditorView(ports) {
+      const view = editor.createEditorView({...ports, draft: editorState});
+      exposed(view, ['markDirty', 'snapshot', 'undo', 'redo', 'openLrcEditor', 'rowHtml', 'lrcText',
+        'beginTextEdit', 'lrcPayload', 'mergeSavedIds', 'updateTransRow', 'renderLrcTable',
+        'replaceLrc', 'timeFitsRow', 'timeFitsInsert']);
+      return view;
+    }},
+    './editor/session.js': {createEditorSession(ports) {
+      const save = session.createEditorSession(ports);
+      exposed(save, ['saveLrc', 'resolveLrcConflict']);
+      return save;
+    }},
+    './waveform.js': {createWaveform(ports) {
+      const view = waveform.createWaveform(ports);
+      Object.assign(fixture, {loadWave() {}, measureCanvas() {}, syncWaveLabels() {}, syncFollow() {}});
+      return {...view, load: forward('loadWave'), measureCanvas: forward('measureCanvas'),
+        syncWaveLabels: forward('syncWaveLabels'), syncFollow: forward('syncFollow')};
+    }},
+    './vocals.js': {createVocals(ports) {
+      const service = vocals.createVocals(ports);
+      fixture.startVocals = service.startVocals;
+      return {...service, startVocals: forward('startVocals')};
+    }},
+    './workflows.js': {...workflows, createViewWorkflows(ports) {
+      const service = workflows.createViewWorkflows(ports);
+      fixture.load = service.switchViewedSong;
+      return {...service, switchViewedSong: forward('load')};
+    }},
+  };
+  await loadModule(context, 'app.js', path => substitutes[path]);
+  exposed(rows, ['rowKind', 'editorRowIndex', 'splitRow', 'mergeRows', 'retokenizeRow']);
+  Object.assign(fixture, {viewed: viewedState, playing: playingState, draft: editorState, library: libraryState});
+  run(`viewed.song={idx:'0',uid:'u0'}; viewed.mode='lrc'; draft.rows=[{t:1,text:'original'}];`);
+  const edit = text => run(`draft.rows[0].text=${JSON.stringify(text)}; markDirty()`);
   const dispatch = (type, event) => handlers.get(type).forEach(handler => handler(event));
   return {calls, requests, run, edit, dispatch, document};
 }
@@ -86,22 +163,47 @@ function player() {
 const nextTurn = () => new Promise(resolve => setImmediate(resolve));
 const song = idx => ({idx, uid: 'u' + idx, lines: [], title: 'Test song', version: 'v' + idx});
 
-test('bootstrap exposes a narrow facade and is idempotent', () => {
-  const p = player();
-  assert.equal(typeof p.run('window.NH.app.done'), 'function');
-  assert.equal(typeof p.run('window.NH.app.mediaToggle'), 'function');
-  assert.equal(typeof p.run('window.NH.player.setViewMode'), 'function');
-  assert.equal(typeof p.run('window.NH.editor.open'), 'function');
-  assert.equal(typeof p.run('window.NH.playback.toggle'), 'function');
-  assert.equal(typeof p.run('window.NH.library.refresh'), 'function');
-  p.run('window.NH.boot()');
-  assert.equal(p.run('window.NH.__booted'), true);
+test('bootstrap publishes only the frozen desktop facade', async () => {
+  await player((window, namespace, handlers) => {
+    const bridge = window.MomoApp;
+    assert.deepEqual(Object.keys(namespace), []);
+    assert.equal(Object.isFrozen(bridge), true);
+    assert.deepEqual(Object.keys(bridge).sort(), [
+      'done', 'mediaNext', 'mediaPrev', 'mediaToggle', 'prepareBackgroundFlush', 'prepareShutdown',
+    ]);
+    assert.equal(window.NH, undefined);
+    assert.equal(window.__MOMO_DEMO_API__, undefined);
+    assert.equal(handlers.get('keydown').filter(handler => handler.name === 'onKeyDown').length, 1);
+  });
 });
 
-test('meta lines do not become the playback current line', () => {
-  const p = player();
-  p.run(`VIEW_MODE='normal';
-    LINES=[{t:1,text:'作詞: A',kind:'metadata'},
+test('page exit cleans up shortcut and playback listeners while cached pages retain them', async () => {
+  await player((window, _namespace, handlers) => {
+    const shortcuts = () => handlers.get('keydown').filter(fn => fn.name === 'onKeyDown');
+    const playbackListeners = () => handlers.get('visibilitychange') || [];
+    const visibilityListeners = [...playbackListeners()];
+    const wakeListeners = getEventListeners(window, 'pageshow');
+    assert.equal(shortcuts().length, 1);
+    assert.equal(visibilityListeners.length, 1);
+    assert.equal(wakeListeners.length, 1);
+
+    window.dispatchEvent(Object.assign(new Event('pagehide'), {persisted: true}));
+    assert.equal(shortcuts().length, 1);
+    assert.deepEqual(playbackListeners(), visibilityListeners);
+    assert.deepEqual(getEventListeners(window, 'pageshow'), wakeListeners);
+
+    window.dispatchEvent(Object.assign(new Event('pagehide'), {persisted: false}));
+    assert.equal(shortcuts().length, 0);
+    assert.equal(playbackListeners().length, 0);
+    assert.equal(getEventListeners(window, 'pageshow').length, 0);
+    assert.equal(getEventListeners(window, 'pagehide').length, 0);
+  });
+});
+
+test('meta lines do not become the playback current line', async () => {
+  const p = await player();
+  p.run(`viewed.mode='normal';
+    viewed.lines=[{t:1,text:'作詞: A',kind:'metadata'},
            {t:2,text:'第一句'},
            {t:3,text:'編曲: B'},
            {t:4,text:'第二句'}];`);
@@ -111,24 +213,65 @@ test('meta lines do not become the playback current line', () => {
   assert.equal(p.run('idxAt(4.5)'), 3);
 });
 
+test('V2 playback sorts playable rows without reordering the draft', async () => {
+  const p = await player();
+  p.run(`draft.rows=[{t:5,kind:'lyric',text:'later'}, {t:4,kind:'blank',text:''},
+                {t:2,kind:'metadata',text:'credit'}, {t:1,kind:'lyric',text:'earlier'}]`);
+  assert.equal(p.run('navItems().map(item=>item.i).join(",")'), '3,0');
+  assert.equal(p.run('idxAt(4.5)'), 3);
+  assert.equal(p.run('idxAt(5.5)'), 0);
+  assert.equal(p.run('draft.rows.map(row=>row.t).join(",")'), '5,4,2,1');
+});
+
+test('viewing another song preserves the playing source and its loop', async () => {
+  const p = await player();
+  p.run(`viewed.mode='normal'; playing.uid='u0'; playing.item={uid:'u0'};
+         audio._url='/audio/u0'; playing.loop=true; playing.loopRow=0;`);
+  const opened = p.run("load('u1')");
+  p.requests[0].resolve(song('1'));
+  assert.equal(await opened, true);
+  assert.equal(p.run('viewed.song.uid'), 'u1');
+  assert.equal(p.run('playing.uid'), 'u0');
+  assert.equal(p.run('audio.src'), '/audio/u0');
+  assert.equal(p.run('playing.loop'), true);
+  p.run("document.getElementById('start').onclick()");
+  assert.equal(p.run('playing.uid'), 'u1');
+  assert.equal(p.run('playing.loop'), false);
+});
+
+test('a late persist response cannot supersede an in-flight song switch', async () => {
+  const p = await player();
+  p.run("viewed.mode='normal'; viewed.song.version='v0'; draft.baseVersion='draft-base'");
+  const saving = p.run('persistCurrentLyrics()');
+  const opening = p.run("load('u1')");
+  p.requests[0].resolve({ok:true, version:'v0-new'});
+  assert.equal(await saving, false);
+  assert.deepEqual(p.calls.map(call=>call.path), ['/api/lrc', '/api/song/u1']);
+  assert.equal(p.run('viewed.song.version'), 'v0');
+  p.requests[1].resolve(song('1'));
+  assert.equal(await opening, true);
+  assert.equal(p.run('viewed.song.version'), 'v1');
+  assert.equal(p.run('draft.baseVersion'), 'draft-base');
+});
+
 test('leaving LRC mode saves before fetching the ordinary lyrics', async () => {
-  const p = player();
+  const p = await player();
   p.edit('changed');
   const leaving = p.run("document.getElementById('lrcedit').onclick({})");
   assert.equal(p.calls[0]?.path, '/api/lrc');
   assert.equal(p.calls[0].body.rows[0].text, 'changed');
-  assert.equal(p.run('VIEW_MODE===\'lrc\''), true);
+  assert.equal(p.run('viewed.mode===\'lrc\''), true);
   p.requests[0].resolve({ok: true});
   await nextTurn();
   assert.equal(p.calls[1].path, '/api/song/u0');
   p.requests[1].resolve(song('0'));
   await leaving;
-  assert.equal(p.run('VIEW_MODE===\'lrc\''), false);
+  assert.equal(p.run('viewed.mode===\'lrc\''), false);
 });
 
 test('a failed save keeps the editor open when switching songs or modes', async () => {
   for (const action of ["load('u1')", "document.getElementById('edit').onclick()"]){
-    const p = player();
+    const p = await player();
     p.edit('keep this');
     const leaving = p.run(action);
     assert.equal(p.calls[0]?.path, '/api/lrc');
@@ -136,17 +279,17 @@ test('a failed save keeps the editor open when switching songs or modes', async 
     await nextTurn();
     assert.equal(p.calls.length, 1);
     await leaving;
-    assert.equal(p.run('VIEW_MODE===\'lrc\' && EDIRTY && S.idx === "0"'), true);
-    assert.equal(p.run('EROWS[0].text'), 'keep this');
+    assert.equal(p.run('viewed.mode===\'lrc\' && draft.dirty && viewed.song.idx === "0"'), true);
+    assert.equal(p.run('draft.rows[0].text'), 'keep this');
     assert.equal(p.document.getElementById('lyr').inert, false);
     p.document.getElementById('lrcadd').onclick();
-    assert.equal(p.run('EROWS.length'), 2);
+    assert.equal(p.run('draft.rows.length'), 2);
     assert.match(p.run('messages.at(-1)'), /保存失败/);
   }
 });
 
 test('saving serializes writes and leaves edits made in flight dirty', async () => {
-  const p = player();
+  const p = await player();
   p.edit('first');
   const first = p.run('saveLrc(true)');
   p.edit('second');
@@ -154,18 +297,18 @@ test('saving serializes writes and leaves edits made in flight dirty', async () 
   assert.equal(p.calls.length, 1);
   p.requests[0].resolve({ok: true});
   await first;
-  assert.equal(p.run('EDIRTY'), true);
+  assert.equal(p.run('draft.dirty'), true);
   assert.equal(p.calls[1].body.rows[0].text, 'second');
   p.requests[1].resolve({ok: true});
   await second;
-  assert.equal(p.run('EDIRTY'), false);
+  assert.equal(p.run('draft.dirty'), false);
 });
 
 test('switching commits the focused timestamp before locking editing and fetches once', async () => {
-  const p = player();
+  const p = await player();
   p.document.activeElement = {
     closest: selector => selector === '#lyr',
-    blur() { p.run('EROWS[0].t=4.5; markDirty()'); }
+    blur() { p.run('draft.rows[0].t=4.5; markDirty()'); }
   };
   const leaving = p.run("load('u1')");
   assert.equal(p.document.getElementById('lyr').inert, true);
@@ -178,16 +321,16 @@ test('switching commits the focused timestamp before locking editing and fetches
   p.dispatch('paste', {
     target: {tagName: 'BODY'}, clipboardData: {getData: () => 'untimed'}, preventDefault() {}
   });
-  assert.equal(p.run('EROWS.length'), 1);
+  assert.equal(p.run('draft.rows.length'), 1);
   p.requests[1].resolve(song('1'));
   await leaving;
   assert.deepEqual(p.calls.map(call => call.path), ['/api/lrc', '/api/song/u1']);
-  assert.equal(p.run('VIEW_MODE!==\'lrc\' && S.idx === "1"'), true);
+  assert.equal(p.run('viewed.mode!==\'lrc\' && viewed.song.idx === "1"'), true);
   assert.equal(p.document.getElementById('lyr').inert, false);
 });
 
 test('an earlier song response cannot unlock a newer song transition', async () => {
-  const p = player();
+  const p = await player();
   const first = p.run("load('u1')");
   await nextTurn();
   const second = p.run("load('u2')");
@@ -201,45 +344,45 @@ test('an earlier song response cannot unlock a newer song transition', async () 
 });
 
 test('undo and redo mark persisted changes dirty, and history resets on open', async () => {
-  const p = player();
+  const p = await player();
   p.run('snapshot()');
   p.edit('changed');
   const save = p.run('saveLrc(true)');
   p.requests[0].resolve({ok: true});
   await save;
   p.run('undo()');
-  assert.equal(p.run('EDIRTY && EROWS[0].text === "original"'), true);
+  assert.equal(p.run('draft.dirty && draft.rows[0].text === "original"'), true);
   const undoSave = p.run('saveLrc(true)');
   p.requests[1].resolve({ok: true});
   await undoSave;
   p.run('redo()');
-  assert.equal(p.run('EDIRTY && EROWS[0].text === "changed"'), true);
+  assert.equal(p.run('draft.dirty && draft.rows[0].text === "changed"'), true);
   const reopen = p.run('openLrcEditor()');
   p.requests[2].resolve({ok: true});              // 打开前先保存 redo 草稿
   await nextTurn();
   p.requests[3].resolve({ok: true, lines: [{t: 1, text: 'reopened'}]});
   await reopen;
-  assert.equal(p.run('UNDO.length + REDO.length'), 0);
+  assert.equal(p.run('draft.undo.length + draft.redo.length'), 0);
 });
 
-test('editor classifies credit text and exports metadata timestamps', () => {
-  const p = player();
+test('editor classifies credit text and exports metadata timestamps', async () => {
+  const p = await player();
   assert.equal(p.run("rowKind('作詞: X')"), 'metadata');
   assert.equal(p.run("rowKind('作詞の歌を歌う')"), 'lyric');
-  p.run("EROWS=[{kind:'metadata',t:0,text:'作詞: X'},{kind:'lyric',t:1,text:'君'}]");
+  p.run("draft.rows=[{kind:'metadata',t:0,text:'作詞: X'},{kind:'lyric',t:1,text:'君'}]");
   assert.equal(p.run('lrcText()'), '[00:00.00]作詞: X\n[00:01.00]君\n');
 });
 
-test('lyrics page credits are rendered separately from lyric lines', () => {
-  const p = player();
+test('lyrics page credits are rendered separately from lyric lines', async () => {
+  const p = await player();
   const html = p.run("creditHtml([{text:'作詞: X'},{text:'作曲: Y'}])");
   assert.match(html, /class="lmeta"/);
   assert.match(html, /作詞: X/);
   assert.match(html, /作曲: Y/);
 });
 
-test('meta text prefix list matches the backend samples', () => {
-  const p = player();
+test('meta text prefix list matches the backend samples', async () => {
+  const p = await player();
   const samples = {
     '作詞: X': 'metadata',
     '作詞の歌を歌う': 'lyric',
@@ -253,8 +396,8 @@ test('meta text prefix list matches the backend samples', () => {
     assert.equal(p.run(`rowKind(${JSON.stringify(text)})`), kind, text);
 });
 
-test('play mode button keeps its label and switches mode icons', () => {
-  const p = player();
+test('play mode button keeps its label and switches mode icons', async () => {
+  const p = await player();
   const read = () => p.document.getElementById('songloop').innerHTML;
   p.run("setPlayMode('list', false)");
   assert.match(read(), /列表循环/);
@@ -268,13 +411,13 @@ test('play mode button keeps its label and switches mode icons', () => {
 });
 
 test('api shows parsed JSON error text instead of raw body', async () => {
-  const p = player();
+  const p = await player();
   p.run("fetch=async()=>({ok:false,status:400,clone(){return this},async json(){return {ok:false,error:'这个候选没有带时间轴的可用歌词'}},async text(){return '{\"ok\":false,\"error\":\"raw\"}'}})");
   await assert.rejects(p.run("api('/api/pick',{})"), /这个候选没有带时间轴的可用歌词/);
 });
 
 test('api returns conflict objects without throwing', async () => {
-  const p = player();
+  const p = await player();
   p.run("fetch=async()=>({ok:false,status:409,clone(){return this},async json(){return {ok:false,conflict:true,error:'歌词已更新'}},async text(){return 'raw'}})");
   const d = await p.run("api('/api/lrc',{})");
   assert.equal(d.conflict, true);
@@ -282,13 +425,13 @@ test('api returns conflict objects without throwing', async () => {
 });
 
 test('api falls back to text only when the error body is not JSON', async () => {
-  const p = player();
+  const p = await player();
   p.run("fetch=async()=>({ok:false,status:500,clone(){return this},async json(){throw new Error('bad json')},async text(){return 'Internal Server Error'}})");
   await assert.rejects(p.run("api('/api/bad')"), /Internal Server Error/);
 });
 
 test('normal lyrics load only syncs vocals status and does not start a job', async () => {
-  const p = player();
+  const p = await player();
   p.run("globalThis.vstarted=0; startVocals=async()=>{globalThis.vstarted++;};");
   const loading = p.run("load('u0')");
   await nextTurn();
@@ -299,8 +442,8 @@ test('normal lyrics load only syncs vocals status and does not start a job', asy
 });
 
 test('entering LRC mode starts vocals for the viewed song', async () => {
-  const p = player();
-  p.run("S={uid:'u0',version:'v'}; VIEW_MODE='normal'; globalThis.vstarted=null; startVocals=async uid=>{globalThis.vstarted=uid;}; measureCanvas=()=>{}; syncWaveLabels=()=>{}; syncFollow=()=>{}; loadWave=()=>{};");
+  const p = await player();
+  p.run("viewed.song={uid:'u0',version:'v'}; viewed.mode='normal'; globalThis.vstarted=null; startVocals=async uid=>{globalThis.vstarted=uid;}; measureCanvas=()=>{}; syncWaveLabels=()=>{}; syncFollow=()=>{}; loadWave=()=>{};");
   const opening = p.run('openLrcEditor(true)');
   p.requests[0].resolve({ok:true, rows:[]});
   await opening;
@@ -309,20 +452,20 @@ test('entering LRC mode starts vocals for the viewed song', async () => {
 });
 
 test('opening the editor keeps untimed file rows absent from playback', async () => {
-  const p = player();
-  p.run(`LINES=[{t:1,text:'timed'}]`);
+  const p = await player();
+  p.run(`viewed.lines=[{t:1,text:'timed'}]`);
   const opening = p.run('openLrcEditor()');
   const rows = [{kind:'blank', t: null, text: 'draft', trans: ''}, {kind:'lyric', t: 1, text: 'timed', trans: ''}];
   p.requests[0].resolve({ok: true, exists: true, rows});
   await opening;
-  assert.equal(p.run('EROWS.length'), 2);
-  assert.equal(p.run('EROWS[0].text'), 'draft');
-  assert.equal(p.run('EROWS[1].text'), 'timed');
+  assert.equal(p.run('draft.rows.length'), 2);
+  assert.equal(p.run('draft.rows[0].text'), 'draft');
+  assert.equal(p.run('draft.rows[1].text'), 'timed');
   assert.equal(p.run('lrcText()'), 'draft\n[00:01.00]timed\n');
 });
 
 test('export keeps metadata rows in the editor payload', async () => {
-  const p = player();
+  const p = await player();
   const opening = p.run('openLrcEditor()');
   p.requests[0].resolve({ok: true, rows: [
     {kind: 'metadata', t: null, text: '[ar:歌手]'},
@@ -331,7 +474,7 @@ test('export keeps metadata rows in the editor payload', async () => {
   ]});
   await opening;
   assert.equal(p.run('lrcText()'), '[ar:歌手]\n [offset:500] \n[Chorus]\n');
-  p.run("EROWS.at(-1).text='new verse'; markDirty();");
+  p.run("draft.rows.at(-1).text='new verse'; markDirty();");
   const saving = p.run('saveLrc(true)');
   assert.equal(p.calls[1].body.action, 'save_rows');
   assert.equal(p.calls[1].body.rows.at(-1).text, 'new verse');
@@ -340,11 +483,11 @@ test('export keeps metadata rows in the editor payload', async () => {
 });
 
 test('replacing lyrics waits for a sent save and blocks song transitions', async () => {
-  const p = player();
+  const p = await player();
   p.run('busy=()=>{}');
   p.edit('draft');
   const saving = p.run('saveLrc(true)');
-  const replacing = p.run("replaceLrc({action:'restore',idx:S.idx}, 'restoring', ()=> 'restored')");
+  const replacing = p.run("replaceLrc({action:'restore',uid:viewed.song.uid}, 'restoring', ()=> 'restored')");
   assert.equal(await p.run("load('u1')"), false);
   assert.equal(p.calls.length, 1);
   p.requests[0].resolve({ok: true});
@@ -356,70 +499,71 @@ test('replacing lyrics waits for a sent save and blocks song transitions', async
   assert.equal(p.calls[2].body.action, 'load');
   p.requests[2].resolve({ok: true, rows: [{kind:'lyric', t: 1, text: 'restored'}]});
   await replacing;
-  assert.equal(p.run('EROWS[0].text'), 'restored');
+  assert.equal(p.run('draft.rows[0].text'), 'restored');
   assert.equal(p.document.getElementById('lyr').inert, false);
 });
 
 test('waitJob rejects instead of polling forever', async () => {
-  const p = player();
+  const p = await player();
   await assert.rejects(p.run("waitJob('job', null, {timeoutMs: -1})"), /timeout/);
 });
 
-test('view mode is a single mutually exclusive enum', () => {
-  const p = player();
-  p.run("VIEW_MODE='normal'");
+test('view mode is a single mutually exclusive enum', async () => {
+  const p = await player();
+  p.run("viewed.mode='normal'");
   p.run("document.getElementById('edit').onclick()");
-  assert.equal(p.run('VIEW_MODE'), 'kana');
+  assert.equal(p.run('viewed.mode'), 'kana');
   p.run("document.getElementById('edit').onclick()");
-  assert.equal(p.run('VIEW_MODE'), 'normal');
+  assert.equal(p.run('viewed.mode'), 'normal');
 });
 
-test('save sends the loaded document version', async () => {
-  const p = player();
-  p.run("LRC_VERSION='v1'");
+test('save sends and advances the editor draft base version', async () => {
+  const p = await player();
+  p.run("viewed.song.version='viewed'; draft.baseVersion='v1'");
   p.edit('changed');
   const saving = p.run('saveLrc(false, true)');
   assert.equal(p.calls[0].body.version, 'v1');
   p.requests[0].resolve({ok: true, version: 'v2'});
   assert.equal(await saving, true);
-  assert.equal(p.run('LRC_VERSION'), 'v2');
+  assert.equal(p.run('draft.baseVersion'), 'v2');
+  assert.equal(p.run('viewed.song.version'), 'viewed');
 });
 test('skipped empty lyrics save keeps the draft dirty', async () => {
-  const p = player();
+  const p = await player();
   p.edit('draft');
   const saving = p.run('saveLrc(true)');
   p.requests[0].resolve({ok: true, skipped: true});
   assert.equal(await saving, false);
-  assert.equal(p.run('EDIRTY'), true);
+  assert.equal(p.run('draft.dirty'), true);
   assert.match(p.document.getElementById('savehint').textContent, /没有歌词内容/);
 });
 
 
 test('version conflict keeps the draft dirty', async () => {
-  const p = player();
-  p.run("LRC_VERSION='v1'");
+  const p = await player();
+  p.run("draft.baseVersion='v1'");
   p.edit('draft');
   const saving = p.run('saveLrc(false, true)');
   p.requests[0].resolve({ok: false, conflict: true, error: '歌词已更新'});
   assert.equal(await saving, false);
-  assert.equal(p.run('EDIRTY'), true);
-  assert.equal(p.run("EROWS[0].text"), 'draft');
+  assert.equal(p.run('draft.dirty'), true);
+  assert.equal(p.run("draft.rows[0].text"), 'draft');
 });
 
 test('delete failure keeps the draft dirty', async () => {
-  const p = player();
-  p.run("window.NH.uiConfirm=async()=>true; VIEW_MODE='lrc'; LRC_VERSION='v1'; EDIRTY=true;");
+  const p = await player();
+  p.run("uiConfirm=async()=>true; viewed.mode='lrc'; draft.baseVersion='v1'; draft.dirty=true;");
   const deleting = p.run("document.getElementById('lrcfiledel').onclick()");
   await nextTurn();
   assert.equal(p.calls[0].path, '/api/lrc');
   p.requests[0].resolve({ok: false, error: 'conflict'});
   await deleting;
-  assert.equal(p.run('EDIRTY'), true);
+  assert.equal(p.run('draft.dirty'), true);
 });
 
 test('replace takes the version after pending save', async () => {
-  const p = player();
-  p.run("LRC_VERSION='v1'; VIEW_MODE='lrc'; SAVE_PENDING=Promise.resolve().then(()=>{LRC_VERSION='v2'; return true;});");
+  const p = await player();
+  p.run("draft.baseVersion='v1'; viewed.mode='lrc'; draft.pendingSave=Promise.resolve().then(()=>{draft.baseVersion='v2'; return true;});");
   const replacing = p.run("replaceLrc({action:'import_lrc',uid:'u0',text:'x'},'x',()=> 'ok')");
   await nextTurn();
   assert.equal(p.calls[0].body.version, 'v2');
@@ -428,32 +572,36 @@ test('replace takes the version after pending save', async () => {
 });
 
 
-test('load refreshes the current document version for reset', async () => {
-  const p = player();
-  p.run("LRC_VERSION='old'");
+test('loading a different song refreshes the viewed version and preserves the draft base', async () => {
+  const p = await player();
+  p.run("viewed.song.version='v0'; draft.baseVersion='draft-base'");
   const loading = p.run("load('u1')");
   await nextTurn();
+  assert.equal(p.calls[0].path, '/api/song/u1');
   p.requests[0].resolve(song('1'));
-  await loading;
-  assert.equal(p.run('LRC_VERSION'), 'v1');
+  assert.equal(await loading, true);
+  assert.equal(p.run('viewed.song.uid'), 'u1');
+  assert.equal(p.run('viewed.song.version'), 'v1');
+  assert.equal(p.run('draft.baseVersion'), 'draft-base');
 });
 
 test('delete locks song switching until the response', async () => {
-  const p = player();
-  p.run("window.NH.uiConfirm=async()=>true; VIEW_MODE='lrc'; EDIRTY=true;");
+  const p = await player();
+  p.run("uiConfirm=async()=>true; viewed.mode='lrc'; draft.dirty=true;");
   const deleting = p.run("document.getElementById('lrcfiledel').onclick()");
   await nextTurn();
   assert.equal(await p.run("load('u1')"), false);
   p.requests[0].resolve({ok: false, error: 'conflict'});
   await deleting;
-  assert.equal(p.run('EDIRTY'), true);
+  assert.equal(p.run('draft.dirty'), true);
 });
 
 test('reset response does not cancel a switch already in flight', async () => {
-  const p = player();
-  p.run("LRC_VERSION='v0'; window.NH.uiConfirm=async()=>true;");
+  const p = await player();
+  p.run("viewed.mode='normal'; viewed.song.version='v0'; draft.baseVersion='draft-base'; uiConfirm=async()=>true;");
   const resetting = p.run("document.getElementById('resetall').onclick()");
   await nextTurn();
+  assert.deepEqual(p.calls[0], {path: '/api/pl', body: {action: 'edit_clear', uid: 'u0', version: 'v0'}});
   const loading = p.run("load('u1')");
   await nextTurn();
   assert.equal(p.calls.length, 2);          // reset + B load
@@ -463,30 +611,30 @@ test('reset response does not cancel a switch already in flight', async () => {
   p.requests[1].resolve(song('1'));
   await loading;
   await resetting;
-  assert.equal(p.run('S.uid'), 'u1');
+  assert.equal(p.run('viewed.song.uid'), 'u1');
 });
 
-test('translation column is opt-in and keeps the second input', () => {
-  const p = player();
-  p.run("TRANS_EDIT=false");
+test('translation column is opt-in and keeps the second input', async () => {
+  const p = await player();
+  p.run("draft.translation=false");
   const off = p.run("rowHtml({t:1,text:'原文',trans:'译文'},0)");
   assert.ok(!off.includes('tx trans'));
-  p.run("TRANS_EDIT=true");
+  p.run("draft.translation=true");
   const on = p.run("rowHtml({t:1,text:'原文',trans:'译文'},0)");
   assert.ok(on.includes('tx trans'));
   assert.ok(on.includes('译文'));
 });
 
-test('editing text keeps tokens fully outside the changed span', () => {
-  const p = player();
-  p.run(`EROWS=[{t:1,text:'君の名前',lid:'l_aaaaaaaa',tokens:[
+test('editing text keeps tokens fully outside the changed span', async () => {
+  const p = await player();
+  p.run(`draft.rows=[{t:1,text:'君の名前',lid:'l_aaaaaaaa',tokens:[
     {tid:'t_aaaaaaaa',start:0,end:1,base:'君',ruby:'きみ',level:'A'},
     {tid:'t_bbbbbbbb',start:1,end:2,base:'の',ruby:null,level:'K'},
     {tid:'t_cccccccc',start:2,end:4,base:'名前',ruby:'なまえ',level:'A'}]}];
-    retokenizeRow(EROWS[0],'君の名');
-    globalThis.__tokens = JSON.stringify(EROWS[0].tokens);
+    retokenizeRow(draft.rows[0],'君の名');
+    globalThis.__tokens = JSON.stringify(draft.rows[0].tokens);
     globalThis.__payload = JSON.stringify(lrcPayload());`);
-  assert.equal(p.run('EROWS[0].text'), '君の名');
+  assert.equal(p.run('draft.rows[0].text'), '君の名');
   const tokens = JSON.parse(p.run('__tokens'));
   assert.deepEqual(tokens.map(t => t.tid), ['t_aaaaaaaa', 't_bbbbbbbb']);
   const payload = JSON.parse(p.run('__payload'));
@@ -496,29 +644,29 @@ test('editing text keeps tokens fully outside the changed span', () => {
   ]);
 });
 
-test('editing inside a token drops that token but shifts later tokens', () => {
-  const p = player();
-  p.run(`EROWS=[{t:1,text:'君の名前を呼ぶ',tokens:[
+test('editing inside a token drops that token but shifts later tokens', async () => {
+  const p = await player();
+  p.run(`draft.rows=[{t:1,text:'君の名前を呼ぶ',tokens:[
     {tid:'t_aaaaaaaa',start:0,end:1,base:'君',ruby:'きみ',level:'A'},
     {tid:'t_bbbbbbbb',start:1,end:2,base:'の',ruby:null,level:'K'},
     {tid:'t_cccccccc',start:2,end:4,base:'名前',ruby:'なまえ',level:'A'},
     {tid:'t_dddddddd',start:4,end:5,base:'を',ruby:null,level:'K'},
     {tid:'t_eeeeeeee',start:5,end:7,base:'呼ぶ',ruby:'よぶ',level:'A'}]}];
-    retokenizeRow(EROWS[0],'君の名を呼ぶ');
-    globalThis.__tokens = JSON.stringify(EROWS[0].tokens);`);
+    retokenizeRow(draft.rows[0],'君の名を呼ぶ');
+    globalThis.__tokens = JSON.stringify(draft.rows[0].tokens);`);
   const tokens = JSON.parse(p.run('__tokens'));
   assert.deepEqual(tokens.map(t => t.tid), ['t_aaaaaaaa', 't_bbbbbbbb', 't_dddddddd', 't_eeeeeeee']);
   assert.deepEqual(tokens.at(-1), {tid:'t_eeeeeeee', start:4, end:6, base:'呼ぶ', ruby:'よぶ', level:'A'});
 });
 
-test('splitting a row moves right-side tokens to the new row', () => {
-  const p = player();
-  p.run(`EROWS=[{t:1,text:'君の名前',lid:'l_aaaaaaaa',tokens:[
+test('splitting a row moves right-side tokens to the new row', async () => {
+  const p = await player();
+  p.run(`draft.rows=[{t:1,text:'君の名前',lid:'l_aaaaaaaa',tokens:[
     {tid:'t_aaaaaaaa',start:0,end:1,base:'君'},
     {tid:'t_bbbbbbbb',start:1,end:2,base:'の'},
     {tid:'t_cccccccc',start:2,end:4,base:'名前'}]}];
-    globalThis.__right = splitRow(EROWS[0], 2);
-    globalThis.__state = JSON.stringify(EROWS[0]) + '|' + JSON.stringify(__right);`);
+    globalThis.__right = splitRow(draft.rows[0], 2);
+    globalThis.__state = JSON.stringify(draft.rows[0]) + '|' + JSON.stringify(__right);`);
   const [left, right] = p.run('__state').split('|').map(JSON.parse);
   assert.equal(left.text, '君の');
   assert.deepEqual(left.tokens.map(t => t.tid), ['t_aaaaaaaa', 't_bbbbbbbb']);
@@ -526,38 +674,38 @@ test('splitting a row moves right-side tokens to the new row', () => {
   assert.deepEqual(right.tokens, [{tid:'t_cccccccc', start:0, end:2, base:'名前'}]);
 });
 
-test('merging rows keeps both sides token ids and shifts the right side', () => {
-  const p = player();
-  p.run(`EROWS=[{t:1,text:'君の',tokens:[{tid:'t_aaaaaaaa',start:0,end:1,base:'君'}]},
+test('merging rows keeps both sides token ids and shifts the right side', async () => {
+  const p = await player();
+  p.run(`draft.rows=[{t:1,text:'君の',tokens:[{tid:'t_aaaaaaaa',start:0,end:1,base:'君'}]},
                  {t:2,text:'名前',tokens:[{tid:'t_cccccccc',start:0,end:2,base:'名前'}]}];
-    mergeRows(EROWS[0], ER0WS_PLACEHOLDER);`.replace('ER0WS_PLACEHOLDER', 'EROWS[1]'));
-  assert.equal(p.run('EROWS[0].text'), '君の名前');
-  assert.deepEqual(JSON.parse(p.run('JSON.stringify(EROWS[0].tokens)')).map(t => [t.tid, t.start, t.end]), [
+    mergeRows(draft.rows[0], ER0WS_PLACEHOLDER);`.replace('ER0WS_PLACEHOLDER', 'draft.rows[1]'));
+  assert.equal(p.run('draft.rows[0].text'), '君の名前');
+  assert.deepEqual(JSON.parse(p.run('JSON.stringify(draft.rows[0].tokens)')).map(t => [t.tid, t.start, t.end]), [
     ['t_aaaaaaaa', 0, 1], ['t_cccccccc', 2, 4]
   ]);
 });
 
-test('save response ids are merged back into matching rows', () => {
-  const p = player();
-  p.run(`EROWS=[{t:1,text:'君の名'}];
+test('save response ids are merged back into matching rows', async () => {
+  const p = await player();
+  p.run(`draft.rows=[{t:1,text:'君の名'}];
     mergeSavedIds([{i:0,text:'君の名',lid:'l_aaaaaaaa',tokens:[
       {tid:'t_bbbbbbbb',start:0,end:1,base:'君'}]}]);
-    globalThis.__row = JSON.stringify(EROWS[0]);`);
+    globalThis.__row = JSON.stringify(draft.rows[0]);`);
   assert.deepEqual(JSON.parse(p.run('__row')), {
     t: 1, text: '君の名', lid: 'l_aaaaaaaa',
     tokens: [{tid: 't_bbbbbbbb', start: 0, end: 1, base: '君'}]
   });
-  p.run(`EROWS=[{t:1,text:'changed'}];
+  p.run(`draft.rows=[{t:1,text:'changed'}];
     mergeSavedIds([{i:0,text:'old',lid:'l_aaaaaaaa',tokens:[]}]);
-    globalThis.__row = JSON.stringify(EROWS[0]);`);
+    globalThis.__row = JSON.stringify(draft.rows[0]);`);
   assert.equal(JSON.parse(p.run('__row')).lid, undefined);
 });
 
-test('split at line start keeps the content lid on the right row', () => {
-  const p = player();
-  p.run(`EROWS=[{t:1,text:'君の名',lid:'l_aaaaaaaa',tokens:[]}];
-    globalThis.__right = splitRow(EROWS[0], 0);
-    globalThis.__left = JSON.stringify(EROWS[0]) + '|' + JSON.stringify(__right);`);
+test('split at line start keeps the content lid on the right row', async () => {
+  const p = await player();
+  p.run(`draft.rows=[{t:1,text:'君の名',lid:'l_aaaaaaaa',tokens:[]}];
+    globalThis.__right = splitRow(draft.rows[0], 0);
+    globalThis.__left = JSON.stringify(draft.rows[0]) + '|' + JSON.stringify(__right);`);
   const [left, right] = p.run('__left').split('|').map(JSON.parse);
   assert.equal(left.text, '');
   assert.equal(right.text, '君の名');
@@ -565,50 +713,50 @@ test('split at line start keeps the content lid on the right row', () => {
   assert.notEqual(left.lid, 'l_aaaaaaaa');
 });
 
-test('merging into an empty row takes the content lid from the right row', () => {
-  const p = player();
-  p.run(`EROWS=[{t:1,text:'',lid:'l_empty'}, {t:2,text:'君の名',lid:'l_content',tokens:[]}];
-    mergeRows(EROWS[0], ER0WS_PLACEHOLDER);`.replace('ER0WS_PLACEHOLDER', 'EROWS[1]'));
-  assert.equal(p.run('EROWS[0].text'), '君の名');
-  assert.equal(p.run('EROWS[0].lid'), 'l_content');
+test('merging into an empty row takes the content lid from the right row', async () => {
+  const p = await player();
+  p.run(`draft.rows=[{t:1,text:'',lid:'l_empty'}, {t:2,text:'君の名',lid:'l_content',tokens:[]}];
+    mergeRows(draft.rows[0], ER0WS_PLACEHOLDER);`.replace('ER0WS_PLACEHOLDER', 'draft.rows[1]'));
+  assert.equal(p.run('draft.rows[0].text'), '君の名');
+  assert.equal(p.run('draft.rows[0].lid'), 'l_content');
 });
 
-test('one text edit burst creates one undo snapshot', () => {
-  const p = player();
-  p.run(`EROWS=[{t:1,text:'old'}]; UNDO=[]; REDO=[]; TEXT_EDIT_ROW=null;
+test('one text edit burst creates one undo snapshot', async () => {
+  const p = await player();
+  p.run(`draft.rows=[{t:1,text:'old'}]; draft.undo=[]; draft.redo=[]; draft.textEditRow=null;
     beginTextEdit(0); beginTextEdit(0); beginTextEdit(0);
-    globalThis.__undo = UNDO.length;`);
+    globalThis.__undo = draft.undo.length;`);
   assert.equal(p.run('__undo'), 1);
 });
 
-test('merge response carries ruby and level', () => {
-  const p = player();
-  p.run(`EROWS=[{t:1,text:'君'}];
+test('merge response carries ruby and level', async () => {
+  const p = await player();
+  p.run(`draft.rows=[{t:1,text:'君'}];
     mergeSavedIds([{i:0,text:'君',lid:'l_aaaaaaaa',tokens:[
       {tid:'t_bbbbbbbb',start:0,end:1,base:'君',ruby:'きみ',level:'A'}]}]);
-    globalThis.__token = JSON.stringify(EROWS[0].tokens[0]);`);
+    globalThis.__token = JSON.stringify(draft.rows[0].tokens[0]);`);
   assert.deepEqual(JSON.parse(p.run('__token')), {
     tid:'t_bbbbbbbb', start:0, end:1, base:'君', ruby:'きみ', level:'A'
   });
 });
 
 test('save ids do not merge when the editor revision changed', async () => {
-  const p = player();
-  p.run(`VIEW_MODE='lrc'; S={idx:'0',uid:'u0'};
-    EROWS=[{t:1,text:'old'}]; EDIRTY=true; EDIT_REVISION=0;`);
+  const p = await player();
+  p.run(`viewed.mode='lrc'; viewed.song={idx:'0',uid:'u0'};
+    draft.rows=[{t:1,text:'old'}]; draft.dirty=true; draft.revision=0;`);
   const saving = p.run('saveLrc(true)');
-  p.run(`EROWS[0].text='new'; markDirty();`);
+  p.run(`draft.rows[0].text='new'; markDirty();`);
   p.requests[0].resolve({ok:true, version:'v2', ids:[
     {i:0,text:'old',lid:'l_old',tokens:[
       {tid:'t_old',start:0,end:3,base:'old'}]}]});
   await saving;
-  assert.equal(p.run('EROWS[0].text'), 'new');
-  assert.equal(p.run('EROWS[0].lid'), undefined);
+  assert.equal(p.run('draft.rows[0].text'), 'new');
+  assert.equal(p.run('draft.rows[0].lid'), undefined);
 });
 
 test('v2 rows mode loads, serializes and saves rows', async () => {
-  const p = player();
-  p.run("VIEW_MODE='lrc';");
+  const p = await player();
+  p.run("viewed.mode='lrc';");
   const opening = p.run('openLrcEditor()');
   p.requests[0].resolve({ok:true, version:'v2', model:2, rows:[
     {id:'r1', kind:'metadata', text:'[ar:X]', t:null},
@@ -618,7 +766,7 @@ test('v2 rows mode loads, serializes and saves rows', async () => {
     {id:'r4', kind:'lyric', text:'花', t:3, lid:'l_bbb', tokens:[], trans:''},
   ]});
   await opening;
-  assert.equal(p.run('EROWS.length'), 4);
+  assert.equal(p.run('draft.rows.length'), 4);
   assert.equal(p.run('lrcText()'), '[ar:X]\n[00:01.00]君\n\n[00:03.00]花\n');
   const saving = p.run('saveLrc(true, true)');
   assert.equal(p.calls.at(-1).body.action, 'save_rows');
@@ -626,11 +774,11 @@ test('v2 rows mode loads, serializes and saves rows', async () => {
   assert.equal(p.calls.at(-1).body.rows[1].trans, '你');
   p.requests[1].resolve({ok:true, version:'v3'});
   await saving;
-  assert.equal(p.run('EDIRTY'), false);
+  assert.equal(p.run('draft.dirty'), false);
 });
 
-test('split at line start gives lid, time and translation to content side', () => {
-  const p = player();
+test('split at line start gives lid, time and translation to content side', async () => {
+  const p = await player();
   const result = p.run(`(() => {
     const row={t:1.0,text:'君',lid:'l_old',trans:'你',tokens:[]};
     const right=splitRow(row,0);
@@ -647,8 +795,8 @@ test('split at line start gives lid, time and translation to content side', () =
   assert.equal(result.rightLid, 'l_old');
 });
 
-test('clear then retype gives a new identity and empty translation', () => {
-  const p = player();
+test('clear then retype gives a new identity and empty translation', async () => {
+  const p = await player();
   const result = p.run(`(() => {
     const row={t:1.0,text:'君',lid:'l_old',trans:'你',
                tokens:[{tid:'t1',start:0,end:1,base:'君',ruby:'きみ',level:'A'}]};
@@ -667,31 +815,31 @@ test('clear then retype gives a new identity and empty translation', () => {
   assert.equal(result.tokens, 0);
 });
 
-test('applyEdit updates the version used by the next line edit', () => {
-  const p = player();
-  p.run(`S={idx:'0',uid:'u0',version:'v1'}; LINES=[{lid:'l_a',ruby:'',rm:'',ky:''}];`);
+test('applyEdit updates the version used by the next line edit', async () => {
+  const p = await player();
+  p.run(`viewed.song={idx:'0',uid:'u0',version:'v1'}; viewed.lines=[{lid:'l_a',ruby:'',rm:'',ky:''}];`);
   p.run(`applyEdit({line:0,lid:'l_a',version:'v2',ruby:'<span></span>',rm:'',ky:''})`);
-  assert.equal(p.run('S.version'), 'v2');
+  assert.equal(p.run('viewed.song.version'), 'v2');
 });
 
-test('play mode cycles list -> one -> shuffle -> list', () => {
-  const p = player();
-  assert.equal(p.run('playMode'), 'list');
+test('play mode cycles list -> one -> shuffle -> list', async () => {
+  const p = await player();
+  assert.equal(p.run('playing.mode'), 'list');
   p.run('cyclePlayMode()');
-  assert.equal(p.run('playMode'), 'one');
+  assert.equal(p.run('playing.mode'), 'one');
   p.run('cyclePlayMode()');
-  assert.equal(p.run('playMode'), 'shuffle');
+  assert.equal(p.run('playing.mode'), 'shuffle');
   p.run('cyclePlayMode()');
-  assert.equal(p.run('playMode'), 'list');
+  assert.equal(p.run('playing.mode'), 'list');
 });
 
-test('shuffle plays every song once before reshuffling', () => {
-  const p = player();
+test('shuffle plays every song once before reshuffling', async () => {
+  const p = await player();
   const list = ['a','b','c','d','e'];
-  p.run(`window.NH.PLS=[{id:'x',items:${JSON.stringify(list.map(uid=>({uid})))} }];
-         SEL_LIST='x'; PLAYING_UID='a'; setPlayMode('shuffle');`);
-  assert.equal(p.run('shufflePool.length'), 4);
-  assert.equal(p.run("shufflePool.includes('a')"), false);
+  p.run(`library.lists=[{id:'x',items:${JSON.stringify(list.map(uid=>({uid})))} }];
+         library.selectedList='x'; playing.uid='a'; setPlayMode('shuffle');`);
+  assert.equal(p.run('playing.shufflePool.length'), 4);
+  assert.equal(p.run("playing.shufflePool.includes('a')"), false);
   let cur = 'a';
   const seen = new Set(['a']);
   for(let i=0; i<4; i++){
@@ -704,135 +852,148 @@ test('shuffle plays every song once before reshuffling', () => {
   assert.notEqual(next, cur);
 });
 
-test('next/prev line clamps at first and last', () => {
-  const p = player();
-  p.run(`LINES=[{t:1,text:'一'},{t:2,text:'二'},{t:3,text:'三'}]; VIEW_MODE='normal'; window.NH.au._dur=10;`);
-  const at = t => p.run(`window.NH.au.currentTime=${t}; nextIdx(1)`);
+test('next/prev line clamps at first and last', async () => {
+  const p = await player();
+  p.run(`viewed.lines=[{t:1,text:'一'},{t:2,text:'二'},{t:3,text:'三'}]; viewed.mode='normal'; audio._dur=10;`);
+  const at = t => p.run(`audio.currentTime=${t}; nextIdx(1)`);
   assert.equal(at(0), 0);      // before first -> first
-  assert.equal(p.run('window.NH.au.currentTime=0; nextIdx(-1)'), 0);
+  assert.equal(p.run('audio.currentTime=0; nextIdx(-1)'), 0);
   assert.equal(at(1), 1);
-  assert.equal(p.run('window.NH.au.currentTime=1; nextIdx(-1)'), 0);
+  assert.equal(p.run('audio.currentTime=1; nextIdx(-1)'), 0);
   assert.equal(at(3.5), 2);    // after/at last -> last
-  assert.equal(p.run('window.NH.au.currentTime=3.5; nextIdx(-1)'), 1);
+  assert.equal(p.run('audio.currentTime=3.5; nextIdx(-1)'), 1);
 });
 
-test('second-row target changes audio without changing viewed song', () => {
-  const p = player();
-  p.run(`window.NH.PLS=[{id:'x',items:[
+test('second-row target changes audio without changing viewed song', async () => {
+  const p = await player();
+  p.run(`library.lists=[{id:'x',items:[
     {uid:'a',title:'A song',artist:'A artist'},
     {uid:'b',title:'B song',artist:'B artist'}]}];
-    SEL_LIST='x';
-    S={idx:'1',uid:'b',title:'B song',artist:'B artist',lines:[]};
-    PLAYING_UID='b';`);
+    library.selectedList='x';
+    viewed.song={idx:'1',uid:'b',title:'B song',artist:'B artist',lines:[]};
+    playing.uid='b';`);
   p.run("playTarget('a')");
-  assert.equal(p.run('S.uid'), 'b');
-  assert.equal(p.run('PLAYING_UID'), 'a');
-  assert.equal(p.run('PLAY_ITEM.uid'), 'a');
+  assert.equal(p.run('viewed.song.uid'), 'b');
+  assert.equal(p.run('playing.uid'), 'a');
+  assert.equal(p.run('playing.item.uid'), 'a');
   assert.match(p.document.getElementById('ttl').textContent, /A song/);
   assert.equal(p.document.getElementById('backplaying').hidden, false);
 });
 
-test('second-row follows view only when viewing the playing song', () => {
-  const p = player();
-  p.run(`window.NH.PLS=[{id:'x',items:[
+test('second-row follows view only when viewing the playing song', async () => {
+  const p = await player();
+  p.run(`library.lists=[{id:'x',items:[
     {uid:'a',title:'A',artist:'x'},
     {uid:'b',title:'B',artist:'x'},
-    {uid:'c',title:'C',artist:'x'}]}]; SEL_LIST='x';`);
+    {uid:'c',title:'C',artist:'x'}]}]; library.selectedList='x';`);
   // 查看 B，播放 A：只切音频，不改查看
-  p.run(`S={idx:'1',uid:'b',title:'B',artist:'x',lines:[]}; PLAYING_UID='a';
-         window.NH.load=()=>{ window.NH._loaded=true; return Promise.resolve(true); };
-         window.NH._loaded=false; stepSong(1);`);
-  assert.equal(p.run('S.uid'), 'b');
-  assert.equal(p.run('PLAYING_UID'), 'b');
-  assert.equal(p.run('window.NH._loaded'), false);
+  p.run(`viewed.song={idx:'1',uid:'b',title:'B',artist:'x',lines:[]}; playing.uid='a';
+         load=()=>{ globalThis._loaded=true; return Promise.resolve(true); };
+         globalThis._loaded=false; stepSong(1);`);
+  assert.equal(p.run('viewed.song.uid'), 'b');
+  assert.equal(p.run('playing.uid'), 'b');
+  assert.equal(p.run('globalThis._loaded'), false);
   // 查看 A，播放 A：跟随切歌
-  p.run(`S={idx:'0',uid:'a',title:'A',artist:'x',lines:[]}; PLAYING_UID='a';
-         window.NH._loaded=false; stepSong(1);`);
-  assert.equal(p.run('window.NH._loaded'), true);
+  p.run(`viewed.song={idx:'0',uid:'a',title:'A',artist:'x',lines:[]}; playing.uid='a';
+         globalThis._loaded=false; stepSong(1);`);
+  assert.equal(p.run('globalThis._loaded'), true);
 });
 
 test('transport seek works while viewing another song', async () => {
-  const p = player();
-  p.run(`S={idx:'1',uid:'b',title:'B',artist:'x',lines:[]};
-         PLAYING_UID='a'; window.NH.au._duration=10; window.NH.au._ready=4;
-         window.NH.au._url='/audio/a';`);
-  await p.run('window.NH.playback.seekSong(5)');
-  assert.equal(p.run('window.NH.au.currentTime'), 5);
-  assert.equal(p.run('S.uid'), 'b');
+  const p = await player();
+  p.run(`viewed.song={idx:'1',uid:'b',title:'B',artist:'x',lines:[]};
+         playing.uid='a'; audio._duration=10; audio._ready=4;
+         audio._url='/audio/a';`);
+  await p.run('controller.seekSong(5)');
+  assert.equal(p.run('audio.currentTime'), 5);
+  assert.equal(p.run('viewed.song.uid'), 'b');
 });
 
 test('failed play mode persistence rolls back', async () => {
-  const p = player();
-  p.run("window.NH.api=()=>Promise.resolve({ok:false,error:'disk'}); setPlayMode('one', true);");
+  const p = await player();
+  p.run("api=()=>Promise.resolve({ok:false,error:'disk'}); setPlayMode('one', true);");
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(p.run('playMode'), 'list');
+  assert.equal(p.run('playing.mode'), 'list');
   assert.match(p.run('messages.at(-1)'), /disk/);
 });
 
-test('playTarget reports missing target', () => {
-  const p = player();
-  p.run("window.NH.done=(m)=>window.NH._msg=m; playTarget('missing-uid')");
-  assert.equal(p.run('window.NH._msg'), '歌曲不可用');
+test('playTarget reports missing target', async () => {
+  const p = await player();
+  p.run("done=(m)=>globalThis._msg=m; playTarget('missing-uid')");
+  assert.equal(p.run('globalThis._msg'), '歌曲不可用');
 });
 
-test('editor follows normal-view line by lid or nearest time', () => {
-  const p = player();
+test('editor follows normal-view line by lid or nearest time', async () => {
+  const p = await player();
   assert.equal(p.run("editorRowIndex({lid:'l20'},[{lid:'l1'},{lid:'l20'}])"), 1);
   assert.equal(p.run("editorRowIndex({t:9.5},[{t:1},{t:8},{t:10}])"), 2);
   assert.equal(p.run("editorRowIndex({t:100},[{t:1},{t:2}])"), 1);
 });
 
 test('replace does not overwrite when draft save fails', async () => {
-  const p = player();
-  p.run(`VIEW_MODE='lrc'; S={idx:'0',uid:'u1',title:'X',version:'v',lines:[]};
-         EROWS=[{t:1,text:'draft',trans:''}]; EDIRTY=true; LRC_VERSION='v';`);
-  const replacing = p.run(`replaceLrc({action:'import_lrc',uid:'u1',text:'[00:02.00]new'},'导入中…',
+  const p = await player();
+  p.run(`viewed.mode='lrc'; viewed.song={idx:'0',uid:'u1',title:'X',version:'v',lines:[]};
+         draft.rows=[{t:1,text:'draft',trans:''}]; draft.dirty=true; draft.baseVersion='v';`);
+  const replacing = p.run(`replaceLrc({action:'import_lrc',uid:viewed.song.uid,text:'[00:02.00]new'},'导入中…',
                     ()=>'ok')`);
   assert.equal(p.calls[0]?.path, '/api/lrc');
   assert.equal(p.calls[0].body.action, 'save_rows');
   p.requests[0].resolve({ok:false,error:'disk'});
   await replacing;
   assert.equal(p.calls.length, 1);          // 没有发起 import
-  assert.equal(p.run('EDIRTY'), true);
+  assert.equal(p.run('draft.dirty'), true);
 });
 
 test('openLrcEditor keeps draft when pre-open save fails', async () => {
-  const p = player();
-  p.run(`VIEW_MODE='lrc'; S={idx:'0',uid:'u1',title:'X',version:'v',lines:[]};
-         EROWS=[{t:1,text:'draft',trans:''}]; EDIRTY=true; LRC_VERSION='v';`);
+  const p = await player();
+  p.run(`viewed.mode='lrc'; viewed.song={idx:'0',uid:'u1',title:'X',version:'v',lines:[]};
+         draft.rows=[{t:1,text:'draft',trans:''}]; draft.dirty=true; draft.baseVersion='v';`);
   const opening = p.run('openLrcEditor(true)');
   assert.equal(p.calls[0].body.action, 'save_rows');
   p.requests[0].resolve({ok:false,error:'disk'});
   await opening;
   assert.equal(p.calls.length, 1);
-  assert.equal(p.run('EROWS[0].text'), 'draft');
-  assert.equal(p.run('EDIRTY'), true);
+  assert.equal(p.run('draft.rows[0].text'), 'draft');
+  assert.equal(p.run('draft.dirty'), true);
 });
 
 test('conflict keeps draft dirty and pauses automatic retry', async () => {
-  const p = player();
-  p.run("LRC_VERSION='v1'");
+  const p = await player();
+  p.run("draft.baseVersion='v1'");
   p.edit('draft');
   const saving = p.run('saveLrc(true)');
   p.requests[0].resolve({ok:false, conflict:true, error:'歌词已更新'});
   assert.equal(await saving, false);
-  assert.equal(p.run('EDIRTY'), true);
-  assert.equal(p.run('LRC_CONFLICT'), true);
+  assert.equal(p.run('draft.dirty'), true);
+  assert.equal(p.run('draft.conflict'), true);
 });
 
 test('conflict reload discards local draft after confirmation', async () => {
-  const p = player();
-  p.run("VIEW_MODE='lrc'; EDIRTY=true; LRC_CONFLICT=true; window.NH.uiLrcConflict=async()=>'reload';");
+  const p = await player();
+  p.run("viewed.mode='lrc'; draft.dirty=true; draft.conflict=true; uiLrcConflict=async()=>'reload';");
   assert.equal(await p.run('resolveLrcConflict(false)'), true);
-  assert.equal(p.run('EDIRTY'), false);
-  assert.equal(p.run('LRC_CONFLICT'), false);
+  assert.equal(p.run('draft.dirty'), false);
+  assert.equal(p.run('draft.conflict'), false);
+});
+
+test('a failed conflict reload preserves the local draft and its base version', async () => {
+  const p = await player();
+  p.run("draft.dirty=true; draft.conflict=true; draft.baseVersion='base'; uiLrcConflict=async()=>'reload'");
+  const resolving = p.run('resolveLrcConflict()');
+  await nextTurn();
+  p.requests[0].resolve({ok:false, error:'unavailable'});
+  assert.equal(await resolving, false);
+  assert.equal(p.run('draft.rows[0].text'), 'original');
+  assert.equal(p.run('draft.dirty'), true);
+  assert.equal(p.run('draft.conflict'), true);
+  assert.equal(p.run('draft.baseVersion'), 'base');
 });
 
 test('conflict overwrite loads new version then saves local rows', async () => {
-  const p = player();
-  p.run(`VIEW_MODE='lrc'; S={idx:'0',uid:'u1',title:'X',version:'v1',lines:[]};
-         EROWS=[{t:1,text:'local',trans:''}]; EDIRTY=true; LRC_VERSION='v1';
-         LRC_CONFLICT=true; window.NH.uiLrcConflict=async()=>true;`);
+  const p = await player();
+  p.run(`viewed.mode='lrc'; viewed.song={idx:'0',uid:'u1',title:'X',version:'v1',lines:[]};
+         draft.rows=[{t:1,text:'local',trans:''}]; draft.dirty=true; draft.baseVersion='v1';
+         draft.conflict=true; uiLrcConflict=async()=>true;`);
   const resolving = p.run('resolveLrcConflict(false)');
   await nextTurn();
   p.requests[0].resolve({ok:true, version:'v2'});
@@ -841,26 +1002,26 @@ test('conflict overwrite loads new version then saves local rows', async () => {
   await nextTurn();
   p.requests[2].resolve({ok:true, version:'v3'});
   assert.equal(await resolving, true);
-  assert.equal(p.run('LRC_VERSION'), 'v3');
-  assert.equal(p.run('EDIRTY'), false);
-  assert.equal(p.run('EROWS[0].text'), 'local');
+  assert.equal(p.run('draft.baseVersion'), 'v3');
+  assert.equal(p.run('draft.dirty'), false);
+  assert.equal(p.run('draft.rows[0].text'), 'local');
   assert.deepEqual(p.calls.map(call => call.body.action), ['load', 'snapshot', 'save_rows']);
 });
 
 test('openLrcEditor keeps edits made while its request is in flight', async () => {
-  const p = player();
-  p.run(`VIEW_MODE='lrc'; S={idx:'0',uid:'u1',title:'X',version:'v',lines:[]};
-         EROWS=[{t:1,text:'before',trans:''}]; EDIRTY=false;`);
+  const p = await player();
+  p.run(`viewed.mode='lrc'; viewed.song={idx:'0',uid:'u1',title:'X',version:'v',lines:[]};
+         draft.rows=[{t:1,text:'before',trans:''}]; draft.dirty=false;`);
   const opening = p.run('openLrcEditor(true)');
   p.edit('during');
   p.requests[0].resolve({ok:true, version:'v2', rows:[{kind:'lyric',t:1,text:'server',trans:''}]});
   assert.equal(await opening, false);
-  assert.equal(p.run('EROWS[0].text'), 'during');
-  assert.equal(p.run('EDIRTY'), true);
+  assert.equal(p.run('draft.rows[0].text'), 'during');
+  assert.equal(p.run('draft.dirty'), true);
 });
 
-test('merging into an empty row falls back to the right row time', () => {
-  const p = player();
+test('merging into an empty row falls back to the right row time', async () => {
+  const p = await player();
   const r = p.run(`(() => {
     const cases = [
       [{t:null,text:''},{t:2,text:'君'}],
@@ -873,10 +1034,10 @@ test('merging into an empty row falls back to the right row time', () => {
   assert.equal(JSON.stringify(r), JSON.stringify([2, 1, null, 0]));
 });
 
-test('time order guards reject out-of-order values', () => {
-  const p = player();
+test('time order guards reject out-of-order values', async () => {
+  const p = await player();
   const r = p.run(`(() => {
-    EROWS=[{t:1,text:'a'},{t:5,text:'b'},{t:10,text:'c'}];
+    draft.rows=[{t:1,text:'a'},{t:5,text:'b'},{t:10,text:'c'}];
     return {
       ok: timeFitsRow(1,3),
       low: timeFitsRow(1,0),
@@ -894,41 +1055,41 @@ test('time order guards reject out-of-order values', () => {
   assert.equal(r.tailBad, false);
 });
 
-test('redo clears the text edit cursor', () => {
-  const p = player();
-  p.run(`EROWS=[{t:1,text:'old'}];
-    UNDO=[JSON.stringify([{t:2,text:'undo'}])];
-    REDO=[JSON.stringify([{t:3,text:'redo'}])];
-    TEXT_EDIT_ROW=0; redo();`);
-  assert.equal(p.run('TEXT_EDIT_ROW'), null);
+test('redo clears the text edit cursor', async () => {
+  const p = await player();
+  p.run(`draft.rows=[{t:1,text:'old'}];
+    draft.undo=[JSON.stringify([{t:2,text:'undo'}])];
+    draft.redo=[JSON.stringify([{t:3,text:'redo'}])];
+    draft.textEditRow=0; redo();`);
+  assert.equal(p.run('draft.textEditRow'), null);
 });
 
-test('translation edits are undoable and default column is on', () => {
-  const p = player();
-  assert.equal(p.run('TRANS_EDIT'), true);
-  p.run(`EROWS=[{t:1,text:'君',trans:'old'}]; UNDO=[]; REDO=[]; TEXT_EDIT_ROW=null;
+test('translation edits are undoable and default column is on', async () => {
+  const p = await player();
+  assert.equal(p.run('draft.translation'), true);
+  p.run(`draft.rows=[{t:1,text:'君',trans:'old'}]; draft.undo=[]; draft.redo=[]; draft.textEditRow=null;
     updateTransRow({dataset:{i:0}, value:'new'});
     updateTransRow({dataset:{i:0}, value:'newer'});`);
-  assert.equal(p.run('EROWS[0].trans'), 'newer');
-  assert.equal(p.run('UNDO.length'), 1);
+  assert.equal(p.run('draft.rows[0].trans'), 'newer');
+  assert.equal(p.run('draft.undo.length'), 1);
 });
 
-test('redo clamps the selected row to the restored row count', () => {
-  const p = player();
-  p.run(`EROWS=[{t:1,text:'a'},{t:2,text:'b'},{t:3,text:'c'}];
-    ESEL=2; REDO=[JSON.stringify([{t:1,text:'only'}])];
+test('redo clamps the selected row to the restored row count', async () => {
+  const p = await player();
+  p.run(`draft.rows=[{t:1,text:'a'},{t:2,text:'b'},{t:3,text:'c'}];
+    draft.selected=2; draft.redo=[JSON.stringify([{t:1,text:'only'}])];
     redo();`);
-  assert.equal(p.run('ESEL'), 0);
+  assert.equal(p.run('draft.selected'), 0);
 });
 
-test('rendering the table clears the text edit cursor', () => {
-  const p = player();
-  p.run("EROWS=[{t:1,text:'old'}]; TEXT_EDIT_ROW=0; renderLrcTable();");
-  assert.equal(p.run('TEXT_EDIT_ROW'), null);
+test('rendering the table clears the text edit cursor', async () => {
+  const p = await player();
+  p.run("draft.rows=[{t:1,text:'old'}]; draft.textEditRow=0; renderLrcTable();");
+  assert.equal(p.run('draft.textEditRow'), null);
 });
 
-test('B returns to the playing song only when the back button is visible', () => {
-  const p = player();
+test('B returns to the playing song only when the back button is visible', async () => {
+  const p = await player();
   const back = p.document.getElementById('backplaying');
   let clicked = 0;
   back.click = () => { clicked++; };
@@ -940,22 +1101,22 @@ test('B returns to the playing song only when the back button is visible', () =>
   assert.equal(clicked, 1);
 });
 
-test('key shortcuts are no-op without playback', () => {
-  const p = player();
-  p.run("PLAYING_UID=null; PLAY_ITEM=null;");
+test('key shortcuts are no-op without playback', async () => {
+  const p = await player();
+  p.run("playing.uid=null; playing.item=null;");
   p.dispatch('keydown', {target:{tagName:'BODY'}, key:'=', code:'Equal', preventDefault(){}});
   assert.equal(p.calls.length, 0);
 });
 
 test('shortcut help contains the key controls', () => {
-  const src = readFileSync(join(staticDir, '40-shortcuts.js'), 'utf8');
+  const src = readFileSync(join(staticDir, 'shortcuts.js'), 'utf8');
   assert.match(src, /降 \/ 升 key/);
   assert.match(src, /k\('-'\)/);
 });
 
-test('Cmd+S on the lyrics page persists cache lyrics and updates version', async () => {
-  const p = player();
-  p.run("S={uid:'u0',version:'old'}; PLAYING_UID='playing'; VIEW_MODE='normal'; LRC_VERSION=null; globalThis.reloaded=false; load=async()=>{globalThis.reloaded=true; return true;}");
+test('Cmd+viewed.song on the lyrics page persists cache lyrics and updates version', async () => {
+  const p = await player();
+  p.run("viewed.song={uid:'u0',version:'old'}; playing.uid='playing'; viewed.mode='normal'; draft.baseVersion='draft-base'; globalThis.reloaded=false; load=async()=>{globalThis.reloaded=true; return true;}");
   p.dispatch('keydown', {target:{tagName:'BUTTON'}, metaKey:true, key:'s', preventDefault(){}});
   assert.equal(p.calls[0].path, '/api/lrc');
   assert.equal(p.calls[0].body.action, 'persist');
@@ -963,15 +1124,15 @@ test('Cmd+S on the lyrics page persists cache lyrics and updates version', async
   assert.equal(p.calls[0].body.uid, 'u0');
   p.requests[0].resolve({ok:true, version:'v2'});
   await nextTurn();
-  assert.equal(p.run('S.version'), 'v2');
-  assert.equal(p.run('LRC_VERSION'), 'v2');
+  assert.equal(p.run('viewed.song.version'), 'v2');
+  assert.equal(p.run('draft.baseVersion'), 'draft-base');
   assert.equal(p.run('globalThis.reloaded'), true);
   assert.match(p.run('messages.at(-1)'), /歌词已保存/);
 });
 
-test('Cmd+S on the lyrics page reports an existing nhlrc', async () => {
-  const p = player();
-  p.run("S={uid:'u0',version:'v1'}; VIEW_MODE='normal'; LRC_VERSION='v1'; globalThis.reloaded=false; load=async()=>{globalThis.reloaded=true; return true;}");
+test('Cmd+viewed.song on the lyrics page reports an existing nhlrc', async () => {
+  const p = await player();
+  p.run("viewed.song={uid:'u0',version:'v1'}; viewed.mode='normal'; draft.baseVersion='v1'; globalThis.reloaded=false; load=async()=>{globalThis.reloaded=true; return true;}");
   p.dispatch('keydown', {target:{tagName:'BODY'}, metaKey:true, key:'s', preventDefault(){}});
   p.requests[0].resolve({ok:true, already:true, version:'v1'});
   await nextTurn();
@@ -981,8 +1142,8 @@ test('Cmd+S on the lyrics page reports an existing nhlrc', async () => {
 });
 
 test('persist conflict reloads the viewed song instead of overwriting', async () => {
-  const p = player();
-  p.run("S={uid:'u0',version:'old'}; VIEW_MODE='normal'; LRC_VERSION=null; globalThis.reloaded=false; load=async()=>{globalThis.reloaded=true; return true;}");
+  const p = await player();
+  p.run("viewed.song={uid:'u0',version:'old'}; viewed.mode='normal'; draft.baseVersion=null; globalThis.reloaded=false; load=async()=>{globalThis.reloaded=true; return true;}");
   p.dispatch('keydown', {target:{tagName:'BODY'}, metaKey:true, key:'s', preventDefault(){}});
   p.requests[0].resolve({ok:false, conflict:true, error:'lyrics changed'});
   await nextTurn();
@@ -990,8 +1151,8 @@ test('persist conflict reloads the viewed song instead of overwriting', async ()
   assert.match(p.run('messages.at(-1)'), /重新加载/);
 });
 
-test('client error reporting uses the shared dedupe map', () => {
-  const p = player();
+test('client error reporting uses the shared dedupe map', async () => {
+  const p = await player();
   const before = p.calls.length;
   p.run("reportClientError('probe', 'boom')");
   assert.equal(p.calls.length, before + 1);
@@ -1000,16 +1161,16 @@ test('client error reporting uses the shared dedupe map', () => {
   assert.equal(p.calls.length, before + 1);
 });
 
-test('1.25 is not clamped by the hidden range step', () => {
-  const p = player();
+test('1.25 is not clamped by the hidden range step', async () => {
+  const p = await player();
   p.run("setSpeedUI(1.25, false)");
   assert.equal(p.run("document.getElementById('rate').step"), 'any');
   assert.equal(p.run("document.getElementById('rate').value"), '1.25');
   assert.equal(p.run("document.getElementById('speedpick').textContent"), '1.25×');
 });
 
-test('speed choices use one canonical 10 percent list', () => {
-  const p = player();
+test('speed choices use one canonical 10 percent list', async () => {
+  const p = await player();
   assert.equal(p.run('JSON.stringify(SPEED_VALUES)'),
     JSON.stringify([1.25,1.2,1.1,1.0,0.9,0.8,0.7,0.6,0.5]));
   assert.equal(p.run('speedLabel(1.25)'), '1.25×');
@@ -1018,9 +1179,9 @@ test('speed choices use one canonical 10 percent list', () => {
   assert.equal(p.run('speedLabel(0.5)'), '0.5×');
 });
 
-test('speed shortcut follows canonical list endpoints', () => {
-  const p = player();
-  p.run("PLAYING_UID='u0'; PLAY_ITEM={uid:'u0'}; document.getElementById('rate').value='1.2';");
+test('speed shortcut follows canonical list endpoints', async () => {
+  const p = await player();
+  p.run("playing.uid='u0'; playing.item={uid:'u0'}; document.getElementById('rate').value='1.2';");
   p.dispatch('keydown', {target:{tagName:'BODY'}, key:']', preventDefault(){}});
   assert.equal(Number(p.run("document.getElementById('rate').value")), 1.25);
   p.dispatch('keydown', {target:{tagName:'BODY'}, key:']', preventDefault(){}});
@@ -1030,153 +1191,17 @@ test('speed shortcut follows canonical list endpoints', () => {
   assert.equal(Number(p.run("document.getElementById('rate').value")), 0.5);
 });
 
-test('audio engine errors surface a message and a client log', () => {
-  const p = player();
-  p.run("S={uid:'u0',title:'A'}; PLAYING_UID='u0'; PLAY_ITEM={uid:'u0',title:'A'};");
-  p.run("window.NH.au._emit('error')");
+test('audio engine errors surface a message and a client log', async () => {
+  const p = await player();
+  p.run("viewed.song={uid:'u0',title:'A'}; playing.uid='u0'; playing.item={uid:'u0',title:'A'};");
+  p.run("audio._emit('error')");
   assert.match(p.run('messages.at(-1)'), /音频读取失败/);
   assert.equal(p.calls.at(-1).path, '/api/log');
 });
 
-test('moveTargets excludes the source playlist', () => {
-  const p = player();
-  p.run("window.NH.PLS=[{id:'a',name:'A',items:[]},{id:'b',name:'B',items:[]}]");
-  assert.equal(p.run("moveTargets('a').map(g=>g.id).join(',')"), 'b');
-});
-
-test('moveSongs sends entries_move, uses moved count and clears selection', async () => {
-  const p = player();
-  p.run("window.NH.PLS=[{id:'a',name:'A',items:[{uid:'u1'}]},{id:'b',name:'B',items:[]}]; SELU=new Set(['u1']); SEL_LIST='a'; SEL_ANCHOR='u1';");
-  const at=p.calls.length;
-  const pending=p.run("moveSongs('a',['u1'],{id:'b',name:'B'})");
-  p.requests[at].resolve({ok:true,moved:1,lists:[
-    {id:'a',name:'A',items:[]},
-    {id:'b',name:'B',items:[{uid:'u1'}]}
-  ]});
-  await pending;
-  assert.deepEqual(p.calls[at].body, {action:'entries_move',from:'a',to:'b',uids:['u1']});
-  assert.equal(p.run('SELU.size'), 0);
-  assert.match(p.run('messages.join("|")'), /已移动 1 首/);
-});
-
-test('moveSongs keeps selection when the API reports failure', async () => {
-  const p = player();
-  p.run("window.NH.PLS=[{id:'a',name:'A',items:[{uid:'u1'}]},{id:'b',name:'B',items:[]}]; SELU=new Set(['u1']); SEL_LIST='a'; SEL_ANCHOR='u1';");
-  const at=p.calls.length;
-  const pending=p.run("moveSongs('a',['u1'],{id:'b',name:'B'})");
-  p.requests[at].resolve({ok:false,error:'移动失败'});
-  await pending;
-  assert.equal(p.run('SELU.size'), 1);
-  assert.match(p.run('messages.join("|")'), /移动失败/);
-});
-
-test('moveSongs keeps selection when the backend moved nothing', async () => {
-  const p = player();
-  p.run("window.NH.PLS=[{id:'a',name:'A',items:[{uid:'u1'}]},{id:'b',name:'B',items:[]}]; SELU=new Set(['u1']); SEL_LIST='a'; SEL_ANCHOR='u1';");
-  const at=p.calls.length;
-  const pending=p.run("moveSongs('a',['u1'],{id:'b',name:'B'})");
-  p.requests[at].resolve({ok:true,moved:0,lists:[
-    {id:'a',name:'A',items:[{uid:'u1'}]},
-    {id:'b',name:'B',items:[]}
-  ]});
-  await pending;
-  assert.equal(p.run('SELU.size'), 1);
-  assert.match(p.run('messages.join("|")'), /没有可移动的歌曲/);
-});
-
-test('viewed song gets a viewing marker and playing marker stays exclusive', () => {
-  const p = player();
-  p.run("window.NH.S={uid:'u1'}; window.NH.PLAYING_UID='u2'; window.NH.OPEN=new Set(['x']); window.NH.PLS=[{id:'x',name:'X',items:[{uid:'u1',idx:'1',orig:'viewed',title:'viewed',artist:'a'},{uid:'u2',idx:'2',orig:'playing',title:'playing',artist:'b'}]}]; renderList();");
-  const html=p.document.getElementById('list').innerHTML;
-  assert.match(html, /data-u="u1"[^>]*data-viewing="1"/);
-  assert.match(html, /data-u="u2"[^>]*data-playing="1"/);
-  assert.match(html, /data-u="u2"[^>]*data-viewing=""/);
-});
-
-function fakePlaylist(rows, head) {
-  return {
-    dataset: {id: 'a'},
-    querySelectorAll(sel) { return sel === '.it' ? rows : []; },
-    querySelector(sel) { return sel === '.plh' ? head : null; }
-  };
-}
-
-function fakeRow(uid, focused) {
-  return {dataset: {u: uid}, focus() { focused.push(uid); },
-          scrollIntoView() {}};
-}
-
-test('nextVisibleUid picks the following row, then the previous row', () => {
-  const p = player();
-  const focused=[];
-  const rows=[fakeRow('a',focused),fakeRow('b',focused),fakeRow('c',focused),fakeRow('d',focused)];
-  const pl=fakePlaylist(rows,null);
-  p.document.querySelectorAll=sel=>sel==='.pl'?[pl]:[];
-  assert.equal(p.run("window.NH.nextVisibleUid('a',['b','c'])"), 'd');
-  assert.equal(p.run("window.NH.nextVisibleUid('a',['c','d'])"), 'b');
-});
-
-test('nextVisibleUid only considers visible rows', () => {
-  const p = player();
-  const focused=[];
-  const rows=[fakeRow('a',focused),fakeRow('c',focused),fakeRow('d',focused)];
-  const pl=fakePlaylist(rows,null);
-  p.document.querySelectorAll=sel=>sel==='.pl'?[pl]:[];
-  assert.equal(p.run("window.NH.nextVisibleUid('a',['a'])"), 'c');
-});
-
-test('focusAfterListChange focuses the next row', () => {
-  const p = player();
-  const focused=[];
-  const rows=[fakeRow('a',focused),fakeRow('b',focused)];
-  const pl=fakePlaylist(rows,{focus(){focused.push('head');},hasAttribute(){return false;},setAttribute(){},scrollIntoView(){}});
-  p.document.querySelectorAll=sel=>sel==='.pl'?[pl]:[];
-  p.run("window.NH.focusAfterListChange('a','b')");
-  assert.equal(focused.at(-1), 'b');
-});
-
-test('focusAfterListChange falls back to the source playlist header', () => {
-  const p = player();
-  const focused=[];
-  const head={focus(){focused.push('head');},hasAttribute(){return true;},setAttribute(){},scrollIntoView(){}};
-  const pl=fakePlaylist([],head);
-  p.document.querySelectorAll=sel=>sel==='.pl'?[pl]:[];
-  p.run("window.NH.focusAfterListChange('a',null)");
-  assert.equal(focused.at(-1), 'head');
-});
-
-test('late move response does not steal focus after a user focus change', async () => {
-  const p = player();
-  const focused=[];
-  const rows=[fakeRow('a',focused),fakeRow('b',focused)];
-  const pl=fakePlaylist(rows,{focus(){focused.push('head');},hasAttribute(){return true;},setAttribute(){},scrollIntoView(){}});
-  p.document.querySelectorAll=sel=>sel==='.pl'?[pl]:[];
-  p.run("window.NH.PLS=[{id:'a',name:'A',items:[{uid:'a'},{uid:'b'}]},{id:'b',name:'B',items:[]}];");
-  const at=p.calls.length;
-  const pending=p.run("moveSongs('a',['a'],{id:'b',name:'B'})");
-  p.dispatch('focusin',{target:{closest:()=> '#songctx'}});
-  p.requests[at].resolve({ok:true,moved:1,lists:[
-    {id:'a',name:'A',items:[{uid:'b'}]},
-    {id:'b',name:'B',items:[{uid:'a'}]}
-  ]});
-  await pending;
-  assert.equal(focused.length, 0);
-});
-
-test('playlist rendering escapes remote and user text', () => {
-  const p = player();
-  p.run("PLS=[{id:'<img>',name:'<b>list</b>',items:[{idx:0,uid:'<u>',orig:'<img src=x>',title:'<b>title</b>',artist:'&',has_lyric:false}]}]; OPEN=new Set(); SELECTED=null; PLAYING_UID=null;");
-  p.run('renderList()');
-  const html = p.document.getElementById('list').innerHTML;
-  assert.equal(html.includes('<img'), false);
-  assert.match(html, /&lt;img/);
-  assert.match(html, /&lt;b&gt;list&lt;\/b&gt;/);
-  assert.match(html, /&amp;/);
-});
-
-test('native loop button passes current position as lead-in', () => {
-  const p = player();
-  p.run("VIEW_MODE='normal'; S={uid:'u0'}; PLAYING_UID='u0'; LINES=[{t:2,text:'a'},{t:4,text:'b'}]; loop=true; LOOP_ROW=0; window.NH.au._playing=true; window.NH.au._current=2.5; window.NH.au._duration=10; window.NH.au._src='';");
-  p.run("window.NH.au.setLoop=(a,b,c)=>{window.__loop=[a,b,c]; return Promise.resolve(true);}; syncNativeLoop();");
+test('native loop button passes current position as lead-in', async () => {
+  const p = await player();
+  p.run("viewed.mode='normal'; viewed.song={uid:'u0'}; playing.uid='u0'; viewed.lines=[{t:2,text:'a'},{t:4,text:'b'}]; playing.loop=true; playing.loopRow=0; audio._playing=true; audio._current=2.5; audio._duration=10; audio._src='';");
+  p.run("audio.setLoop=(a,b,c)=>{window.__loop=[a,b,c]; return Promise.resolve(true);}; syncNativeLoop();");
   assert.equal(p.run('JSON.stringify(window.__loop)'), '[2,4,2.5]');
 });
