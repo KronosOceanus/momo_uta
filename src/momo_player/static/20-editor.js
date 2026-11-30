@@ -4,7 +4,7 @@
 const NH = window.NH || (window.NH = {});
 const lrcFmt = NH.lrcFmt, lrcParse = NH.lrcParse;
 const newLid = NH.newLid, newRowId = NH.newRowId, rowKind = NH.rowKind, sliceTokens = NH.sliceTokens;
-const ensureLid = NH.ensureLid, splitRow = NH.splitRow, mergeRows = NH.mergeRows;
+const ensureLid = NH.ensureLid, splitRow = NH.splitRow, mergeRows = NH.mergeRows, editorRowIndex = NH.editorRowIndex;
 // 播放器 · LRC 编辑表格
 
 // ── LRC 编辑表格 ────────────────────────────────
@@ -310,24 +310,6 @@ function lrcText(){
     const stamp=lrcFmt(r.t);
     return `${stamp ? `[${stamp}]` : ''}${r.text||''}`;
   }).join('\n')+'\n';
-}
-
-function editorRowIndex(line, rows){
-  if(!line || !Array.isArray(rows) || !rows.length) return 0;
-  if(line.lid){
-    const byLid=rows.findIndex(r=>r && r.lid===line.lid);
-    if(byLid>=0) return byLid;
-  }
-  if(line.t!==null && line.t!==undefined){
-    let best=-1, dist=Infinity;
-    rows.forEach((r,i)=>{
-      if(!r || r.t===null || r.t===undefined) return;
-      const d=Math.abs(+r.t - +line.t);
-      if(d<dist){ dist=d; best=i; }
-    });
-    if(best>=0) return best;
-  }
-  return 0;
 }
 
 async function openLrcEditor(entering=false, opts={}){
@@ -958,7 +940,7 @@ function paint2(n){
   if(el2)el2.scrollIntoView({block:'center'});
 }
 
-Object.assign(NH, {persistCurrentLyrics, editorRowIndex, timeFitsRow, timeFitsInsert, updateTextRow, updateTransRow, saveBeforeReplace, resolveLrcConflict, reloadLrcFromServer, overwriteLrc, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow,  mergeSavedIds, lrcPayload, saveLrc, flushLrc, undo, redo, lrcText, openLrcEditor, rowHtml, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit, renderSide, paint2});
+Object.assign(NH, {persistCurrentLyrics, timeFitsRow, timeFitsInsert, updateTextRow, updateTransRow, saveBeforeReplace, resolveLrcConflict, reloadLrcFromServer, overwriteLrc, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow,  mergeSavedIds, lrcPayload, saveLrc, flushLrc, undo, redo, lrcText, openLrcEditor, rowHtml, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit, renderSide, paint2});
 NH.editor = NH.editor || {};
 NH.editor.init = () => { initEditorState(); syncTransBtn(); syncModes(); };
 })();
