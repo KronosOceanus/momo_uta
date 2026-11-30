@@ -288,18 +288,18 @@ async function waitJob(id, onState, opts = {}){
 async function loadWave(force){
   if(!NH.S) return;
   if(!force && NH.WAVE) return;
-  const uid=NH.S.uid, seq=NH.track('wave');
+  const uid=NH.S.uid, seq=NH.session.begin('wave');
   NH.WAVE=null;
   try{
     const src=(NH.VSTAT && NH.VSTAT.state==='done' && NH.VSTAT.has_vocals) ? '?src=vocals' : '';
     const d=await api('/api/wave/'+encodeURIComponent(uid)+src);
-    if(!NH.isCurrent('wave',seq) || !NH.S || String(NH.S.uid)!==String(uid)) return;
+    if(!NH.session.isCurrent('wave',seq) || !NH.S || String(NH.S.uid)!==String(uid)) return;
     if(d.error){ document.getElementById('wavehint').textContent='无法生成波形：'+d.error; return; }
     NH.WAVE=d;
     updateWaveHint();
     drawWave();
   }catch(e){
-    if(!NH.isCurrent('wave',seq) || !NH.S || String(NH.S.uid)!==String(uid)) return;
+    if(!NH.session.isCurrent('wave',seq) || !NH.S || String(NH.S.uid)!==String(uid)) return;
     document.getElementById('wavehint').textContent='波形加载失败';
   }
 }
@@ -397,7 +397,7 @@ function syncVocalStatus(d){
 async function load(ref, autoplay, nextMode){
   if(NH.LRC_REPLACING) return false;
   clearToast();                                   // 换歌前不留下上一首的提示
-  const request=NH.track('load');
+  const request=NH.session.begin('load');
   NH.viewDispatch({type:'LOAD_START', idx:ref, request});
   NH.syncModes?.();
   const editing=NH.VIEW_MODE==='lrc';
@@ -414,26 +414,26 @@ async function load(ref, autoplay, nextMode){
     if(editing){
       NH.setLrcLocked(true);
       if(!await NH.flushLrc()) return false;
-      if(!NH.isCurrent('load',request)) return false;
+      if(!NH.session.isCurrent('load',request)) return false;
     }
     d=await api('/api/song/'+encodeURIComponent(ref));
-    if(!NH.isCurrent('load',request)) return false;
+    if(!NH.session.isCurrent('load',request)) return false;
     NH.LRC_VERSION = d.version || 'none';
     NH.syncLyricMark(d.uid, !!(d.lines && d.lines.length) && !d.disabled);
     NH.markShufflePlayed?.(d.uid);
   }catch(e){
-    if(NH.isCurrent('load',request)){
+    if(NH.session.isCurrent('load',request)){
       NH.viewDispatch({type:'LOAD_FAILED', idx:ref, request, error:e.message});
       NH.syncModes?.();
       done('加载歌曲失败：'+e.message);
     }
     return false;
   }finally{
-    if(editing && NH.isCurrent('load',request)) NH.setLrcLocked(false);
+    if(editing && NH.session.isCurrent('load',request)) NH.setLrcLocked(false);
   }
   if(NH.loop && (NH.PLAYING_UID===null || String(NH.PLAYING_UID)!==String(d.uid))) NH.closeLineLoop?.();
   const changedSong=!NH.S || String(NH.S.uid)!==String(d.uid);
-  if(changedSong) NH.track('wave');   // 旧波形请求作废
+  if(changedSong) NH.session.begin('wave');   // 旧波形请求作废
   if(changedSong){ NH.VSTAT=null; NH.VSTAT_IDX=null; NH.paintVStatus?.(); }
   if(changedSong || nextMode!==undefined){
     NH.VIEW_MODE=nextMode || 'normal';
@@ -473,20 +473,20 @@ async function load(ref, autoplay, nextMode){
       jobId=job.id;
       const st=await waitJob(jobId, null, {
         timeoutMs: JOB.match_timeout_ms || 60000,
-        isCurrent: () => NH.isCurrent('load',request),
+        isCurrent: () => NH.session.isCurrent('load',request),
       });
-      if(!NH.isCurrent('load',request)) return false;
+      if(!NH.session.isCurrent('load',request)) return false;
       if(st.state==='failed' || st.state==='canceled')
         throw new Error(st.error || (st.state==='canceled' ? '匹配已取消' : '匹配失败'));
       d2=await api('/api/song/'+encodeURIComponent(d.uid));
-      if(!NH.isCurrent('load',request)) return false;
+      if(!NH.session.isCurrent('load',request)) return false;
       if(!d2.pending) return load(d.uid, false, nextMode);   // 只刷新歌词，不重绑/重置音频
     }catch(e){
-      if(!NH.isCurrent('load',request)) return false;
+      if(!NH.session.isCurrent('load',request)) return false;
       matchError=e;
       try{ if(jobId) await api('/api/jobs/'+encodeURIComponent(jobId)+'/cancel',{}); }catch(_){}
     }
-    if(!NH.isCurrent('load',request)) return false;
+    if(!NH.session.isCurrent('load',request)) return false;
     if(matchError){
       const matchStatus = matchError.message==='timeout' ? 'timeout' : 'error';
       NH.viewDispatch({type:'MATCH_FAILED', idx:d.uid, request, error:matchStatus});
@@ -843,10 +843,10 @@ window.addEventListener('unhandledrejection', e=>{
 document.getElementById('resetall').onclick=async()=>{
   if(!NH.S) return;
   if(!await NH.uiConfirm('恢复默认标注？', '当前读音和标注会丢失，且无法撤销。', true)) return;
-  const song=NH.S, version=NH.LRC_VERSION, request=NH.currentToken('load');
+  const song=NH.S, version=NH.LRC_VERSION, request=NH.session.current('load');
   const r=await api('/api/pl',{action:'edit_clear', uid:song.uid, version});
   // 响应回来前已经发起了别的 load（即使还没完成）→ 让那次切歌继续。
-  if(!NH.isCurrent('load',request) || NH.S!==song) return;
+  if(!NH.session.isCurrent('load',request) || NH.S!==song) return;
   if(r && r.ok===false){ done(r.error||'歌曲已不可用'); await NH.loadLib(); return; }
   if(r && r.version) NH.LRC_VERSION=r.version;
   flash('已恢复默认标注');

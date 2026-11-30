@@ -39,9 +39,15 @@ function reduceView(state, ev){
 }
 
 NH.REQ = Object.create(null);       // domain → 最近一次请求序号
-NH.track = domain => (NH.REQ[domain] = (NH.REQ[domain] || 0) + 1);
-NH.currentToken = domain => NH.REQ[domain] || 0;
-NH.isCurrent = (domain, seq) => NH.currentToken(domain) === seq;
+function sessionBegin(domain){ return (NH.REQ[domain] = (NH.REQ[domain] || 0) + 1); }
+function sessionCurrent(domain){ return NH.REQ[domain] || 0; }
+function sessionIsCurrent(domain, seq){ return sessionCurrent(domain) === seq; }
+NH.session = Object.freeze({
+  begin: sessionBegin,
+  current: sessionCurrent,
+  isCurrent: sessionIsCurrent,
+  cancel: sessionBegin,            // 让旧 token 失效
+});
 
 NH.VSTATE = initial();
 NH.reduceView = reduceView;
