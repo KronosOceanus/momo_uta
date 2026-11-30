@@ -22,6 +22,7 @@
 - 拆出 `22-editor-save.js`。
 - 拆出 `32-playback-transport.js`。
 - 拆出 `33-playback-mode.js`，保留原播放模式图标描边。
+- 拆出 `14-load.js`（任务轮询/波形请求）。
 - 暴露 `songOrderUids` / `playModeIcon` 供模式模块使用。
 - 修复 player 状态初始化缺失 VIEW/OFFSET/FOLLOW/OPEN/TOAST/BUSY。
 - 拆出编辑器 split/merge/ensureLid 纯函数。
