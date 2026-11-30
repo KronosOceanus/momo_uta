@@ -1,20 +1,39 @@
-/* 命名空间模块：人声任务状态 / 任务列表 / 取消 */
-(function(){
-'use strict';
-const NH = window.NH || (window.NH = {});
-const VC=(NH.CFG&&NH.CFG.vocals)||{};
-NH.VSTAT = null; NH.VSTAT_IDX = null;
-NH.VJOBS = new Map();                 // id -> {id, uid, state}
+/* 人声任务状态 / 任务列表 / 取消 */
+export function createVocals({autoStart, viewedSong, librarySongTitle, viewMode, api, waitJob, loadWave, done}) {
+const state = {
+  status: null,
+  uid: null,
+  jobs: new Map(),
+  pinned: false,
+  closeTimer: null,
+  signature: null,
+};
+let mounted = false;
+let jobsRevision = 0;
+
+function hasAudio(uid){
+  return state.uid === String(uid) && state.status?.state === 'done' && !!state.status.has_vocals;
+}
+function showSong(song){
+  state.status = song.vocals || {state:'none'};
+  state.uid = String(song.uid);
+  paintVStatus();
+}
+function isViewedSong(uid){
+  const song=viewedSong();
+  return !!song && String(song.uid)===String(uid);
+}
 function vActive(j){ return !!j && (j.state==='queued' || j.state==='running' || j.state==='canceling'); }
-function vJobs(){ return [...NH.VJOBS.values()].filter(vActive); }
+function vJobs(){ return [...state.jobs.values()].filter(vActive); }
 function vCurrentJob(){
-  if(!NH.S) return null;
-  return vJobs().find(j=>String(j.uid)===String(NH.S.uid)) || null;
+  const song=viewedSong();
+  if(!song) return null;
+  return vJobs().find(j=>String(j.uid)===String(song.uid)) || null;
 }
 function vJobTitle(j){
-  if(NH.S && String(NH.S.uid)===String(j.uid)) return NH.S.title || j.uid;
-  const it=(NH.LIB||[]).find(x=>String(x.uid)===String(j.uid));
-  return it ? (it.title || it.orig || j.uid) : j.uid;
+  const song=viewedSong();
+  if(song && String(song.uid)===String(j.uid)) return song.title || j.uid;
+  return librarySongTitle(j.uid) || j.uid;
 }
 function vStage(j){
   return (j && (j.stage || j.state)) || '';
@@ -35,8 +54,8 @@ function renderVTasks(){
   // 只更新内容；显示/隐藏由 open/close 决定，避免轮询把列表强行打开。
   const sig=jobs.map(j=>`${j.id}:${j.state}:${vStage(j)}:${j.uid}:${vJobTitle(j)}`).join('|')+
             '|cur:'+(cur?cur.id:'');
-  if(sig===NH.VLIST_SIG) return;
-  NH.VLIST_SIG=sig;
+  if(sig===state.signature) return;
+  state.signature=sig;
   list.innerHTML='';
   jobs.forEach(j=>{
     const row=document.createElement('div'); row.className='vrow';
@@ -68,41 +87,40 @@ function paintVCancel(){
 }
 function openVTasks(pin){
   if(!vJobs().length) return;
-  clearTimeout(NH.VLIST_T);
-  if(pin) NH.VLIST_PIN=true;
+  clearTimeout(state.closeTimer);
+  if(pin) state.pinned=true;
   renderVTasks();
   const box=document.getElementById('vtasks'); if(box) box.hidden=false;
 }
 function closeVTasks(force){
-  if(!force && NH.VLIST_PIN) return;
-  NH.VLIST_PIN=false;
-  clearTimeout(NH.VLIST_T);
+  if(!force && state.pinned) return;
+  state.pinned=false;
+  clearTimeout(state.closeTimer);
   const box=document.getElementById('vtasks'); if(box) box.hidden=true;
 }
 function scheduleCloseVTasks(){
-  if(NH.VLIST_PIN) return;
-  clearTimeout(NH.VLIST_T);
-  NH.VLIST_T=setTimeout(()=>{ if(!NH.VLIST_PIN) closeVTasks(true); },180);
+  if(state.pinned) return;
+  clearTimeout(state.closeTimer);
+  state.closeTimer=setTimeout(()=>{ if(!state.pinned) closeVTasks(true); },180);
 }
-NH.VLIST_PIN=false; NH.VLIST_T=null; NH.VLIST_SIG=null;
 
 function paintVStatus(){
   const el=document.getElementById('vchip');
   if(el){
-    if(!NH.VSTAT || NH.VSTAT.state==='none') el.hidden=true;
+    if(!state.status || state.status.state==='none') el.hidden=true;
     else{
       el.hidden=false;
-      if(NH.VSTAT.state==='done'){
-        el.textContent = NH.VSTAT.has_vocals ? '有人声' : '纯音乐';
+      if(state.status.state==='done'){
+        el.textContent = state.status.has_vocals ? '有人声' : '纯音乐';
         el.classList.toggle('vdone', true);
-        el.classList.toggle('vinst', !NH.VSTAT.has_vocals);
-      }else if(NH.VSTAT.state==='failed'){
+        el.classList.toggle('vinst', !state.status.has_vocals);
+      }else if(state.status.state==='failed'){
         el.textContent='人声分离失败';
-      }else if(NH.VSTAT.state==='canceled'){
+      }else if(state.status.state==='canceled'){
         el.textContent='已取消';
-      }else if(NH.VSTAT.state==='canceling'){
+      }else if(state.status.state==='canceling'){
         el.textContent='正在取消…';
-      }else if(NH.VSTAT.state==='queued'){
+      }else if(state.status.state==='queued'){
         el.textContent='人声分离：排队';
       }else{
         el.textContent='人声分离中…';
@@ -112,24 +130,26 @@ function paintVStatus(){
   paintVCancel();
 }
 async function startVocals(uid){
-  if(VC.auto_start===false) return;
-  const st=NH.VSTAT;
-  if(NH.VSTAT_IDX===String(uid) && st && (st.state==='queued' || st.state==='running' || st.state==='done')) return;
-  NH.VSTAT_IDX=String(uid);
-  NH.VSTAT={state:'running'};
+  if(autoStart===false) return;
+  const st=state.status;
+  if(state.uid===String(uid) && st && (st.state==='queued' || st.state==='running' || st.state==='done')) return;
+  state.uid=String(uid);
+  state.status={state:'running'};
   paintVStatus();
   let job=null;
   try{
-    job=await NH.api('/api/jobs',{kind:'vocals', uid});
+    job=await api('/api/jobs',{kind:'vocals', uid});
     const rec={id:job.id, uid:String(uid), state:job.state||'queued',
                stage:job.stage||job.state||'queued'};
-    NH.VJOBS.set(rec.id, rec);
-    if(NH.S && String(NH.S.uid)===String(uid)){ NH.VSTAT={state:vStage(rec)}; paintVStatus(); }
-    const done=await NH.waitJob(job.id, (j)=>{
+    state.jobs.set(rec.id, rec);
+    jobsRevision++;
+    if(isViewedSong(uid)){ state.status={state:vStage(rec)}; paintVStatus(); }
+    const result=await waitJob(job.id, (j)=>{
       rec.state=j.state;
       rec.stage=j.stage || j.state;
-      if(NH.S && String(NH.S.uid)===String(uid)){
-        NH.VSTAT = (j.state==='done') ? (j.result || {state:'done'})
+      jobsRevision++;
+      if(isViewedSong(uid)){
+        state.status = (j.state==='done') ? (j.result || {state:'done'})
           : (j.state==='canceled') ? {state:'canceled', error:j.error||'已取消'}
           : (j.state==='failed') ? {state:'failed', error:j.error||'人声分离失败'}
           : {state:vStage(j)};
@@ -137,21 +157,22 @@ async function startVocals(uid){
       }
       paintVCancel();
     });
-    NH.VJOBS.delete(job.id);
-    if(!NH.S || String(NH.S.uid)!==String(uid)){ paintVCancel(); return; }
-    if(done.state==='done'){
-      NH.VSTAT=done.result || {state:'done'};
+    state.jobs.delete(job.id);
+    jobsRevision++;
+    if(!isViewedSong(uid)){ paintVCancel(); return; }
+    if(result.state==='done'){
+      state.status=result.result || {state:'done'};
       paintVStatus();
-      if(NH.VIEW_MODE==='lrc') NH.loadWave(true);
+      if(viewMode()==='lrc') loadWave(true);
     }else{
-      NH.VSTAT={state:done.state==='canceled'?'canceled':'failed',
-                error:done.error || (done.state==='canceled'?'已取消':'人声分离失败')};
+      state.status={state:result.state==='canceled'?'canceled':'failed',
+                error:result.error || (result.state==='canceled'?'已取消':'人声分离失败')};
       paintVStatus();
     }
   }catch(err){
-    if(job) NH.VJOBS.delete(job.id);
-    if(!NH.S || String(NH.S.uid)!==String(uid)){ paintVCancel(); return; }
-    NH.VSTAT={state:'failed', error:err.message};
+    if(job && state.jobs.delete(job.id)) jobsRevision++;
+    if(!isViewedSong(uid)){ paintVCancel(); return; }
+    state.status={state:'failed', error:err.message};
     paintVStatus();
   }
 }
@@ -159,86 +180,105 @@ async function cancelVJob(rec){
   if(!vActive(rec) || rec.state==='canceling') return;
   const old=rec.state, oldStage=rec.stage;
   rec.state='canceling'; rec.stage='canceling';
-  if(vCurrentJob()===rec) NH.VSTAT={state:'canceling'};
+  jobsRevision++;
+  if(vCurrentJob()===rec) state.status={state:'canceling'};
   paintVStatus();
   try{
-    const r=await NH.api('/api/jobs/'+encodeURIComponent(rec.id)+'/cancel', {});
+    const r=await api('/api/jobs/'+encodeURIComponent(rec.id)+'/cancel', {});
     if(!r || !r.ok) throw new Error((r&&r.error)||'取消失败');
     rec.state=(r.job&&r.job.state)||'canceling';
     rec.stage=(r.job&&(r.job.stage||r.job.state))||'canceling';
   }catch(err){
     rec.state=old; rec.stage=oldStage;
-    if(vCurrentJob()===rec) NH.VSTAT={state:vStage(rec), error:err.message};
-    NH.done('取消失败：'+err.message);
+    if(vCurrentJob()===rec) state.status={state:vStage(rec), error:err.message};
+    done('取消失败：'+err.message);
   }
+  jobsRevision++;
   paintVStatus();
 }
 async function cancelAllVocals(){
   const jobs=vJobs(); if(!jobs.length) return;
   try{
-    const r=await NH.api('/api/jobs/cancel_all',{kind:'vocals'});
+    const r=await api('/api/jobs/cancel_all',{kind:'vocals'});
     if(!r || !r.ok) throw new Error((r&&r.error)||'取消失败');
     for(const j of jobs){ j.state='canceling'; j.stage='canceling'; }
-    if(vCurrentJob()) NH.VSTAT={state:'canceling'};
+    jobsRevision++;
+    if(vCurrentJob()) state.status={state:'canceling'};
     paintVStatus();
   }catch(err){
-    NH.done('取消失败：'+err.message);
+    done('取消失败：'+err.message);
   }
 }
-document.getElementById('vcancelall').onclick=cancelAllVocals;
-(function bindVList(){
+function bindVList(){
   const chip=document.getElementById('vchip'), bg=document.getElementById('vbackground'),
-        box=document.getElementById('vtasks'), wrap=document.getElementById('vtaskwrap');
-  if(!chip || !bg || !box || !wrap) return;
+        box=document.getElementById('vtasks'), wrap=document.getElementById('vtaskwrap'),
+        list=document.getElementById('vtasklist');
+  if(!chip || !bg || !box || !wrap || !list) return;
   [chip,bg].forEach(el=>{
     el.addEventListener('mouseenter',()=>{ if(vJobs().length) openVTasks(false); });
     el.addEventListener('mouseleave',scheduleCloseVTasks);
     el.addEventListener('click',e=>{ e.stopPropagation();
       if(!vJobs().length) return;
-      if(NH.VLIST_PIN) closeVTasks(true);
+      if(state.pinned) closeVTasks(true);
       else openVTasks(true);
     });
   });
-  box.addEventListener('mouseenter',()=>clearTimeout(NH.VLIST_T));
+  box.addEventListener('mouseenter',()=>clearTimeout(state.closeTimer));
   box.addEventListener('mouseleave',scheduleCloseVTasks);
   box.addEventListener('click',e=>e.stopPropagation());
-  document.getElementById('vtasklist').addEventListener('click',e=>{
+  list.addEventListener('click',e=>{
     const b=e.target.closest('button[data-vcancel]'); if(!b) return;
-    const rec=NH.VJOBS.get(b.dataset.vcancel); if(rec) cancelVJob(rec);
+    const rec=state.jobs.get(b.dataset.vcancel); if(rec) cancelVJob(rec);
   });
   document.addEventListener('click',e=>{ if(!e.target.closest('#vtaskwrap')) closeVTasks(true); });
   document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeVTasks(true); });
-})();
-
+}
 
 async function refreshActiveVJobs(){
+  const revision=++jobsRevision;
   try{
     const r=await api('/api/jobs/active');
-    if(!r || !r.ok) return;
+    // A job may have started, advanced or finished since this request began.
+    if(!r || !r.ok || revision!==jobsRevision) return;
     const ids=new Set();
     for(const j of (r.jobs||[])){
       ids.add(j.id);
-      NH.VJOBS.set(j.id, {id:j.id, uid:String(j.key||''), state:j.state,
-                           stage:j.stage || j.state});
-    }
-    for(const id of [...NH.VJOBS.keys()]) if(!ids.has(id)) NH.VJOBS.delete(id);
-    if(NH.S){
-      const cur=vCurrentJob();
-      if(cur && (!NH.VSTAT || NH.VSTAT_IDX!==String(NH.S.uid))){
-        NH.VSTAT={state:vStage(cur)};
-        NH.VSTAT_IDX=String(NH.S.uid);
+      const rec=state.jobs.get(j.id);
+      if(rec){
+        rec.state=j.state;
+        rec.stage=j.stage || j.state;
+      }else{
+        state.jobs.set(j.id, {id:j.id, uid:String(j.key||''), state:j.state,
+                             stage:j.stage || j.state});
       }
     }
-    NH.paintVStatus?.();
+    for(const id of state.jobs.keys()) if(!ids.has(id)) state.jobs.delete(id);
+    const song=viewedSong();
+    if(song){
+      const cur=vCurrentJob();
+      if(cur && (!state.status || state.uid!==String(song.uid))){
+        state.status={state:vStage(cur)};
+        state.uid=String(song.uid);
+      }
+    }
+    paintVStatus();
   }catch(e){}
 }
 
-NH.startVocals=startVocals;
-NH.paintVStatus=paintVStatus;
-NH.paintVCancel=paintVCancel;
-NH.renderVTasks=renderVTasks;
-NH.openVTasks=openVTasks;
-NH.closeVTasks=closeVTasks;
-NH.refreshActiveVJobs=refreshActiveVJobs;
-refreshActiveVJobs().catch(()=>{});
-})();
+// The task list lives for the lifetime of the page.
+function mount(){
+  if(mounted) return;
+  mounted=true;
+  const all=document.getElementById('vcancelall');
+  if(all) all.onclick=cancelAllVocals;
+  bindVList();
+  refreshActiveVJobs();
+}
+
+return {
+  mount,
+  vocals: {hasAudio, showSong},
+  startVocals, paintVStatus, paintVCancel, renderVTasks,
+  openVTasks, closeVTasks, refreshActiveVJobs,
+};
+}

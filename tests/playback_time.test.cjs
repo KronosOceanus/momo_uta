@@ -1,14 +1,15 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const vm = require('node:vm');
 const test = require('node:test');
+const {loadModule} = require('./helpers/frontend.cjs');
 
-function playback(opts = {}) {
+async function makePlayback(opts = {}) {
   const handlers = {};
   const emit = type => { for (const fn of handlers[type] || []) fn(); };
-  const au = {
+  const audio = {
     duration: 10, paused: false, ended: false, playbackRate: 1,
     readyState: 4, src: '/audio/A', lastError: '',
+    loop: false, loopStart: 0, loopEnd: 0,
     addEventListener(type, fn) { (handlers[type] ||= []).push(fn); },
     count(type) { return (handlers[type] || []).length; },
     removeEventListener(type, fn) {
@@ -23,115 +24,232 @@ function playback(opts = {}) {
     resync() { return Promise.resolve(); },
   };
   let current = 0;
-  Object.defineProperty(au, 'currentTime', {
+  Object.defineProperty(audio, 'currentTime', {
     get() { return current; },
     set(v) {
       current = v;
-      if (opts.emitSeeked !== false) for (const fn of handlers.seeked || []) fn();
+      if (opts.emitSeeked !== false) emit('seeked');
     },
   });
-  const ctx = {
-    window: {NH: {au, WAVE: null, VIEW_MODE: 'normal', isSelfPlaying: () => false}},
-    document: {hidden: false, addEventListener() {}},
-    requestAnimationFrame() {}, cancelAnimationFrame() {},
+  const {createPlaybackController} = await loadModule(vm.createContext({}), 'playback/controller.js');
+  const playback = createPlaybackController({
+    audio,
     setTimeout(fn) { if (opts.immediateTimeout) fn(); }, clearTimeout() {},
-  };
-  vm.runInNewContext(fs.readFileSync('src/momo_player/static/07-playback.js', 'utf8'), ctx);
-  return ctx.window.NH;
+    ...opts.ports,
+  });
+  return {audio, playback, emit};
 }
 
-test('playback snapshot is the single time source', () => {
-  const nh = playback();
-  const snap = nh.playback.snapshot();
+test('playback snapshot is the single time source', async () => {
+  let key = 0;
+  const {audio, playback} = await makePlayback({ports: {getKey: () => key}});
+  const snap = playback.snapshot();
   assert.equal(snap.songTime, 0);
   assert.equal(snap.duration, 10);
   assert.equal(snap.playing, true);
+  assert.equal(snap.key, 0);
+  key = -2;
+  audio.loop = true;
+  audio.lastError = 'helper error';
+  assert.equal(playback.snapshot().key, -2);
+  assert.equal(playback.snapshot().loop, true);
+  assert.equal(playback.snapshot().error, 'helper error');
 });
 
 test('playback seekSong seeks and preserves playing state', async () => {
-  const nh = playback();
-  const ok = await nh.playback.seekSong(3.5);
+  const {audio, playback} = await makePlayback();
+  const ok = await playback.seekSong(3.5);
   assert.equal(ok, true);
-  assert.equal(nh.au.currentTime, 3.5);
-  assert.equal(nh.au.paused, false);
+  assert.equal(audio.currentTime, 3.5);
+  assert.equal(audio.paused, false);
 });
 
 test('playback seekSong keeps a paused player paused', async () => {
-  const nh = playback();
-  nh.au.paused = true;
-  const ok = await nh.playback.seekSong(4);
+  const {audio, playback} = await makePlayback();
+  audio.paused = true;
+  const ok = await playback.seekSong(4);
   assert.equal(ok, true);
-  assert.equal(nh.au.currentTime, 4);
-  assert.equal(nh.au.paused, true);
+  assert.equal(audio.currentTime, 4);
+  assert.equal(audio.paused, true);
 });
 
-test('playback loop and transform delegate to transport', async () => {
-  const nh = playback();
+test('playback loop and transform delegate to audio', async () => {
+  const {audio, playback} = await makePlayback();
   let loop = null, transform = null;
-  nh.au.setLoop = (s, e) => { loop = [s, e]; return Promise.resolve(true); };
-  nh.au.setTransform = (r, k) => { transform = [r, k]; return Promise.resolve(true); };
-  await nh.playback.setLoop(2, 4);
-  await nh.playback.setTransform(0.8, -2);
+  audio.setLoop = (s, e) => { loop = [s, e]; return Promise.resolve(true); };
+  audio.setTransform = (r, k) => { transform = [r, k]; return Promise.resolve(true); };
+  await playback.setLoop(2, 4);
+  await playback.setTransform(0.8, -2);
   assert.deepEqual(loop, [2, 4]);
   assert.deepEqual(transform, [0.8, -2]);
 });
 
 test('native seek keeps playing when two seeks overlap', async () => {
-  const nh = playback();
-  const a = nh.playback.seekSong(2);
-  const b = nh.playback.seekSong(5);
-  await Promise.all([a, b]);
-  assert.equal(nh.au.currentTime, 5);
-  assert.equal(nh.au.paused, false);
+  const {audio, playback} = await makePlayback();
+  const a = playback.seekSong(2);
+  const b = playback.seekSong(5);
+  assert.deepEqual(await Promise.all([a, b]), [false, true]);
+  assert.equal(audio.currentTime, 5);
+  assert.equal(audio.paused, false);
+});
+
+test('playback does not resume or repaint a stale seek after the source changes', async () => {
+  let beginSeek, finishSeek;
+  const started = new Promise(resolve => { beginSeek = resolve; });
+  const result = new Promise(resolve => { finishSeek = resolve; });
+  let paints = 0;
+  const {audio, playback} = await makePlayback({ports: {paintTransport: () => { paints++; }}});
+  audio.seek = target => {
+    audio.currentTime = target;
+    beginSeek();
+    return result;
+  };
+  const pending = playback.seekSong(4);
+  await started;
+  audio.src = '/audio/B';
+  finishSeek();
+  assert.equal(await pending, false);
+  assert.equal(audio.paused, true);
+  assert.equal(paints, 0);
 });
 
 test('playback owns toggle, volume, and mute', async () => {
-  const nh = playback();
-  nh.au.paused = true;
-  nh.playback.toggle();
-  await Promise.resolve();
-  assert.equal(nh.au.paused, false);
-  nh.playback.toggle();
-  assert.equal(nh.au.paused, true);
-  assert.equal(nh.playback.setVolume(0.4), 0.4);
-  assert.equal(nh.playback.getVolume(), 0.4);
-  assert.equal(nh.playback.setMuted(true), true);
-  assert.equal(nh.playback.getMuted(), true);
-  assert.equal(nh.playback.toggleMuted(), false);
+  const {audio, playback} = await makePlayback();
+  audio.paused = true;
+  await playback.toggle();
+  assert.equal(audio.paused, false);
+  playback.toggle();
+  assert.equal(audio.paused, true);
+  assert.equal(playback.setVolume(0.4), 0.4);
+  assert.equal(playback.getVolume(), 0.4);
+  assert.equal(playback.setMuted(true), true);
+  assert.equal(playback.getMuted(), true);
+  assert.equal(playback.toggleMuted(), false);
 });
 
 test('playback seek inside loop shifts the loop to the seek target', async () => {
-  const nh = playback();
-  nh.loop = true;
-  nh.au._loop = true;
-  nh.au._loopStart = 2;
-  nh.au._loopEnd = 4;
+  const {audio, playback} = await makePlayback({ports: {isLineLoopActive: () => true}});
+  audio.loop = true;
+  audio.loopStart = 2;
+  audio.loopEnd = 4;
   let loop = null;
-  nh.au.setLoop = (a, b, f) => { loop = [a, b, f]; return Promise.resolve(true); };
-  const ok = await nh.playback.seekSong(3);
+  audio.setLoop = (a, b, f) => { loop = [a, b, f]; return Promise.resolve(true); };
+  const ok = await playback.seekSong(3);
   assert.equal(ok, true);
   assert.deepEqual(loop, [3, 5, 3]);
-  assert.equal(nh.au.currentTime, 3);
+  assert.equal(audio.currentTime, 3);
+});
+
+test('playback closes a line loop when there is no room to shift it at the end', async () => {
+  let closed = 0;
+  const {audio, playback} = await makePlayback({ports: {
+    isLineLoopActive: () => true,
+    closeLineLoop: () => { closed++; },
+  }});
+  Object.assign(audio, {loop: true, loopStart: 2, loopEnd: 4});
+  assert.equal(await playback.seekSong(10), true);
+  assert.equal(closed, 1);
 });
 
 test('playback seek clamps target to duration', async () => {
-  const nh = playback();
-  const ok = await nh.playback.seekSong(999);
+  const {audio, playback} = await makePlayback();
+  const ok = await playback.seekSong(999);
   assert.equal(ok, true);
-  assert.equal(nh.au.currentTime, 10);
+  assert.equal(audio.currentTime, 10);
 });
 
 test('playback seek removes its seeked listener', async () => {
-  const nh = playback();
-  const before = nh.au.count('seeked');
-  await nh.playback.seekSong(3);
-  assert.equal(nh.au.count('seeked'), before);
+  const {audio, playback} = await makePlayback();
+  const before = audio.count('seeked');
+  await playback.seekSong(3);
+  assert.equal(audio.count('seeked'), before);
 });
 
-test('playback seek timeout removes the listener', async () => {
-  const nh = playback({emitSeeked: false, immediateTimeout: true});
-  const before = nh.au.count('seeked');
-  const ok = await nh.playback.seekSong(3);
+test('playback seek timeout removes the listener and reports the error', async () => {
+  const reports = [], messages = [];
+  const {audio, playback} = await makePlayback({emitSeeked: false, immediateTimeout: true, ports: {
+    reportClientError: (kind, msg) => reports.push([kind, msg]),
+    showError: msg => messages.push(msg),
+  }});
+  const before = audio.count('seeked');
+  const ok = await playback.seekSong(3);
   assert.equal(ok, false);
-  assert.equal(nh.au.count('seeked'), before);
+  assert.equal(audio.count('seeked'), before);
+  assert.deepEqual(reports, [['playback_seek', '跳转超时']]);
+  assert.deepEqual(messages, ['跳转超时']);
+});
+
+test('playback reports a failed play without swallowing its rejection', async () => {
+  const reports = [], messages = [];
+  const {audio, playback} = await makePlayback({ports: {
+    reportClientError: (kind, msg) => reports.push([kind, msg]),
+    showError: msg => messages.push(msg),
+  }});
+  const error = new Error('helper missing');
+  audio.play = () => Promise.reject(error);
+  await assert.rejects(playback.play(), e => e === error);
+  assert.deepEqual(reports, [['playback_play', 'helper missing']]);
+  assert.deepEqual(messages, ['播放失败：helper missing']);
+});
+
+test('playback throttles frame paints, draws waves conditionally, and stops on pause', async () => {
+  let sequence = 0, draws = 0, paints = 0, canDraw = false;
+  const frames = new Map();
+  const {audio, emit} = await makePlayback({ports: {
+    requestAnimationFrame(fn) { frames.set(++sequence, fn); return sequence; },
+    cancelAnimationFrame(id) { assert.equal(frames.delete(id), true); },
+    paintTransport: () => { paints++; },
+    shouldDrawWaveFrame: () => canDraw,
+    drawWaveFrame: () => { draws++; },
+  }});
+  const frame = time => {
+    assert.equal(frames.size, 1);
+    const [id, fn] = frames.entries().next().value;
+    frames.delete(id);
+    fn(time);
+  };
+  emit('play');
+  emit('playing');
+  frame(15);
+  assert.equal(paints, 0);
+  frame(16);
+  assert.equal(paints, 1);
+  assert.equal(draws, 0);
+  canDraw = true;
+  frame(31);
+  assert.equal(paints, 1);
+  frame(32);
+  assert.equal(paints, 2);
+  assert.equal(draws, 1);
+  audio.pause();
+  assert.equal(frames.size, 0);
+});
+
+test('playback lifecycle freezes on hide and wakes on visibility, focus and pageshow', async () => {
+  const {mountPlaybackLifecycle} = await loadModule(vm.createContext({}), 'playback/controller.js');
+  const calls = [];
+  const audio = {
+    paused: false,
+    freeze() { calls.push('freeze'); },
+    resync() { calls.push('resync'); },
+  };
+  const playback = {kick: () => calls.push('kick')};
+  const documentTarget = new EventTarget();
+  const windowTarget = new EventTarget();
+  const mount = mountPlaybackLifecycle({audio, playback, documentTarget, windowTarget});
+  documentTarget.hidden = true;
+  documentTarget.dispatchEvent(new Event('visibilitychange'));
+  documentTarget.hidden = false;
+  documentTarget.dispatchEvent(new Event('visibilitychange'));
+  windowTarget.dispatchEvent(new Event('focus'));
+  windowTarget.dispatchEvent(new Event('pageshow'));
+  audio.paused = true;
+  windowTarget.dispatchEvent(new Event('focus'));
+  assert.deepEqual(calls, ['freeze', 'resync', 'kick', 'resync', 'kick', 'resync', 'kick']);
+  calls.length = 0;
+  mount.destroy();
+  documentTarget.dispatchEvent(new Event('visibilitychange'));
+  windowTarget.dispatchEvent(new Event('focus'));
+  windowTarget.dispatchEvent(new Event('pageshow'));
+  assert.deepEqual(calls, []);
 });

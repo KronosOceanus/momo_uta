@@ -1,40 +1,21 @@
 # Changelog
 
-## [Unreleased]
+## [1.5.0] - 2026-11-30
 
-### 前端
+### 前端架构
 
-- P1 审计修复：10/15 依赖方向、30 段顺序、state 独立、编辑器模型重命名。
-- 合并过度拆分模块：05→04、06→00、09/13/11-wave→10、14→15、29/32/33→30。
-- 新增 `00-bootstrap.js` 和 `NH.app/player/editor/playback/library/ui` facade；初始化改由 bootstrap 触发。
-- `10-app` / `20-editor` / `12-library` / `30-playback` / `40-shortcuts` 的初始化收口到各自 `init()`。
-- 拆出 `31-playback-events.js`，承接音频事件、速率、菜单、上下句、歌曲模式、rematch 与 loop 绑定。
-- LRC 编辑状态默认值移入 `NH.editor.init`。
-- 收口 editor 保存状态写入，新增 `NH.editor.setDirty` 等命令和单写入守卫测试。
-- 异步会话 token 统一到 `NH.session`。
-- 拆出 `21-editor-pure.js`（时间格式化/解析、行/ token 纯函数）。
-- 拆出 `09-app-pure.js`（HTML 转义/时间格式/creditHtml/themeColor/authHeaders）。
-- 拆出 `editorRowIndex` / 时间顺序判断 / rowHtml / lrcText / lrcPayload / mergeSavedIds / renderSide 到编辑器纯函数。
-- 拆出 `29-playback-pure.js`（速度档位/标签/调性标签/播放模式元数据）。
-- 拆出 `11-wave-pure.js`（波形起始/标记/窗口文本/步进/视窗）。
-- 修正脚本顺序：11-wave-pure 必须在 10-app 前加载。
-- 新增 `NH.ui` 稳定入口。
-- 拆出 `13-ui.js`（toast / busy / lock / done / flash）。
-- editor 保存/替换状态增加 begin/end 命令。
-- 拆出 `22-editor-save.js`。
-- 拆出 `32-playback-transport.js`。
-- 拆出 `33-playback-mode.js`，保留原播放模式图标描边。
-- 拆出 `14-load.js`（任务轮询/波形请求/展开状态保存）。
-- 拆出 `15-song-load.js`（歌曲加载主体）。
-- 暴露 `songOrderUids` / `playModeIcon` 供模式模块使用。
-- 修复 player 状态初始化缺失 VIEW/OFFSET/FOLLOW/OPEN/TOAST/BUSY。
-- 拆出编辑器 split/merge/ensureLid 纯函数。
-- 查看/曲库/波形/UI 状态默认值移入 `NH.player.init`。
-- 播放模式/KEY/PLAY_ITEM/shuffle 状态默认值移入 `NH.playback.init`。
-- Python 热键/退出/提示改走 `NH.app` facade。
-- 修正 bootstrap 初始化顺序：先 player 状态，再 editor/快捷键。
-- 新增 `99-boot.js`，确保所有模块加载完成后再执行 boot。
-- 播放按钮/空格/全局媒体键在无播放源时从当前查看歌曲开始播放。
+- 播放器改为单一原生 ESM 入口 `app.js`，由组合根构造状态 owner、端口和 workflows。
+- 移除 `window.NH` 兼容层、`installX(NH)` 共享运行时注入和模块间 `NH.*` 命令查找。
+- 查看文档、草稿、播放、曲库、波形、人声各自持有状态；跨域切歌、标注重置、保存与退出集中在 `workflows.js`。
+- `platform/momo-app.js` 成为独立桌面桥；Python 通过白名单 `MomoApp` 命令调用，退出结果由 `shutdown_ready` 关联。
+- demo 改为按需发布的 `window.__MOMO_DEMO_API__`，只提供标量查询和受限控制。
+- `library` 拆出状态与视图挂载；快捷键和播放唤醒在非 bfcache 的 `pagehide` 清理。
+- 前端检查改为验证唯一 ESM 入口、模块依赖、循环、跨域 import、应用全局和演示脚本边界。
+
+### 验证
+
+- `make test`：438 项 Python、141 项 Node。
+- WKWebView 冒烟：页面加载、歌单、歌词渲染、`shutdown_ready` 退出确认。
 
 ## [1.4.0] - 2026-11-30
 

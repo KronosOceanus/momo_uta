@@ -1,7 +1,15 @@
 /* Swift 原生音频 helper 的前端 facade。只通过 Python /api/native_audio 通信。 */
-(function(){
-'use strict';
-const NH = window.NH || (window.NH = {});
+export function createNativeAudio({
+  authHeaders = headers => headers,
+  fetch: fetchRequest = (path, opts) => fetch(path, opts),
+  now = () => (typeof performance !== 'undefined' && performance.now)
+    ? performance.now() : Date.now(),
+  setTimeout: scheduleTimeout = (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: cancelTimeout = id => { if(typeof clearTimeout === 'function') clearTimeout(id); },
+  setInterval: scheduleInterval = (fn, ms) => setInterval(fn, ms),
+  clearInterval: cancelInterval = id => clearInterval(id),
+  createAbortController = () => typeof AbortController === 'function' ? new AbortController() : null,
+} = {}) {
 class NativeAudioEngine {
   constructor(){
     this.isNative=true;
@@ -24,12 +32,6 @@ class NativeAudioEngine {
     (this._handlers[type]||[]).forEach(f=>{ try{ f(); }catch(e){} });
     const h=this['on'+type]; if(typeof h==='function'){ try{ h(); }catch(e){} }
   }
-  _headers(){
-    const h={'Content-Type':'application/json'};
-    const token=NH.TOKEN || (typeof window.__MOMO_TOKEN==='string'?window.__MOMO_TOKEN:'');
-    if(token) h['X-Momo-Token']=token;
-    return h;
-  }
   _queue(fn){
     const p=this._chain.then(fn, fn);
     this._chain=p.catch(()=>{});
@@ -39,15 +41,13 @@ class NativeAudioEngine {
     const timeoutMs=5000;
     let timer=0, timedOut=false, ctrl=null;
     try{
-      if(typeof AbortController==='function'){
-        ctrl=new AbortController();
-        this._abort=ctrl;
-      }
-      const opts={method:'POST',headers:this._headers(),
+      ctrl=createAbortController();
+      if(ctrl) this._abort=ctrl;
+      const opts={method:'POST',headers:authHeaders({'Content-Type':'application/json'}),
         body:JSON.stringify(Object.assign({action},extra||{}))};
       if(ctrl) opts.signal=ctrl.signal;
       const timeout=new Promise((_,reject)=>{
-        timer=setTimeout(()=>{
+        timer=scheduleTimeout(()=>{
           timedOut=true;
           try{ ctrl?.abort(); }catch(e){}
           const e=new Error('原生音频请求超时');
@@ -55,7 +55,7 @@ class NativeAudioEngine {
           reject(e);
         }, timeoutMs);
       });
-      const r=await Promise.race([fetch('/api/native_audio',opts), timeout]);
+      const r=await Promise.race([fetchRequest('/api/native_audio',opts), timeout]);
       let d={};
       try{ d=await r.json(); }catch(e){}
       if(!r.ok || d.ok===false){
@@ -73,12 +73,11 @@ class NativeAudioEngine {
       }
       throw e;
     }finally{
-      if(timer && typeof clearTimeout==='function') clearTimeout(timer);
+      if(timer) cancelTimeout(timer);
       if(this._abort===ctrl) this._abort=null;
     }
   }
-  _now(){ return (typeof performance!=='undefined' && performance.now)
-    ? performance.now() : Date.now(); }
+  _now(){ return now(); }
   _apply(d){
     if(!d) return;
     if(Number.isFinite(d.duration)) this._duration=d.duration;
@@ -144,6 +143,9 @@ class NativeAudioEngine {
   }
   get playbackRate(){ return this._rate; }
   set playbackRate(v){ this.setTransform(+v || 1, this._pitch / 100).catch(()=>{}); }
+  get loop(){ return !!this._loop; }
+  get loopStart(){ return this._loopStart; }
+  get loopEnd(){ return this._loopEnd; }
   setLoop(start, end, from){
     const seq=this._srcSeq, url=this._url;
     const s=Math.max(0,+start||0), e=Math.max(0,+end||0);
@@ -339,7 +341,7 @@ class NativeAudioEngine {
   _startPoll(){
     if(this._poll) return;
     const seq=this._srcSeq;
-    this._poll=setInterval(async()=>{
+    this._poll=scheduleInterval(async()=>{
       if(this._busy) return;
       if(seq!==this._srcSeq){ this._stopPoll(); return; }
       this._busy=true;
@@ -360,32 +362,8 @@ class NativeAudioEngine {
       finally{ this._busy=false; }
     },100);
   }
-  _stopPoll(){ if(this._poll){ clearInterval(this._poll); this._poll=0; } }
-}
-NH.NativeAudioEngine=NativeAudioEngine;
-})();
-
-/* 音频输出：只使用 Swift native helper；不再创建 WebAudio 引擎。 */
-(function(){
-'use strict';
-const NH = window.NH || (window.NH = {});
-const au = new NH.NativeAudioEngine();
-
-function audioWake(){
-  if(!NH.au || NH.au.paused) return;
-  NH.au.resync?.();
+  _stopPoll(){ if(this._poll){ cancelInterval(this._poll); this._poll=0; } }
 }
 
-if(typeof document!=='undefined' && document.addEventListener){
-  document.addEventListener('visibilitychange', ()=>{
-    if(document.hidden) NH.au?.freeze?.();
-    else audioWake();
-  });
+return new NativeAudioEngine();
 }
-if(typeof window!=='undefined' && window.addEventListener){
-  window.addEventListener('focus', ()=>audioWake());
-  window.addEventListener('pageshow', ()=>audioWake());
-}
-
-Object.assign(NH, {au});
-})();

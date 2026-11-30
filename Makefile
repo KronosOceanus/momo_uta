@@ -8,7 +8,7 @@ PY := $(shell [ -x .venv/bin/python ] && echo .venv/bin/python || echo python3)
         clean-cache clean-index clean-vocals clean-tmp all api check-release
 
 help:
-	@echo "make test            # 完整检查（需要支持 node --test 的 Node.js）"
+	@echo "make test            # 完整检查（需要支持 --test 和 --experimental-vm-modules 的 Node.js）"
 	@echo "make test-python     # Python 架构检查与测试"
 	@echo "make app             # 桌面应用（唯一入口）"
 	@echo "make clean-cache      # 清歌词缓存 / 波形 / 注音"
@@ -47,7 +47,7 @@ api:
 	@$(PY) -c "import momo_yomi; print(momo_yomi.Annotator().annotate('今日は雨が降る')['romaji']['text'])"
 
 test: arch test-python lint-python
-	node --test tests/lrc_editor.test.cjs tests/state_machine.test.cjs tests/audio_engine.test.cjs tests/playback_time.test.cjs
+	node --experimental-vm-modules --test tests/*.test.cjs
 
 test-python: arch-python
 	$(PY) -m unittest discover -s tests

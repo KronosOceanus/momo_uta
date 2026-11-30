@@ -1,105 +1,180 @@
 #!/usr/bin/env python3
-"""前端脚本的完整性检查：
-
-1. 每个文件单独语法检查（node --check）
-2. 所有文件按加载顺序拼起来再检查一次（合并后的语法）
-3. 命名空间检查：每个脚本必须是 IIFE，且只通过 window.NH 暴露东西
-4. 跨文件重复导出检查：Object.assign(NH, {...}) 的键不能重复
-"""
+"""检查播放器的 ESM 入口、静态依赖和演示脚本语法。"""
 from __future__ import annotations
 
-import re
 import subprocess
 import sys
-import tempfile
+from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "src" / "momo_player" / "static"
-DEMO = ROOT / "src" / "momo_uta_app"
-ORDER = ['00-bootstrap.js', '06-state.js', '04-native-audio.js', '07-playback.js', '10-app.js', '15-song-load.js', '11-vocals.js', '12-library.js', '21-editor-model.js', '20-editor.js', '22-editor-save.js', '30-playback.js', '31-playback-events.js', '40-shortcuts.js', '99-boot.js']
+DEMO = ROOT / "src" / "momo_uta_app" / "demo_driver.js"
+ENTRY = "app.js"
 
 
-def node_check(code: str, label: str) -> bool:
-    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as fh:
-        fh.write(code)
-        tmp = fh.name
-    r = subprocess.run(["node", "--check", tmp], capture_output=True, text=True)
-    Path(tmp).unlink()
-    if r.returncode:
-        print(f"✗ {label}\n{r.stderr.strip()}")
-        return False
-    return True
+class PlayerScripts(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.scripts: list[dict[str, str | None]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "script":
+            script: dict[str, str | None] = {}
+            for name, value in attrs:
+                script.setdefault(name, value)
+            self.scripts.append(script)
 
 
-def check_namespace(name: str, src: str) -> bool:
-    """每个脚本都要是 (function(){ ... })(); 且通过 window.NH 导出。"""
-    body = src.lstrip()
-    if "(function(){" not in body[:200]:
-        print(f"✗ {name}: 没有包成 IIFE（顶层会漏成全局）")
-        return False
-    if "const NH = window.NH" not in src:
-        print(f"✗ {name}: 没有取 window.NH")
-        return False
-    return True
+def check_html_entry() -> bool:
+    parser = PlayerScripts()
+    parser.feed((STATIC / "player.html").read_text(encoding="utf-8"))
+    parser.close()
+    external = [script for script in parser.scripts if "src" in script]
+    modules = [script for script in parser.scripts
+               if (script.get("type") or "").strip().lower() == "module"]
+    src = f"/static/{ENTRY}"
+    if (len(external) == len(modules) == 1
+            and external[0] is modules[0]
+            and external[0]["src"] == src):
+        return True
+    print(f'✗ player.html 需要唯一的脚本入口 <script type="module" src="{src}">')
+    return False
 
 
-EXPORT_RE = re.compile(r"Object\.assign\(NH,\s*\{(.*?)\}\)", re.S)
-EXPORT_NAME_RE = re.compile(r"(?:^|,)\s*([A-Za-z_$][\w$]*)\s*(?=,|$)")
+NODE_CHECK = r"""
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const [staticDir, demo, entry, ...files] = process.argv.slice(1);
+const root = fs.realpathSync(staticDir);
+const modules = new Map();
+// Feature owners share pure helpers or platform adapters, never instantiated owners.
+const crossDomain = new Map([
+    ["editor/view.js", new Set(["platform/desktop.js"])],
+    ["playback/player.js", new Set(["lyrics/timeline.js"])],
+    ["shell.js", new Set(["platform/desktop.js"])],
+]);
+const domain = name => name.split("/")[0];
+const legacyNames = /\b(?:NH|featureStateForTests|draftForTests|draftFields)\b/;
+
+function checkSurface(name, source) {
+    if (legacyNames.test(source)) throw new Error(`${name}: 禁止旧的共享运行时和测试导出`);
+    if (name === entry && /^\s*export\b/m.test(source)) throw new Error(`${name}: 入口不导出运行时`);
+    for (const [symbol, owner] of [["MomoApp", "platform/momo-app.js"],
+                                  ["__MOMO_DEMO_API__", "platform/demo-api.js"]]) {
+        const globalAccess = new RegExp(`\\b(?:window|globalThis)\\s*(?:\\.\\s*${symbol}\\b|\\[\\s*['"]${symbol}['"]\\s*\\])`);
+        const definition = new RegExp(`\\bdefineProperty\\s*\\(\\s*[^,]+,\\s*['"]${symbol}['"]`);
+        if (name !== owner && (globalAccess.test(source) || definition.test(source))) {
+            throw new Error(`${name}: ${symbol} 只能由 ${owner} 实现`);
+        }
+    }
+    if (/\b(?:window|globalThis)\s*(?:\.\s*[$\w]+|\[[^\]\n]+\])\s*=(?!=|>)/.test(source)) {
+        throw new Error(`${name}: 不允许直接创建或改写应用全局`);
+    }
+}
+
+function resolveImport(from, specifier) {
+    const relative = specifier.startsWith("./") || specifier.startsWith("../");
+    if (!relative || !specifier.endsWith(".js") || /[?#%\\\s]/.test(specifier)) {
+        throw new Error(`${from}: ${JSON.stringify(specifier)} 必须是显式的 .js 相对路径`);
+    }
+    const name = path.posix.join(path.posix.dirname(from), specifier);
+    if (name.startsWith("../")) {
+        throw new Error(`${from}: ${JSON.stringify(specifier)} 超出 /static/`);
+    }
+    if (from !== entry && (name === entry ||
+        (domain(from) !== domain(name) && !crossDomain.get(from)?.has(name)))) {
+        throw new Error(`${from}: 不允许依赖 ${name}，请经组合根传入端口`);
+    }
+    return name;
+}
+
+function loadModule(name, trail = []) {
+    const cycleStart = trail.indexOf(name);
+    if (cycleStart !== -1) {
+        throw new Error(`循环依赖: ${[...trail.slice(cycleStart), name].join(" -> ")}`);
+    }
+    if (modules.has(name)) return modules.get(name);
+
+    const filename = path.join(root, name);
+    if (!fs.existsSync(filename) || !fs.statSync(filename).isFile()) {
+        throw new Error(`缺少模块: ${[...trail, name].join(" -> ")}`);
+    }
+    if (!fs.realpathSync(filename).startsWith(root + path.sep)) {
+        throw new Error(`${name}: 文件超出 /static/`);
+    }
+
+    const source = fs.readFileSync(filename, "utf8");
+    checkSurface(name, source);
+    let module;
+    try {
+        module = new vm.SourceTextModule(source, { identifier: name });
+    } catch (error) {
+        throw new Error(`${name}: ${error.message}`);
+    }
+    modules.set(name, module);
+    const dependencies = module.moduleRequests?.map(request => request.specifier)
+        ?? module.dependencySpecifiers;
+    for (const specifier of dependencies) {
+        loadModule(resolveImport(name, specifier), [...trail, name]);
+    }
+    return module;
+}
+
+async function check() {
+    const demoSource = fs.readFileSync(demo, "utf8");
+    if (/\b(?:NH|MomoApp)\b/.test(demoSource)) throw new Error("demo 只能依赖独立演示接口");
+    new vm.Script(demoSource, { filename: path.basename(demo) });
+    loadModule(entry);
+    for (const name of files) {
+        if (!modules.has(name)) throw new Error(`${name}: 未接入页面模块图，删除失效的实现`);
+    }
+
+    for (const module of modules.values()) {
+        if (module.status !== "unlinked") continue;
+        try {
+            await module.link((specifier, importer, extra) => {
+                const name = resolveImport(importer.identifier, specifier);
+                if (Object.keys(extra.attributes ?? extra.assert ?? {}).length) {
+                    throw new Error(`${importer.identifier}: ${JSON.stringify(specifier)} 不支持导入属性`);
+                }
+                return modules.get(name);
+            });
+        } catch (error) {
+            throw new Error(`${module.identifier}: ${error.message}`);
+        }
+    }
+}
+
+check().catch(error => {
+    console.error(error.stack);
+    process.exitCode = 1;
+});
+"""
 
 
-def check_html_order() -> bool:
-    """player.html 的脚本顺序必须和 ORDER 一致。"""
-    html = (STATIC / "player.html").read_text(encoding="utf-8")
-    names = [x + ".js" for x in re.findall(r'<script[^>]+src="/static/([^"?]+)\.js', html)]
-    if names != ORDER:
-        print("✗ player.html 脚本顺序与 check_js ORDER 不一致")
-        print("  html:", names)
-        print("  order:", ORDER)
-        return False
-    return True
-
-
-def check_exports() -> bool:
-    seen: dict[str, str] = {}
-    ok = True
-    for name in ORDER:
-        p = STATIC / name
-        if not p.is_file():
-            continue
-        for body in EXPORT_RE.findall(p.read_text(encoding="utf-8")):
-            for key in EXPORT_NAME_RE.findall(body):
-                if key in seen:
-                    print(f"✗ 重复导出 NH.{key}: {seen[key]} / {name}")
-                    ok = False
-                else:
-                    seen[key] = name
-    return ok
+def check_javascript() -> bool:
+    files = sorted(p.relative_to(STATIC).as_posix() for p in STATIC.rglob("*.js") if p.is_file())
+    result = subprocess.run(
+        ["node", "--experimental-vm-modules", "--no-warnings", "-e", NODE_CHECK,
+         str(STATIC), str(DEMO), ENTRY, *files],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode:
+        print(f"✗ {result.stderr.strip()}")
+    return result.returncode == 0
 
 
 def main() -> int:
-    ok = True
-    for name in ORDER:
-        p = STATIC / name
-        if not p.is_file():
-            print(f"✗ 缺少 {name}")
-            ok = False
-            continue
-        src = p.read_text(encoding="utf-8")
-        ok &= check_namespace(name, src)
-        ok &= node_check(src, name)
-    joined = "\n".join((STATIC / n).read_text(encoding="utf-8") for n in ORDER
-                       if (STATIC / n).is_file())
-    ok &= node_check(joined, "所有文件合并后（语法）")
-    ok &= check_html_order()
-    ok &= check_exports()
-    for name in ("demo_driver.js",):
-        p = DEMO / name
-        if not p.is_file():
-            print(f"✗ 缺少 {name}")
-            ok = False
-        else:
-            ok &= node_check(p.read_text(encoding="utf-8"), name)
+    try:
+        ok = check_html_entry()
+        ok &= check_javascript()
+    except (OSError, UnicodeError) as error:
+        print(f"✗ {error}")
+        return 1
     if ok:
         print("前端检查通过")
     return 0 if ok else 1

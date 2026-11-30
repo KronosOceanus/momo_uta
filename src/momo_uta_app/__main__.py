@@ -26,6 +26,7 @@ from momo_player.core import jobs as JOBS
 from momo_player.core import tools as TOOLS
 
 from momo_uta_app import logsetup
+from momo_uta_app.desktop_bridge import momo_app_call
 
 
 def _bundle_path() -> None:
@@ -129,15 +130,20 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
     shutdown_done = threading.Event()
-    shutdown_ok = {"value": False}
+    shutdown_lock = threading.Lock()
+    shutdown = {"attempt": 0, "pending": False, "ok": False}
 
     class Api:
         """前端只调 pick_any()：一个对话框里文件、文件夹都能选，程序自己判断。"""
 
-        def shutdown_ready(self, ok=True):
-            shutdown_ok["value"] = bool(ok)
-            shutdown_done.set()
-            return {"ok": True}
+        def shutdown_ready(self, ok, attempt):
+            with shutdown_lock:
+                if not shutdown["pending"] or attempt != shutdown["attempt"]:
+                    return {"ok": False}
+                shutdown["ok"] = ok is True
+                shutdown["pending"] = False
+                shutdown_done.set()
+                return {"ok": True}
 
 
         def open_data_dir(self):
@@ -237,8 +243,7 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
                         # 隐藏窗口后仍让前端把当前 LRC 草稿落盘；不阻塞关闭。
                         def flush():
                             try:
-                                w.evaluate_js(
-                                    "NH.app && NH.app.prepareBackgroundFlush && NH.app.prepareBackgroundFlush()")
+                                w.evaluate_js(momo_app_call("prepareBackgroundFlush"))
                             except Exception:
                                 pass
                         threading.Thread(target=flush, daemon=True,
@@ -267,9 +272,8 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
         DEMO.install(window, auto=demo_auto)
 
     hotkey_q: "queue.Queue[str]" = queue.Queue()
-    hotkey_js = {"prev": "NH.app && NH.app.mediaPrev && NH.app.mediaPrev()",
-                 "next": "NH.app && NH.app.mediaNext && NH.app.mediaNext()",
-                 "toggle": "NH.app && NH.app.mediaToggle && NH.app.mediaToggle()"}
+    hotkey_js = {name: momo_app_call(method) for name, method in
+                 (("prev", "mediaPrev"), ("next", "mediaNext"), ("toggle", "mediaToggle"))}
 
     def hotkey_worker():
         while True:
@@ -321,12 +325,12 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
         except Exception:
             pass
         try:
-            window.evaluate_js(f"NH.app && NH.app.done && NH.app.done({message!r})")
+            window.evaluate_js(momo_app_call("done", message))
         except Exception:
             pass
         if quit_failures["value"] >= 3:
             try:
-                window.evaluate_js("NH.app && NH.app.done && NH.app.done('连续保存失败，强制退出')")
+                window.evaluate_js(momo_app_call("done", "连续保存失败，强制退出"))
             except Exception:
                 pass
             force_quit()
@@ -340,18 +344,24 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
         if quitting["value"]:
             return False
         quitting["value"] = True
-        shutdown_done.clear()
-        shutdown_ok["value"] = False
+        with shutdown_lock:
+            shutdown_done.clear()
+            attempt = shutdown["attempt"] + 1
+            shutdown.update(attempt=attempt, pending=True, ok=False)
 
         def run():
             try:
-                window.evaluate_js("NH.app && NH.app.prepareShutdown && NH.app.prepareShutdown()")
+                window.evaluate_js(momo_app_call("prepareShutdown", attempt))
             except Exception:
                 pass
-            if not shutdown_done.wait(5):
+            ready = shutdown_done.wait(5)
+            with shutdown_lock:
+                shutdown["pending"] = False
+                ok = shutdown["ok"]
+            if not ready:
                 quit_failed("保存超时，已取消退出")
                 return
-            if not shutdown_ok["value"]:
+            if not ok:
                 quit_failed("保存失败，已取消退出")
                 return
             quit_failures["value"] = 0
