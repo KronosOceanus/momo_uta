@@ -491,7 +491,9 @@ def _rows_payload(item: dict, idx, uid, doc: dict) -> dict:
                        "lid": row.get("lid"), "trans": row.get("trans") or ""})
         lines.append(fields)
     item["has_lyric"] = bool(lines)
-    has_doc = bool(doc.get("exists"))
+    # V2 文档即使只有 metadata/blank 也算“明确无歌词”，不再懒匹配；
+    # plain/cache 没有可播放行时仍应 pending。
+    has_doc = bool(doc.get("exists")) and doc.get("kind") == "nhlrc"
     return {**base, "pending": (not lines) and not has_doc, "lines": lines,
             "credits": _credit_lines(rows), "nhlrc": doc.get("kind") == "nhlrc",
             "disabled": False}

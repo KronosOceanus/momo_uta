@@ -8,6 +8,7 @@
 - LRC 编辑器改为 rows 模式加载和保存；缓存歌词翻译按时间对齐到 rows。
 - 缓存落盘、导入、pick、改读音、重置读音改走 V2 写入。
 - 删除 `/api/lrc` 的旧 save action；编辑器只走 save_rows。
+- 读取入口统一为 `load_rows`；plain LRC 的 metadata/blank 顺序保持。
 
 ## [1.3.5] - 2026-11-29
 
