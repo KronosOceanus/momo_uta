@@ -282,7 +282,7 @@ Swift helper 协议；只接受 /audio/<uid>，不接受任意本地路径
 原生错误返回 {ok:false, error, kind}
 ```
 
-自 1.5.1 起默认启用 v1 事件协议：命令成功响应附带 `ipc:{v,epoch,seq,load_id}`，观察者以 `{"action":"events","epoch":"…","after":42}` 短批次读取事件。查询继续要求本机 token，不启动 helper，不改变播放状态；`MOMO_AUDIO_EVENTS=0` 时返回 `400` / `events_disabled`，无效游标返回 `400` / `invalid_cursor`。见[原生音频事件化实施方案](../implementation/原生音频事件化实施方案.md#2-python--js短批次旁路观察)。
+原生音频只使用 v1 事件协议：命令响应附带 `ipc:{v,epoch,seq,load_id}`，观察者以 `{"action":"events","epoch":"…","after":42}` 短批次读取事件。查询要求本机 token，不启动 helper，不改变播放状态；无效游标返回 `400` / `invalid_cursor`。见[原生音频事件化实施方案](../implementation/原生音频事件化实施方案.md#2-python--js短批次旁路观察)。
 
 ### 2.9 `/api/jobs`
 

@@ -23,12 +23,11 @@ from ..core import diag
 from ..core import library as LIB
 
 _LOCK = threading.RLock()
-_PROC: subprocess.Popen | None = None
 _SEQ = 0
 _TIMEOUT = 2.0
 
-# Commands (including legacy) take _LOCK. The reader and pollers only use
-# _EVENT_LOCK, which is never held across pipe I/O, waits or process cleanup.
+# Commands take _LOCK. The event reader only uses _EVENT_LOCK, which is never
+# held across pipe I/O, waits or process cleanup.
 _EVENT_LOCK = threading.Lock()
 _EVENT_CAPACITY = 128
 _MAX_FRAME = 64 * 1024
@@ -107,55 +106,6 @@ def _drain_stderr(p: subprocess.Popen) -> None:
             pass
 
 
-def _start() -> subprocess.Popen:
-    global _PROC
-    if _PROC and _PROC.poll() is None:
-        return _PROC
-    helper = _helper_path()
-    if not helper:
-        raise NativeAudioError("helper_missing", "原生音频 helper 未构建")
-    try:
-        _PROC = subprocess.Popen(
-            [str(helper)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, text=True, bufsize=1, close_fds=True)
-    except OSError as e:
-        raise NativeAudioError("helper_missing", "无法启动原生音频 helper") from e
-    threading.Thread(target=_drain_stderr, args=(_PROC,), daemon=True).start()
-    return _PROC
-
-
-def _stop_legacy() -> None:
-    global _PROC
-    p, _PROC = _PROC, None
-    if not p:
-        return
-    try:
-        if p.stdin:
-            p.stdin.write('{"cmd":"quit"}\n')
-            p.stdin.flush()
-    except (OSError, ValueError):
-        pass
-    try:
-        p.wait(timeout=1)
-    except subprocess.TimeoutExpired:
-        p.terminate()
-        try:
-            p.wait(timeout=1)
-        except subprocess.TimeoutExpired:
-            p.kill()
-            p.wait()
-    for stream in (p.stdin, p.stdout, p.stderr):
-        try:
-            if stream:
-                stream.close()
-        except (OSError, ValueError):
-            pass
-
-
-def _events_enabled() -> bool:
-    return os.environ.get("MOMO_AUDIO_EVENTS", "1") == "1"
-
-
 def _invalidate_events(generation: _EventProcess, error: NativeAudioError) -> bool:
     global _EVENT_PROC
     with _EVENT_LOCK:
@@ -196,7 +146,6 @@ def _stop_events() -> None:
 def _stop() -> None:
     with _LOCK:
         _stop_events()
-        _stop_legacy()
 
 
 atexit.register(_stop)
@@ -335,7 +284,7 @@ def _start_events() -> _EventProcess:
         raise NativeAudioError("helper_missing", "原生音频 helper 未构建")
     try:
         p = subprocess.Popen(
-            [str(helper), "--events-v1"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            [str(helper)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, encoding="utf-8", bufsize=1, close_fds=True)
     except OSError as e:
         raise NativeAudioError("helper_missing", "无法启动原生音频 helper") from e
@@ -417,8 +366,6 @@ def _poll_events(req: dict) -> dict:
     epoch, after = req.get("epoch"), req.get("after")
     if not isinstance(epoch, str) or type(after) is not int or after < 0:
         raise NativeAudioError("invalid_cursor", "原生音频事件游标无效")
-    if not _events_enabled():
-        raise NativeAudioError("events_disabled", "原生音频事件未启用")
     with _EVENT_LOCK:
         generation = _EVENT_PROC
         if generation is None:
@@ -433,47 +380,9 @@ def _poll_events(req: dict) -> dict:
                 "events": events, "cursor": cursor}
 
 
-def _cmd_legacy(payload: dict) -> dict:
-    global _SEQ
-    with _LOCK:
-        p = _start()
-        if not p.stdin or not p.stdout:
-            raise NativeAudioError("helper_missing", "原生音频 helper 管道不可用")
-        _SEQ += 1
-        req = dict(payload)
-        req["id"] = _SEQ
-        p.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
-        p.stdin.flush()
-        ready, _, _ = select.select([p.stdout], [], [], _TIMEOUT)
-        if not ready:
-            _stop()
-            raise NativeAudioError("helper_timeout", "原生音频 helper 超时")
-        line = p.stdout.readline()
-        if not line:
-            _stop()
-            raise NativeAudioError("helper_dead", "原生音频 helper 已退出")
-        try:
-            out = json.loads(line)
-        except json.JSONDecodeError as e:
-            _stop()
-            raise NativeAudioError("helper_bad_response",
-                                   "原生音频 helper 返回非法 JSON") from e
-        if "id" in out and out.get("id") != req["id"]:
-            _stop()
-            raise NativeAudioError("helper_bad_response", "原生音频响应 id 不匹配")
-        if not out.get("ok"):
-            raise NativeAudioError("native_error", _public_error(out.get("error")))
-        out.pop("path", None)
-        return out
-
-
 def _cmd(payload: dict) -> dict:
     with _LOCK:
-        if _events_enabled():
-            _stop_legacy()
-            return _cmd_events(payload)
-        _stop_events()
-        return _cmd_legacy(payload)
+        return _cmd_events(payload)
 
 
 def _resolve(src: str) -> str:

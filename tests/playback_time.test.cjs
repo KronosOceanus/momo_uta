@@ -64,6 +64,25 @@ test('playback seekSong seeks and preserves playing state', async () => {
   assert.equal(audio.paused, false);
 });
 
+test('playback keeps lyric and waveform time at the seek target until helper confirmation', async () => {
+  const {audio, playback, emit} = await makePlayback();
+  let confirmSeek;
+  let started;
+  const seekStarted = new Promise(resolve => { started = resolve; });
+  audio.seek = target => new Promise(resolve => {
+    confirmSeek = () => { audio.currentTime = target; resolve(); };
+    emit('seeked');
+    started();
+  });
+  const pending = playback.seekSong(4.25);
+  await seekStarted;
+  assert.equal(audio.currentTime, 0);
+  assert.equal(playback.currentSongTime(), 4.25);
+  confirmSeek();
+  assert.equal(await pending, true);
+  assert.equal(playback.currentSongTime(), 4.25);
+});
+
 test('playback seekSong keeps a paused player paused', async () => {
   const {audio, playback} = await makePlayback();
   audio.paused = true;

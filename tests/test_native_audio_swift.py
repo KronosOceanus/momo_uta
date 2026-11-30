@@ -20,27 +20,15 @@ STATE_KEYS = ("state", *STATE_NUMBERS, *STATE_FLAGS)
 @unittest.skipUnless(sys.platform == "darwin" and os.access(HELPER, os.X_OK),
                      "Build the macOS helper with sh native/momo-audio/build.sh")
 class NativeAudioSwiftProtocolTest(unittest.TestCase):
-    def run_helper(self, commands, *args):
+    def run_helper(self, commands):
         result = subprocess.run(
-            [str(HELPER), *args],
+            [str(HELPER)],
             input="".join(json.dumps(command) + "\n" for command in commands),
             capture_output=True, encoding="utf-8", timeout=10,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(result.stdout.endswith("\n"))
         return [json.loads(line) for line in result.stdout.splitlines()], result.stdout
-
-    def test_legacy_is_one_unframed_reply_per_command(self):
-        replies, _ = self.run_helper([
-            {"id": 1, "cmd": "status"},
-            {"id": 2, "cmd": "volume", "value": 0.25},
-            {"id": 3, "cmd": "quit"},
-        ])
-        self.assertEqual([reply["id"] for reply in replies], [1, 2, 3])
-        self.assertTrue(all(reply["ok"] is True for reply in replies))
-        self.assertEqual(replies[1]["volume"], 0.25)
-        for reply in replies:
-            self.assertTrue({"v", "type", "seq", "load_id", "event"}.isdisjoint(reply))
 
     def test_v1_frame_order_and_load_identity(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -61,7 +49,7 @@ class NativeAudioSwiftProtocolTest(unittest.TestCase):
                 {"id": 9, "cmd": "load"},
                 {"id": 10, "cmd": "play"},
                 {"id": 11, "cmd": "quit"},
-            ], "--events-v1")
+            ])
             for path in (wav, missing):
                 self.assertNotIn(path.name, stdout)
 

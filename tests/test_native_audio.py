@@ -15,7 +15,6 @@ from momo_player.service import native_audio as AUDIO
 class NativeAudioBridgeTest(unittest.TestCase):
     def setUp(self):
         AUDIO._stop()
-        self.enterContext(mock.patch.dict(os.environ, {"MOMO_AUDIO_EVENTS": "0"}))
 
     def tearDown(self):
         AUDIO._stop()
@@ -30,13 +29,18 @@ class NativeAudioBridgeTest(unittest.TestCase):
     def test_helper_stderr_is_drained_to_diag(self):
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "helper"
-            script.write_text(
-                "#!/bin/sh\n"
-                "while read line; do\n"
-                "  echo native-diagnostic >&2\n"
-                "  echo '{\"ok\":true,\"state\":\"paused\",\"current\":0,\"duration\":0,\"ended\":false}'\n"
-                "done\n",
-                encoding="utf-8")
+            script.write_text('''#!/usr/bin/env python3
+import json, sys
+seq = 0
+for line in sys.stdin:
+    req = json.loads(line)
+    print("native-diagnostic", file=sys.stderr, flush=True)
+    seq += 1
+    print(json.dumps(dict(v=1, type="reply", seq=seq, id=req["id"],
+        load_id=None, ok=True, state="paused", current=0, duration=0,
+        volume=1, rate=1, pitch=0, loop=False, loop_start=0,
+        loop_end=0, ended=False, engine=True)), flush=True)
+''', encoding="utf-8")
             script.chmod(0o755)
             with mock.patch.object(AUDIO, "_helper_path", return_value=script), \
                  mock.patch.object(AUDIO.diag, "log") as log:
@@ -69,7 +73,6 @@ class NativeAudioBridgeTest(unittest.TestCase):
 class NativeAudioEventsBridgeTest(unittest.TestCase):
     def setUp(self):
         AUDIO._stop()
-        self.enterContext(mock.patch.dict(os.environ, {"MOMO_AUDIO_EVENTS": "1"}))
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.addCleanup(AUDIO._stop)
 
@@ -82,7 +85,7 @@ import sys
 import time
 from pathlib import Path
 
-assert sys.argv[1:] == ["--events-v1"]
+assert sys.argv[1:] == []
 root = Path(__file__).parent
 seq = 0
 
@@ -283,33 +286,6 @@ time.sleep(30)
                 AUDIO.action({"action": "load", "src": "/audio/song"})
         self.assertEqual(cm.exception.kind, "helper_timeout")
         self.assertIsNone(self.poll(initial["epoch"], initial["seq"])["epoch"])
-
-    def test_switching_modes_stops_the_previous_helper(self):
-        self.helper('''\
-reply(request())
-input()
-''')
-        initial = self.status()
-        event_proc = AUDIO._EVENT_PROC.proc
-        legacy = self.root / "legacy-helper"
-        legacy.write_text('''#!/bin/sh
-[ "$#" -eq 0 ] || exit 2
-while read -r line; do
-    case "$line" in *quit*) exit 0 ;; esac
-    echo '{"ok":true,"state":"paused","path":"/private/track.wav"}'
-done
-''', encoding="utf-8")
-        legacy.chmod(0o700)
-        with mock.patch.dict(os.environ, {"MOMO_AUDIO_EVENTS": "0"}), \
-             mock.patch.object(AUDIO, "_helper_path", return_value=legacy):
-            self.assertEqual(AUDIO.action({"action": "status"}), {"ok": True, "state": "paused"})
-            self.assertIsNotNone(event_proc.returncode)
-            self.assertIsNone(AUDIO._EVENT_PROC)
-            legacy_proc = AUDIO._PROC
-        replacement = self.status()
-        self.assertEqual(legacy_proc.returncode, 0)
-        self.assertIsNone(AUDIO._PROC)
-        self.assertNotEqual(replacement["epoch"], initial["epoch"])
 
     def test_poll_does_not_wait_for_command_or_start_another_helper(self):
         helper_path = self.helper('''\
