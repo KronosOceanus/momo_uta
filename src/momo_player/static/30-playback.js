@@ -269,13 +269,29 @@ function initRate(){
   el.value=v; if(typeof el.dispatchEvent==='function') el.dispatchEvent(new Event('input'));
 }
 NH.playback = NH.playback || {};
-NH.playback.init = () => { initPlaybackState(); bindTransport(); initRate(); initMediaKeys(); if(songLoopBtn) songLoopBtn.onclick = cyclePlayMode; syncPlayMode(); NH.playback.bindEvents?.(); };
+NH.playback.init = () => {
+  const run = (name, fn) => { try { fn(); } catch(e) {
+    NH.__bootError = 'playback.' + name + ': ' + (e && e.message || e);
+    console.error('[playback init]', name, e);
+    try { NH.reportClientError?.('nh_boot', NH.__bootError, e && e.stack || ''); } catch(_) {} 
+  } };
+  run('state', initPlaybackState);
+  run('transport', bindTransport);
+  run('rate', initRate);
+  run('mediaKeys', initMediaKeys);
+  run('mode', () => { if(songLoopBtn) songLoopBtn.onclick = cyclePlayMode; syncPlayMode(); });
+  run('events', () => NH.playback.bindEvents?.());
+};
 let TOGGLE_AT=0;
 function togglePlayPause(){
   const now=performance.now();
   if(now-TOGGLE_AT<TOGGLE_DEBOUNCE_MS) return;              // 防止 pointerdown + click 连发
   TOGGLE_AT=now;
-  if(NH.PLAYING_UID===null || NH.PLAYING_UID===undefined) return;
+  if(NH.PLAYING_UID===null || NH.PLAYING_UID===undefined){
+    // 底部播放按钮 / 空格 / 全局媒体键：没有播放源时从当前查看歌曲开始。
+    if(NH.S){ commitAudio(); playFromStart(); }
+    return;
+  }
   NH.playback.toggle();
 }
 function syncPlayBtn(){ const ico=document.getElementById('play2ico'); if(ico) ico.textContent = NH.au.paused ? '▶' : '⏸'; }
