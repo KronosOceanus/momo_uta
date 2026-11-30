@@ -196,30 +196,7 @@ function highlight(i){
     NH.paint2(i);          // 右侧只跟随"当前行"；meta 区间两边都不亮
   }
 }
-NH.au.onloadedmetadata=()=>{
-  if(!NH.S || String(NH.PLAYING_UID)!==String(NH.S.uid)) return;
-  if(!NH.LINES.length) return;
-  const last=NH.LINES[NH.LINES.length-1].t;
-  const sourceDur=NH.playback.duration();
-  if(sourceDur && last>0 && last/sourceDur<0.7){
-    document.getElementById('ttl').textContent += `　⚠ 歌词只覆盖到 ${Math.round(last/sourceDur*100)}%`;
-  }
-};
-NH.LOOP_ROW = -1;
 
-NH.au.ontimeupdate=()=>{
-  if(!NH.S || String(NH.PLAYING_UID) !== String(NH.S.uid)) return;
-  const t=NH.playback.currentSongTime();
-  const i=idxAt(t);
-  if(i>=0){
-    // 只在"索引变了"或"DOM 上确实没亮"时重绘（后者修 UI 被重建后不重画的问题）
-    const el=NH.VIEW_MODE==='lrc' ? document.querySelector(`.lerow[data-i="${i}"]`)
-                     : document.querySelectorAll('.ln')[i];
-    const lit=NH.VIEW_MODE==='lrc' ? (el && el.classList.contains('cur'))
-                      : (el && el.classList.contains('on'));
-    if(i!==NH.CUR || !lit) highlight(i);
-  }
-};
 
 // ── 自绘播放条 ────────────────────────────────
 function fmtTime(t){
@@ -293,7 +270,7 @@ function initRate(){
   el.value=v; if(typeof el.dispatchEvent==='function') el.dispatchEvent(new Event('input'));
 }
 NH.playback = NH.playback || {};
-NH.playback.init = () => { bindTransport(); initRate(); initMediaKeys(); };
+NH.playback.init = () => { bindTransport(); initRate(); initMediaKeys(); NH.playback.bindEvents?.(); };
 let TOGGLE_AT=0;
 function togglePlayPause(){
   const now=performance.now();
@@ -314,25 +291,7 @@ function playFromStart(song){
   }).catch(()=>{});
 }
 NH.playFromStart = playFromStart;
-document.getElementById('start').onclick=()=>{ if(!NH.S) return; commitAudio(); playFromStart(); };
-document.getElementById('play2').addEventListener('pointerdown', e=>{
-  if(e.pointerType==='mouse' || e.pointerType==='touch'){
-    e.preventDefault();
-    togglePlayPause();
-  }
-});
-['play','pause','emptied','loadstart','ended','waiting'].forEach(ev=>NH.au.addEventListener(ev, syncPlayBtn));
-NH.au.addEventListener('error', ()=>{
-  const song=NH.PLAY_ITEM;
-  if(!song || NH.PLAYING_UID===null || NH.PLAYING_UID===undefined) return;
-  NH.reportClientError?.('audio_error',
-    `uid=${song.uid} speed=${NH.RATE || 1}`, '', {uid:song.uid});
-  NH.done(NH.au.lastError || '音频读取失败，请重试');
-  syncPlayBtn();
-  paintTransport();
-});
-['pause','seeked','loadedmetadata'].forEach(ev=>NH.au.addEventListener(ev, ()=>{ if(typeof NH.WAVE!=='undefined' && NH.WAVE && NH.VIEW_MODE==='lrc') NH.drawWave(); }));
-NH.au.addEventListener('play', syncPlayBtn); NH.au.addEventListener('pause', syncPlayBtn);
+
 function playingSong(){
   if(NH.PLAYING_UID===null || NH.PLAYING_UID===undefined) return null;
   if(NH.PLAY_ITEM && String(NH.PLAY_ITEM.uid)===String(NH.PLAYING_UID)) return NH.PLAY_ITEM;
@@ -753,7 +712,7 @@ function initMediaKeys(){
   NH.mediaNext = () => stepSong(1);
   NH.mediaToggle = () => togglePlayPause();
 }
-Object.assign(NH, {markPlaying, markViewing, applySpeed, applyKey, setKeyUI, setSpeedUI,
+Object.assign(NH, {syncPlayBtn, markPlaying, markViewing, applySpeed, applyKey, setKeyUI, setSpeedUI,
   SPEED_VALUES, normalizeSpeed, speedLabel,
   openKeyPicker, openSpeedPicker, closeValueMenu, commitAudio, playTarget, syncBackPlaying, stepSong, togglePlayPause, viewLines, lineT, isMetaLine, idxAt, seekIdx, selectLine, playLine, nextIdx, highlight, fmtTime, paintTransport, paintTicks, seekToClientX, setPlayMode, cyclePlayMode, syncPlayMode, takeShuffleUid, resetShufflePool, markShufflePlayed, currentPlayUid, syncNativeLoop});
 })();

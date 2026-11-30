@@ -6,6 +6,7 @@
 
 - 新增 `00-bootstrap.js` 和 `NH.app/player/editor/playback/library/ui` facade；初始化改由 bootstrap 触发。
 - `10-app` / `20-editor` / `12-library` / `30-playback` / `40-shortcuts` 的初始化收口到各自 `init()`。
+- 拆出 `31-playback-events.js`，承接音频事件与主控制绑定。
 
 ## [1.4.0] - 2026-11-30
 
