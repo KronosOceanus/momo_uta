@@ -7,7 +7,7 @@ let txToken = 0;
 let txWantSpeed = null;
 let txWantKey = null;
 const KEY_MIN = -6, KEY_MAX = 6;
-const SPEED_VALUES = NH.SPEED_VALUES, normalizeSpeed = NH.normalizeSpeed, speedLabel = NH.speedLabel;
+const SPEED_VALUES = NH.SPEED_VALUES, normalizeSpeed = NH.normalizeSpeed, speedLabel = NH.speedLabel, keyLabel = NH.keyLabel;
 const CFG=(window.__CFG)||{};
 const UI=(CFG.player&&CFG.player.ui)||{};
 const PL=CFG.player||{};
@@ -326,9 +326,6 @@ function resetSpeedTo1(){
 function currentTransformSpeed(){
   const el=document.getElementById('rate');
   return normalizeSpeed(+(el && el.value) || 1);
-}
-function keyLabel(key){
-  return key ? (key > 0 ? '+' + key : String(key)) : '原调';
 }
 function setSpeedUI(speed, busy){
   speed = normalizeSpeed(speed);
