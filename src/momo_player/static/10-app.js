@@ -3,7 +3,7 @@
 'use strict';
 const NH = window.NH || (window.NH = {});
 const esc = NH.esc, fmt = NH.fmt, creditHtml = NH.creditHtml, themeColor = NH.themeColor, authHeaders = NH.authHeaders;
-const waitJob = NH.waitJob, loadWave = NH.loadWave;
+const waitJob = NH.waitJob, loadWave = NH.loadWave, saveOpen = NH.saveOpen;
 const _toastEl = NH._toastEl, _showToast = NH._showToast, _nextToast = NH._nextToast, toast = NH.toast, clearToast = NH.clearToast, lock = NH.lock, busy = NH.busy, done = NH.done, flash = NH.flash;
 const clampStart = NH.clampStart, waveMarker = NH.waveMarker, spanText = NH.spanText, waveStep = NH.waveStep, viewStart = NH.viewStart;
 NH.TOKEN = window.__MOMO_TOKEN || '';
@@ -293,11 +293,6 @@ document.getElementById('offval').onclick=()=>{
 }
 
 NH.OPEN = new Set();
-function saveOpen(){
-  return api('/api/pl',{action:'ui_open', ids:[...NH.OPEN]})
-    .catch(err=>reportClientError('ui_open', err.message));
-}
-
 function syncVocalStatus(d){
   if(!d) return;
   NH.VSTAT = d.vocals || {state:'none'};
@@ -781,5 +776,5 @@ if(window.__MOMO_CONFIG_WARNING) setTimeout(()=>toast(window.__MOMO_CONFIG_WARNI
 if(window.__MOMO_TOOL_WARNING) setTimeout(()=>toast(window.__MOMO_TOOL_WARNING), 500);
 NH.player = NH.player || {};
 NH.player.init = () => { initPlayerState(); bindPlayer(); bindPlayerGlobals(); };
-Object.assign(NH, {lyr, CFG, UI, waveTime, setWaveMarker, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, saveOpen, load, api, reportClientError, applyTheme});
+Object.assign(NH, {lyr, CFG, UI, waveTime, setWaveMarker, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, load, api, reportClientError, applyTheme});
 })();
