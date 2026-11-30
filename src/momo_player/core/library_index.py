@@ -126,15 +126,17 @@ def paths_by_uid() -> dict[str, list[str]]:
     return out
 
 
-def flush() -> None:
+def flush() -> bool:
     global _dirty
     with _lock:
         if not _dirty or _data is None:
-            return
+            return True
         try:
             recs = {k: v for k, v in _data.items() if not k.startswith("_")}
             FS.atomic_write_json(INDEX, {"_v": VERSION, "meta": _data.get("_meta") or {},
                                          "records": recs}, indent=None)
             _dirty = False
+            return True
         except Exception as e:
             diag.log("library", f"index flush failed: {e}")
+            return False

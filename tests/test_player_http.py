@@ -83,6 +83,42 @@ class TestPlayerHttp(unittest.TestCase):
                                          {"Content-Type": "application/json"}))
         return urllib.request.urlopen(req)
 
+    def test_rematch_job_api_returns_while_searching_and_reports_busy(self):
+        entered = threading.Event()
+        release = threading.Event()
+
+        def search(item, duration, *, deadline, cancel_event, on_stage):
+            on_stage("searching")
+            entered.set()
+            release.wait(5)
+            return {"stem": item["stem"], "candidates": [], "status": "no_match"}
+
+        request = {"kind": "rematch", "uid": CACHE_ITEM["uid"], "duration": 60}
+        with patch.object(ROUTES.SVC_SONG, "search_manual_candidates", side_effect=search), \
+             patch.object(ROUTES.SVC_JOBS, "MAX_ACTIVE_REMATCH", 1):
+            try:
+                with self.post("/api/jobs", request) as response:
+                    job = json.load(response)
+                path = f'/api/jobs/{job["id"]}'
+                self.assertIsNone(job["error_code"])
+                self.assertTrue(entered.wait(2))
+                with self.get(path) as response:
+                    self.assertEqual(json.load(response)["stage"], "searching")
+                with self.post(path + "/cancel", {}) as response:
+                    self.assertEqual(json.load(response)["job"]["state"], "canceling")
+                with self.assertRaises(urllib.error.HTTPError) as cm:
+                    self.post("/api/jobs", request)
+                with cm.exception as response:
+                    self.assertEqual(response.code, 429)
+                    self.assertEqual(json.load(response)["error_code"], "job_busy")
+            finally:
+                release.set()
+            from tests.test_jobs import wait
+            wait(job["id"])
+            with self.get(path) as response:
+                canceled = json.load(response)
+            self.assertEqual((canceled["state"], canceled["error_code"]), ("canceled", "canceled"))
+
     def test_missing_params_returns_400(self):
         req = urllib.request.Request(self.url("/api/line"), data=b"{}",
                                      headers=self.auth_headers({"Content-Type": "application/json"}))

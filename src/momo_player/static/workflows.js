@@ -1,12 +1,16 @@
 export function createViewWorkflows({
   session, viewMode, viewedSong, isReplacing, beforeLeave, finishLeave, clearToast,
   loadDocument, playingUid, loadSource, playFromStart, confirm, api, done, flash,
-  refreshLibrary, setVersion,
+  refreshLibrary, setVersion, cancelRematch, syncModes,
 }) {
-  async function switchViewedSong(ref, autoplay = false, nextMode) {
+  let loading = null;
+  const isLoadTransitioning = () => loading !== null;
+  async function switchViewedSong(ref, autoplay = false, nextMode, {rematchOwner} = {}) {
     if (isReplacing()) return false;
+    const request = loading = session.begin('load');
+    cancelRematch(rematchOwner);
     clearToast();
-    const request = session.begin('load');
+    syncModes();
     const editing = viewMode() === 'lrc';
     const finish = () => {
       if (editing && session.isCurrent('load', request)) finishLeave();
@@ -20,6 +24,10 @@ export function createViewWorkflows({
         if (autoplay) playFromStart(song);
       });
     } finally {
+      if (loading === request) {
+        loading = null;
+        syncModes();
+      }
       finish();
     }
   }
@@ -49,7 +57,7 @@ export function createViewWorkflows({
     if (uid != null) return switchViewedSong(uid);
   }
 
-  return {switchViewedSong, resetReading, returnToPlaying};
+  return {switchViewedSong, resetReading, returnToPlaying, isLoadTransitioning};
 }
 
 export function createSaveWorkflows({viewMode, flushDraft, isDirty, hasConflict, saveOpen}) {

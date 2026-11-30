@@ -1,4 +1,5 @@
 """service/jobs：vocals / match / rebuild 的统一任务入口。"""
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -34,11 +35,57 @@ class TestJobService(unittest.TestCase):
         CACHE.update(self.old)
 
     def test_match_job(self):
-        with patch.object(SONG, "lazy_match") as lazy:
+        with patch.object(SONG, "lazy_match", return_value="ok") as lazy:
             job = SJ.start("match", "u-test")
             done = wait(job["id"])
         lazy.assert_called_once()
         self.assertEqual(done["state"], "done")
+
+    def test_rematch_jobs_are_independent_and_cancel_only_one_event(self):
+        entered = threading.Barrier(3)
+        release = threading.Event()
+        events = []
+
+        def search(item, duration, *, deadline, cancel_event, on_stage):
+            self.assertGreater(deadline, time.monotonic())
+            self.assertEqual(duration, 123.5)
+            events.append(cancel_event)
+            on_stage("searching")
+            entered.wait(3)
+            release.wait(3)
+            return {"stem": "x", "status": "no_match", "candidates": []}
+
+        with patch.object(SONG, "search_manual_candidates", side_effect=search), \
+             patch.object(SJ, "MAX_ACTIVE_REMATCH", 2):
+            first = SJ.start("rematch", "u-test", duration=123.5)
+            second = SJ.start("rematch", "u-test", duration=123.5)
+            try:
+                entered.wait(2)
+                self.assertNotEqual(first["id"], second["id"])
+                self.assertEqual(JOBS.get(first["id"])["stage"], "searching")
+                SJ.cancel_job(first["id"])
+                self.assertEqual(sum(event.is_set() for event in events), 1)
+                with self.assertRaises(SJ.JobBusy):
+                    SJ.start("rematch", "u-test")
+            finally:
+                release.set()
+            self.assertEqual(wait(first["id"])["error_code"], "canceled")
+            self.assertEqual(wait(second["id"])["result"]["status"], "no_match")
+
+    def test_rematch_maps_search_failures(self):
+        failures = ((SONG.ManualSearchTimeout, "timeout"),
+                    (SONG.ManualSearchNetworkError, "network_error"))
+        for exception, code in failures:
+            with self.subTest(code=code), \
+                 patch.object(SONG, "search_manual_candidates", side_effect=exception("失败")):
+                out = wait(SJ.start("rematch", "u-test")["id"])
+                self.assertEqual((out["state"], out["error_code"]), ("failed", code))
+                self.assertIsNone(out["result"])
+
+    def test_rematch_rejects_invalid_duration(self):
+        for duration in (True, "3", -1, float("nan"), float("inf"), 10 ** 400):
+            with self.subTest(duration=duration), self.assertRaises(ValueError):
+                SJ.start("rematch", "u-test", duration=duration)
 
     def test_vocals_job(self):
         with patch.object(VOC, "ensure", return_value={"state": "queued"}), \
@@ -48,17 +95,30 @@ class TestJobService(unittest.TestCase):
         self.assertEqual(done["result"]["has_vocals"], True)
 
 
-    def test_vocals_cancel_has_forced_terminal_state(self):
-        with patch.object(VOC, "ensure", return_value={"state": "queued"}), \
-             patch.object(VOC, "status", return_value={"state": "running"}), \
-             patch.object(VOC, "cancel", return_value={"ok": True}), \
-             patch.object(SJ, "CANCEL_GRACE_S", 0.05), \
+    def test_vocals_cancel_waits_for_executor_and_retains_slot(self):
+        entered = threading.Event()
+        drained = threading.Event()
+        ticket = object()
+
+        def status(uid, *, ticket):
+            entered.set()
+            return {"state": "canceled" if drained.is_set() else "running"}
+
+        with patch.object(VOC, "ensure", return_value={"state": "queued", "ticket": ticket}), \
+             patch.object(VOC, "status", side_effect=status), \
+             patch.object(VOC, "cancel") as cancel, patch.object(SJ, "MAX_ACTIVE_VOCALS", 1), \
              patch.dict(SJ.JOB, {"vocals_poll_ms": 10}):
             job = SJ.start("vocals", "u-test")
-            time.sleep(0.05)
-            SJ.cancel_job(job["id"])
-            done = wait(job["id"], timeout=2)
-        self.assertEqual(done["state"], "canceled")
+            try:
+                self.assertTrue(entered.wait(2))
+                self.assertEqual(SJ.cancel_job(job["id"])["state"], "canceling")
+                cancel.assert_called_once_with("u-test", ticket=ticket)
+                with self.assertRaises(SJ.JobBusy):
+                    SJ.start("vocals", "u-test")
+            finally:
+                drained.set()
+            done = wait(job["id"])
+        self.assertEqual((done["state"], done["error_code"]), ("canceled", "canceled"))
 
     def test_rebuild_job(self):
         old_missing = LIB.LAST_MISSING

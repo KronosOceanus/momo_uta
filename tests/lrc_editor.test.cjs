@@ -60,6 +60,16 @@ async function player(checkBridge) {
       // 播放引擎预载 / 人声状态请求不参与断言（测试环境没有这些后端）
       if (path.startsWith('/audio/')) return Promise.resolve({ok: false, status: 404,
         arrayBuffer: async () => new ArrayBuffer(0)});
+      if (path === '/api/jobs' && JSON.parse(options?.body || '{}').kind==='rematch') {
+        calls.push({path, body:JSON.parse(options.body)});
+        const pending = deferred();
+        requests.push(pending);
+        return pending.promise.then(data => ({ok:true, json:async()=>data}));
+      }
+      if (path.startsWith('/api/jobs') && path.endsWith('/cancel')) {
+        calls.push({path, body:JSON.parse(options?.body || '{}')});
+        return Promise.resolve({ok:true, json:async()=>({ok:true, job:{state:'canceling'}})});
+      }
       if (path.startsWith('/api/jobs')) return Promise.resolve({ok: true, json: async () => ({id:'job', state:'done', result:{state:'done'}})});
       if (path === '/api/pl' && !options) return Promise.resolve({ok: true, json: async () => []});
       calls.push({path, body: options ? JSON.parse(options.body) : undefined});
@@ -100,13 +110,13 @@ async function player(checkBridge) {
     }},
     './lyrics/document.js': {createLyricsDocument(ports) {
       const doc = lyrics.createLyricsDocument(ports, viewedState);
-      exposed(doc, ['waitJob', 'persistCurrentLyrics']);
+      exposed(doc, ['waitJob', 'persistCurrentLyrics', 'openRematchMenu', 'cancelRematch']);
       return doc;
     }},
     './lyrics/reader-view.js': {createReader(ports) {
       const view = reader.createReader(ports);
-      exposed(view, ['applyEdit']);
-      return view;
+      exposed(view, ['applyEdit', 'clearMenus', 'lockRematch']);
+      return {...view, clearMenus:forward('clearMenus'), lockRematch:forward('lockRematch')};
     }},
     './playback/native-audio.js': {createNativeAudio(ports) {
       return fixture.audio = audio.createNativeAudio(ports);
@@ -158,6 +168,42 @@ async function player(checkBridge) {
   const edit = text => run(`draft.rows[0].text=${JSON.stringify(text)}; markDirty()`);
   const dispatch = (type, event) => handlers.get(type).forEach(handler => handler(event));
   return {calls, requests, run, edit, dispatch, document};
+}
+
+async function rematchDocument({createJob, transitioning = false, onPick} = {}) {
+  let chooseCandidate;
+  const messages=[];
+  let pickPolls = 0;
+  const context = vm.createContext({AbortController, setTimeout, clearTimeout, Date, console});
+  const module = await loadModule(context, 'lyrics/document.js');
+  const calls = [];
+  let currentRequest = 1;
+  const viewed = {noMatch:new Set()};
+  const api = async (path, body, opts) => {
+    calls.push({path, body, opts});
+    if(path==='/api/jobs') return createJob ? createJob(body) : body?.kind==='pick'
+      ? {id:'p1',state:'running'} : {id:'j1', state:'running', stage:'searching'};
+    if(path==='/api/jobs/j1') return {id:'j1', state:'done', result:{status:'ok', candidates:[{id:42, name:'Candidate', artist:'Artist', duration:120, score:9}]}};
+    if(path==='/api/jobs/p1'){
+      pickPolls++;
+      return onPick ? onPick(pickPolls) : {id:'p1', state:'done', result:{ok:true,uid:'u0',lines:4}};
+    }
+    if(path.endsWith('/cancel')) return {ok:true};
+    throw new Error('unexpected request '+path);
+  };
+  const doc = module.createLyricsDocument({
+    api, jobs:{rematch_timeout_s:30, poll_ms:1}, dispatch(){}, loadRequest:()=>currentRequest,
+    isLoadCurrent:request=>request===currentRequest, isLoadTransitioning:()=>transitioning,
+    switchViewedSong:async()=>true, syncLyricMark(){}, syncModes(){}, clearWaveform(){}, markViewing(){},
+    showVocals(){}, syncBackPlaying(){}, paintTicks(){}, renderLrcTable(){}, render(){},
+    showPendingSong(){}, clearLyrics(){}, showOffset(){}, clearMenus(){}, lockRematch(){},
+    showRematchCandidates:(_candidates, choose)=>{ chooseCandidate=choose; return ()=>{}; },
+    busy:()=>()=>{}, done:message=>messages.push(message), flash(){}, viewedDuration:()=>120,
+    refreshLibrary(){},
+  }, viewed);
+  viewed.song={uid:'u0', version:'v1', duration:120};
+  viewed.mode='normal';
+  return {doc, calls, viewed, api, messages, choose:()=>chooseCandidate};
 }
 
 const nextTurn = () => new Promise(resolve => setImmediate(resolve));
@@ -506,6 +552,52 @@ test('replacing lyrics waits for a sent save and blocks song transitions', async
 test('waitJob rejects instead of polling forever', async () => {
   const p = await player();
   await assert.rejects(p.run("waitJob('job', null, {timeoutMs: -1})"), /timeout/);
+});
+
+test('rematch refuses to start while a view transition is in flight', async () => {
+  const p = await rematchDocument({transitioning:true});
+  await p.doc.openRematchMenu();
+  assert.equal(p.calls.length, 0);
+});
+
+test('rematch sends the async job contract and exposes filtering phases', async () => {
+  const p = await rematchDocument();
+  await p.doc.openRematchMenu();
+  assert.equal(JSON.stringify(p.calls[0].body), JSON.stringify({kind:'rematch', uid:'u0', duration:120}));
+  assert.match(p.calls[1].path, /\/api\/jobs\/j1$/);
+});
+
+test('rematch applies candidates through pick jobs and captures uid/id/version', async () => {
+  const p = await rematchDocument();
+  await p.doc.openRematchMenu();
+  const choose = p.choose();
+  assert.equal(typeof choose, 'function');
+  await choose({id:99,name:'Chosen'});
+  const pick = p.calls.find(call=>call.path==='/api/jobs' && call.body?.kind==='pick');
+  assert.deepEqual(JSON.parse(JSON.stringify(pick.body)), {kind:'pick',uid:'u0',id:99,version:'v1'});
+  assert.equal(p.calls.some(call=>call.path==='/api/pick'), false);
+  assert.equal(p.calls.some(call=>call.path==='/api/jobs/p1'), true);
+});
+
+test('stale pick job is canceled after the create receipt arrives', async () => {
+  const created=deferred();
+  const p=await rematchDocument({createJob:body=>body?.kind==='pick' ? created.promise : {id:'j1',state:'done',result:{status:'ok',candidates:[{id:42,name:'Candidate',artist:'Artist',duration:120,score:9}]}}});
+  await p.doc.openRematchMenu();
+  const selection=p.choose()({id:99,name:'Chosen'});
+  p.doc.cancelRematch();
+  created.resolve({id:'p1',state:'running'});
+  await selection;
+  await nextTurn();
+  assert.equal(p.calls.some(call=>call.path==='/api/jobs/p1/cancel'), true);
+  assert.equal(p.calls.some(call=>call.path==='/api/jobs/p1'), false);
+});
+
+test('pick version conflict is surfaced from failed job result', async () => {
+  const p = await rematchDocument({onPick:()=>({id:'p1',state:'failed',error_code:'version_conflict',result:{conflict:true,error:'stale version'}})});
+  await p.doc.openRematchMenu();
+  await p.choose()({id:99,name:'Chosen'});
+  assert.equal(p.messages.includes('stale version'), true);
+  assert.equal(p.calls.some(call=>call.path==='/api/pick'), false);
 });
 
 test('view mode is a single mutually exclusive enum', async () => {

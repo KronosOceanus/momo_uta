@@ -228,16 +228,7 @@ auto_match(title, artist, duration)
 
 ## 8. 重新匹配
 
-```python
-rematch(uid)
-```
-
-```text
-只搜索网络候选
-不掺本地当前歌词
-不读写歌词缓存
-不写 nhlrc
-```
+页面通过 `rematch` job 搜索和筛选网络候选元数据。歌词缓存和 nhlrc 保持原样。同步 `/api/rematch` 保留兼容响应。 [手动搜索接口](http-api.md#23-apirematch同步兼容)
 
 ```text
 候选列表不标“当前正在用的是哪条”。
@@ -280,9 +271,7 @@ metadata
 
 ## 9. 手动 pick
 
-```python
-pick(uid, candidate_id)
-```
+页面提交 `pick` job 时传 `uid`、候选 `id` 和候选展示时捕获的 `version`。单曲写入锁内重查版本，冲突时返回 `failed` / `version_conflict` 和当前版本。同步 `/api/pick` 保留 HTTP `409` 冲突响应。 [应用候选接口](http-api.md)
 
 ```text
 fetch_lyrics_by_id

@@ -1,7 +1,6 @@
-# 人声任务与 job
+# 人声分离任务
 
-> 本文说明人声分离队列、任务生命周期、取消、缓存和清理。
-> 人声缓存目录见 [cache](cache.md)。
+> 本文说明人声分离队列、任务阶段、取消、缓存和清理。通用生命周期与其他任务类型见[任务 runtime](jobs.md)，人声缓存目录见[缓存](cache.md)。
 
 ## 0. 一句话
 
@@ -58,7 +57,7 @@ canceled
 ```
 
 ```text
-queued      job 线程已建立，业务还没完成
+queued      任务已登记，runner 尚未开始
 running     job 线程正在等/执行
 canceling   已请求取消，等待执行器结束
 done        成功
@@ -162,7 +161,8 @@ run_timeout_s
 ```
 
 ```text
-超时写 failed，原因保留在 state/error。
+排队或子进程超时 → job failed / error_code=timeout
+其他分离失败 → job failed / error_code=vocals_failed（执行器可提供更具体的错误码）
 ```
 
 ## 9. 取消
@@ -192,8 +192,8 @@ canceling 时按钮禁用。
 ```
 
 ```text
-单曲取消 / 全部取消都只作用于 vocals，
-不影响 match / rebuild。
+人声列表的单曲和全部取消操作都作用于人声任务。
+切歌时页面只作废自己的等待。
 ```
 
 ## 10. job 取消与 VOC 取消
@@ -208,8 +208,9 @@ POST /api/jobs/<id>/cancel
 ```
 
 ```text
-job.cancel 是入口；
-VOC.cancel 是执行器动作。
+job.cancel 请求取消，VOC.cancel 按本次执行票据取消。
+外层 job 等同一票据发布终态后释放活动名额。
+同 uid 重试使用独立票据，迟到的取消请求仍只作用于原票据。
 ```
 
 ## 11. 结果与失败
@@ -291,13 +292,7 @@ POST /api/jobs/<id>/cancel
 POST /api/jobs/cancel_all
 ```
 
-```text
-kind = vocals | match | rebuild
-```
-
-```text
-人声取消只接受 vocals。
-```
+提交时使用 `kind:"vocals"`。`active` 和 `cancel_all` 仅覆盖人声任务。通用字段与状态见[本机 HTTP API](http-api.md)。
 
 ## 16. 已知限制
 

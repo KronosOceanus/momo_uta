@@ -71,6 +71,7 @@ const vocals = createVocals({
 const lyrics = createLyricsDocument({
   api, jobs: config.jobs, dispatch,
   loadRequest: () => session.current('load'), isLoadCurrent: seq => session.isCurrent('load', seq),
+  isLoadTransitioning: () => viewWorkflows.isLoadTransitioning(),
   invalidateWaveRequest: () => session.begin('wave'),
   switchViewedSong: (...args) => viewWorkflows.switchViewedSong(...args),
   syncLyricMark: libraryView.syncLyricMark, syncModes: () => editor.syncModes(),
@@ -81,7 +82,7 @@ const lyrics = createLyricsDocument({
   clearLyrics: () => reader.clearLyrics(), showOffset: value => reader.showOffset(value),
   clearMenus: () => reader.clearMenus(), lockRematch: (...args) => reader.lockRematch(...args),
   showRematchCandidates: (...args) => reader.showRematchCandidates(...args),
-  isBusy: ui.isBusy, busy: ui.busy, done: ui.done, flash: ui.flash,
+  busy: ui.busy, done: ui.done, flash: ui.flash,
   viewedDuration: uid => String(player.playingUid()) === String(uid) ? controller.duration() : 0,
   refreshLibrary: library.refresh,
 });
@@ -89,8 +90,9 @@ const reader = createReader({
   document, viewport, playingUid: () => player.playingUid(),
   lines: lyrics.lines, currentLine: lyrics.current,
   selectLine: (...args) => player.selectLine(...args), playLine: (...args) => player.playLine(...args),
-  creditHtml: ui.creditHtml, escapeHtml: ui.esc, lock: ui.lock,
-  openRematchMenu: lyrics.openRematchMenu, editReading: lyrics.editReading, applyReadingEdit: lyrics.applyReadingEdit,
+  creditHtml: ui.creditHtml, escapeHtml: ui.esc, lock: ui.lock, syncModes: () => editor.syncModes(),
+  openRematchMenu: lyrics.openRematchMenu, cancelRematch: lyrics.cancelRematch,
+  editReading: lyrics.editReading, applyReadingEdit: lyrics.applyReadingEdit,
 });
 const controller = createPlaybackController({
   audio, getKey: () => player.key(), isLineLoopActive: () => player.loopEnabled(),
@@ -101,12 +103,14 @@ const controller = createPlaybackController({
 });
 const waveform = createWaveform({
   settings: {height: settings.wave_height, initialSpan: settings.wave_span,
-    minSpan: settings.wave_span_min, maxSpan: settings.wave_span_max},
+    minSpan: settings.wave_span_min, maxSpan: settings.wave_span_max,
+    timeout_s: config.waveform?.timeout_s, poll_ms: config.jobs?.poll_ms},
   dom: {getElementById: id => document.getElementById(id),
     querySelectorAll: selector => document.querySelectorAll(selector),
     createCanvas: () => document.createElement('canvas'), onResize: fn => window.addEventListener('resize', fn)},
   view: {
     songUid: () => lyrics.song()?.uid, songDuration: () => lyrics.song()?.duration,
+    waveSource: uid => vocals.vocals.hasAudio(uid) ? 'vocals' : 'mix',
     offset: lyrics.offset,
     activeRowTime: () => (lyrics.mode() === 'lrc' ? editor.selectedRow() : lyrics.lines()[lyrics.current()])?.t,
     *rowTimes() {
@@ -124,7 +128,14 @@ const waveform = createWaveform({
     save: (uid, offset) => api('/api/pl', {action:'ui_offset', uid, offset}),
   },
   requests: {begin: () => session.begin('wave'), isCurrent: seq => session.isCurrent('wave', seq)},
-  fetchWave: uid => api('/api/wave/' + encodeURIComponent(uid) + (vocals.vocals.hasAudio(uid) ? '?src=vocals' : '')),
+  fetchWave: (uid, source='mix', key) => {
+    const query = new URLSearchParams({src:source});
+    if(key) query.set('key', key);
+    return api('/api/wave/'+encodeURIComponent(uid)+'?'+query.toString());
+  },
+  createWaveJob: (uid, source) => api('/api/jobs', {kind:'waveform', uid, source}),
+  getWaveJob: id => api('/api/jobs/'+encodeURIComponent(id)),
+
   ui: {fmt: ui.fmt, themeColor: ui.themeColor, inlineEdit: ui.inlineEdit,
     paintTicks: () => player.paintTicks(), done: ui.done},
 });
@@ -133,6 +144,9 @@ const editor = createEditorView({
   viewOffset: lyrics.offset, viewMatching: isMatching, session,
   undoSteps: () => settings.undo_steps, autosaveMs: () => settings.autosave_ms,
   api, done: ui.done, flash: ui.flash, busy: ui.busy, clearToast: ui.clearToast, uiConfirm: ui.uiConfirm,
+  clearMenus: reader.clearMenus, cancelRematch: lyrics.cancelRematch, rematchLocked: ui.isBusy,
+  isLoadTransitioning: () => viewWorkflows.isLoadTransitioning(),
+  isLoadTransitioning: () => viewWorkflows.isLoadTransitioning(),
   setMode: lyrics.setMode, setOffset: lyrics.setOffset,
   lineT: row => player.lineT(row), idxAt: time => player.idxAt(time), highlight: i => player.highlight(i),
   currentSongTime: controller.currentSongTime, isSelfPlaying: () => player.isSelfPlaying(),
@@ -170,7 +184,8 @@ const viewWorkflows = createViewWorkflows({
   loadDocument: lyrics.loadDocument, playingUid: player.playingUid,
   loadSource: player.loadSource, playFromStart: player.playFromStart, confirm: ui.uiConfirm,
   api, done: ui.done, flash: ui.flash, refreshLibrary: library.refresh,
-  setVersion: lyrics.setVersion,
+  setVersion: lyrics.setVersion, cancelRematch: lyrics.cancelRematch,
+  syncModes: () => editor.syncModes(),
 });
 const saveWorkflows = createSaveWorkflows({
   viewMode: lyrics.mode, flushDraft: editorSession.flushLrc, isDirty: editor.isDirty,

@@ -1,6 +1,8 @@
 """统一任务表：状态、幂等、失败与结果。"""
+import threading
 import time
 import unittest
+from unittest.mock import Mock
 
 from momo_player.core import jobs as JOBS
 
@@ -100,12 +102,58 @@ class TestJobs(unittest.TestCase):
         done = wait(job["id"])
         self.assertEqual(done["state"], "canceled")
 
+    def test_coded_failure_and_terminal_snapshot(self):
+        def runner():
+            raise JOBS.JobError("timeout", "任务执行超时")
+
+        job = JOBS.start("test", "coded-failure", runner)
+        self.assertIsNone(job["error_code"])
+        finished = wait(job["id"])
+        self.assertEqual((finished["state"], finished["error_code"]), ("failed", "timeout"))
+        self.assertEqual(JOBS.cancel(job["id"]), finished)
+
+    def test_canceling_keeps_slot_and_stage_until_runner_exits(self):
+        started = threading.Event()
+        publish_stage = threading.Event()
+        published = threading.Event()
+        release = threading.Event()
+        callback = Mock()
+
+        def runner():
+            started.set()
+            publish_stage.wait(3)
+            JOBS.set_stage("filtering")
+            published.set()
+            release.wait(3)
+            return {"ignored": True}
+
+        job = JOBS.start("test-rematch", "same-uid", runner, cancel=callback,
+                         max_active=1, dedupe=False)
+        try:
+            self.assertTrue(started.wait(2))
+            self.assertEqual(JOBS.cancel(job["id"])["state"], "canceling")
+            JOBS.cancel(job["id"])
+            callback.assert_called_once_with()
+            publish_stage.set()
+            self.assertTrue(published.wait(2))
+            snapshot = JOBS.get(job["id"])
+            self.assertEqual((snapshot["state"], snapshot["stage"]), ("canceling", "canceling"))
+            for key in ("same-uid", "other-uid"):
+                with self.assertRaises(JOBS.Busy):
+                    JOBS.start("test-rematch", key, lambda: None, max_active=1, dedupe=False)
+        finally:
+            publish_stage.set()
+            release.set()
+        finished = wait(job["id"])
+        self.assertEqual((finished["state"], finished["error_code"]), ("canceled", "canceled"))
+        self.assertIsNone(finished["result"])
+        successor = JOBS.start("test-rematch", "same-uid", lambda: 42, max_active=1, dedupe=False)
+        done = wait(successor["id"])
+        self.assertEqual(done["result"], 42)
+        self.assertEqual(JOBS.cancel(successor["id"]), done)
+
     def test_unknown_id(self):
         self.assertIsNone(JOBS.get("missing"))
-
-
-if __name__ == "__main__":
-    unittest.main()
 
     def test_cancel_requested_is_read_only(self):
         import threading
@@ -124,3 +172,7 @@ if __name__ == "__main__":
         self.assertTrue(JOBS.cancel_requested(job["id"]))
         release.set()
         wait(job["id"])
+
+
+if __name__ == "__main__":
+    unittest.main()

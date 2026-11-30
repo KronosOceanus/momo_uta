@@ -95,17 +95,19 @@ def prune(valid_paths) -> None:
             _DIRTY = True
 
 
-def flush() -> None:
+def flush() -> bool:
     global _DIRTY
     with _LOCK:
         if not _DIRTY or _CACHE is None:
-            return
+            return True
         try:
             data = {"_v": INDEX_VERSION, **_CACHE}
             FS.atomic_write_json(INDEX, data, indent=None)
             _DIRTY = False
+            return True
         except Exception as e:
             diag.log("library", f"fingerprint flush failed: {e}")
+            return False
 
 
 def _duration(path: Path) -> float | None:
@@ -141,9 +143,16 @@ def _samples(path: Path, size: int) -> bytes:
     return bytes(out)
 
 
-def fingerprint(audio: str | Path, force: bool = False) -> str:
-    """返回 12 位十六进制指纹；读不了文件时退回路径哈希（保证不抛错）。"""
+def store_records(records: dict) -> None:
     global _DIRTY
+    if records:
+        with _LOCK:
+            _load().update(records)
+            _DIRTY = True
+
+
+def fingerprint(audio: str | Path, force: bool = False, *, pending: dict | None = None) -> str:
+    """返回 12 位十六进制指纹；读不了文件时退回路径哈希（保证不抛错）。"""
     p = Path(audio)
     try:
         st = p.stat()
@@ -158,9 +167,11 @@ def fingerprint(audio: str | Path, force: bool = False) -> str:
         dur_s = f"{dur:.1f}" if dur is not None else "na"
         raw = f"{dur_s}|{st.st_size}|".encode() + data
         fp = hashlib.sha1(raw).hexdigest()[:12]
-        with _LOCK:
-            _load()[key] = {"size": st.st_size, "mtime": st.st_mtime, "fp": fp}
-            _DIRTY = True
+        record = {"size": st.st_size, "mtime": st.st_mtime, "fp": fp}
+        if pending is not None:
+            pending[key] = record
+        else:
+            store_records({key: record})
         return fp
     except Exception:
         # 读不了（测试占位文件、损坏文件等）：退回路径哈希，保证有稳定 id

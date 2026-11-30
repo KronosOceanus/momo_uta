@@ -57,25 +57,121 @@ class TestVocalStats(unittest.TestCase):
 
 
 class TestVocalCancel(unittest.TestCase):
-    def test_cancel_queued_task_and_retry(self):
+    def test_cancel_queued_task_and_retry_stale_entry_is_ignored(self):
         from queue import Queue
         with tempfile.TemporaryDirectory() as tmp:
+            q, states = Queue(), {}
             with patch.object(vocals_mod, "VOCALS", Path(tmp) / "vocals"), \
-                 patch.object(vocals_mod, "_queue", Queue()), \
-                 patch.object(vocals_mod, "_states", {}), \
-                 patch.object(vocals_mod, "_canceled", set()), \
+                 patch.object(vocals_mod, "_queue", q), \
+                 patch.object(vocals_mod, "_states", states), \
                  patch.object(vocals_mod, "_start_worker", lambda: None):
-                vocals_mod.ensure("u-cancel", str(Path(tmp) / "a.mp3"))
+                first = vocals_mod.ensure("u-cancel", str(Path(tmp) / "a.mp3"))
+                first_ticket = first["ticket"]
+                self.assertEqual(first["state"], "queued")
+                canceled = vocals_mod.cancel("u-cancel", ticket=first_ticket)
+                self.assertEqual(canceled["state"], "canceled")
+                # Retry remains queued even when old uid-only work item is consumed.
+                retry = vocals_mod.ensure("u-cancel", str(Path(tmp) / "a.mp3"))
+                retry_ticket = retry["ticket"]
+                self.assertIsNot(first_ticket, retry_ticket)
+                stale, audio = q.get_nowait()
+                self.assertIs(stale, first_ticket)
+                self.assertIs(states["u-cancel"], retry_ticket)
+                self.assertEqual(vocals_mod.status("u-cancel", ticket=retry_ticket)["state"], "queued")
+                # A delayed cancellation for the old generation cannot cancel retry.
+                self.assertEqual(vocals_mod.cancel("u-cancel", ticket=first_ticket)["state"], "canceled")
                 self.assertEqual(vocals_mod.status("u-cancel")["state"], "queued")
-                out = vocals_mod.cancel("u-cancel")
-                self.assertEqual(out["state"], "canceled")
-                self.assertEqual(vocals_mod.status("u-cancel")["state"], "canceled")
-                # 重新 ensure 必须允许重试，不被 canceled 卡住
-                vocals_mod.ensure("u-cancel", str(Path(tmp) / "a.mp3"))
-                self.assertEqual(vocals_mod.status("u-cancel")["state"], "queued")
+
+    def test_canceling_occupies_uid_until_output_cleanup_finishes(self):
+        import threading
+        from queue import Queue
+        with tempfile.TemporaryDirectory() as tmp:
+            q, states = Queue(), {}
+            process_started, release_process = threading.Event(), threading.Event()
+            cleanup_started, release_cleanup = threading.Event(), threading.Event()
+            def separate(uid, audio, *, ticket=None):
+                process_started.set()
+                release_process.wait(2)
+                raise vocals_mod.Cancelled()
+            def discard(uid):
+                cleanup_started.set()
+                release_cleanup.wait(2)
+            with patch.object(vocals_mod, "VOCALS", Path(tmp) / "vocals"), \
+                 patch.object(vocals_mod, "_queue", q), \
+                 patch.object(vocals_mod, "_states", states), \
+                 patch.object(vocals_mod, "_separate", separate), \
+                 patch.object(vocals_mod, "_discard_outputs", discard), \
+                 patch.object(vocals_mod, "_start_worker", lambda: threading.Thread(
+                     target=vocals_mod._run, daemon=True).start()):
+                first = vocals_mod.ensure("uid", "audio")
+                ticket = first["ticket"]
+                self.assertTrue(process_started.wait(1))
+                self.assertEqual(ticket._state["state"], "running")
+                vocals_mod.cancel("uid", ticket=ticket)
+                release_process.set()
+                self.assertTrue(cleanup_started.wait(1))
+                self.assertEqual(vocals_mod.status("uid")["state"], "canceling")
+                # ensure joins the canceling generation, not a retry.
+                self.assertIs(vocals_mod.ensure("uid", "audio")["ticket"], ticket)
+                release_cleanup.set()
+                deadline = __import__("time").time() + 2
+                while vocals_mod.status("uid")["state"] == "canceling" and __import__("time").time() < deadline:
+                    __import__("time").sleep(0.01)
+                self.assertEqual(vocals_mod.status("uid")["state"], "canceled")
 
 
 class TestVocalTimeout(unittest.TestCase):
+    def test_begin_commit_callback_can_reject_before_cache_publish(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def fake_run(cmd, **kwargs):
+                if "--two-stems=vocals" in cmd:
+                    out = Path(cmd[cmd.index("-o") + 1]) / "model" / "song"
+                    out.mkdir(parents=True)
+                    (out / "vocals.wav").write_bytes(b"raw")
+                else:
+                    Path(cmd[-1]).write_bytes(b"converted")
+                return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+            begin_commit = Mock(side_effect=vocals_mod.Cancelled("job cancel requested"))
+            ticket = vocals_mod.Ticket("commit-rejected", begin_commit=begin_commit)
+            with patch.object(vocals_mod, "VOCALS", root / "vocals"), \
+                 patch.object(vocals_mod, "TMP_ROOT", root / "tmp" / "vocals"), \
+                 patch.object(vocals_mod, "installed", return_value=True), \
+                 patch.object(vocals_mod, "_demucs_cmd", return_value=["demucs"]), \
+                 patch.object(vocals_mod.TOOLS, "find_tool", return_value="ffmpeg"), \
+                 patch.object(vocals_mod, "_run_process", side_effect=fake_run), \
+                 patch.object(vocals_mod, "analyze", return_value={
+                     "duration": 1, "ratio": 1, "floor": 0, "threshold": 0
+                 }):
+                with self.assertRaises(vocals_mod.Cancelled):
+                    vocals_mod._separate("commit-rejected", "audio", ticket=ticket)
+            begin_commit.assert_called_once_with()
+            self.assertFalse((root / "vocals" / "commit-rejected" / "meta.json").exists())
+            self.assertFalse((root / "vocals" / "commit-rejected" / "vocals.wav").exists())
+
+    def test_queue_timeout_has_stable_code(self):
+        import threading
+        import time
+        from queue import Queue
+        with tempfile.TemporaryDirectory() as tmp:
+            q, states = Queue(), {}
+            ticket = vocals_mod.Ticket("queued-timeout")
+            ticket._queued_at -= 60
+            with patch.object(vocals_mod, "VOCALS", Path(tmp) / "vocals"), \
+                 patch.object(vocals_mod, "_queue", q), \
+                 patch.object(vocals_mod, "_states", states), \
+                 patch.object(vocals_mod, "VC", {**vocals_mod.VC, "queue_timeout_s": 0.01}):
+                states[ticket._uid] = ticket
+                q.put((ticket, "audio"))
+                worker = threading.Thread(target=vocals_mod._run, daemon=True)
+                worker.start()
+                deadline = time.time() + 2
+                while ticket._state["state"] == "queued" and time.time() < deadline:
+                    time.sleep(0.01)
+                self.assertEqual(ticket._state["state"], "failed")
+                self.assertEqual(ticket._state["error_code"], "timeout")
+
     def test_demucs_timeout_kills_and_cleans_tmp(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -104,6 +200,7 @@ class TestVocalTimeout(unittest.TestCase):
                 vocals_mod._run_process([sys.executable, "-c", parent],
                                         timeout=0.6)
             self.assertIn("超时", str(cm.exception))
+            self.assertEqual(getattr(cm.exception, "code", None), "timeout")
             deadline = time.time() + 3
             while time.time() < deadline:
                 try:

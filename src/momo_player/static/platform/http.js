@@ -35,14 +35,14 @@ function logSlowApi(path, status, started){
     });
   }catch(e){}
 }
-async function api(path, body){
+async function api(path, body, requestOpts = {}){
   const headers=authHeaders(body ? {'Content-Type':'application/json'} : {});
-  const opts=body ? {method:'POST',headers,body:JSON.stringify(body)}
-                   : (Object.keys(headers).length ? {headers} : undefined);
+  const opts=body ? {method:'POST',headers,body:JSON.stringify(body), signal:requestOpts.signal}
+                   : (Object.keys(headers).length || requestOpts.signal ? {headers, signal:requestOpts.signal} : undefined);
   const started=perfNow();
   let r;
   try{ r=await fetch(path,opts); }
-  catch(e){ logSlowApi(path,0,started); throw e; }
+  catch(e){ if(!requestOpts.signal?.aborted) logSlowApi(path,0,started); throw e; }
   if(!r.ok){
     let d=null;
     try{ d=await r.clone().json(); }catch(e){}

@@ -7,6 +7,7 @@ import * as rows from "./rows.js";
 export function createEditorView({
   draft = {}, currentSong, viewMode, currentReaderLine, viewOffset, viewMatching, session,
   undoSteps, autosaveMs, api, done, flash, busy, clearToast, uiConfirm,
+  clearMenus, cancelRematch, rematchLocked, isLoadTransitioning = () => false,
   setMode, setOffset, lineT, idxAt, highlight, currentSongTime, isSelfPlaying, seekIdx, playLine,
   waveform, paintTicks, measureCanvas, syncWaveLabels, syncFollow, loadWave, drawWave, startVocals,
   load, doEdit, saveLrc, flushLrc, resolveLrcConflict,
@@ -152,6 +153,7 @@ async function openLrcEditor(entering=false, opts={}){
   const song=currentSong();
   if(!song) return false;
   if(viewMatching()){ done('歌词匹配中，稍后再编辑'); return; }
+  if(entering) cancelRematch();
   const request=session.current('load'), opening=session.begin('lrcOpen');
   const current=()=>currentSong()===song && session.isCurrent('load',request)
     && session.isCurrent('lrcOpen',opening) && (entering || viewMode()==='lrc');
@@ -599,7 +601,7 @@ function syncModes(){
   l.disabled = !enabled;
   e.disabled = !enabled;
   if(rem){
-    rem.disabled = !enabled;
+    rem.disabled = !enabled || rematchLocked() || isLoadTransitioning();
     rem.title = viewMatching() ? '歌词匹配中' : '重新匹配当前歌曲的歌词';
   }
   l.title = viewMatching() ? '歌词匹配中，稍后再编辑' : '编辑歌词时间轴';
@@ -649,7 +651,7 @@ document.addEventListener('click', async e=>{
     openPicker(ew, [], value => { if (currentSong() === song) doEdit(ew, value); });
     return;
   }
-  document.querySelectorAll('.menu').forEach(m=>{ if(m.id!=='uiprompt' && m.id!=='uiconfirm') m.remove(); });
+  clearMenus();
   const bc = e.target.closest('.bc');
   if(!bc) return;
   e.stopPropagation();
@@ -660,7 +662,7 @@ document.addEventListener('click', async e=>{
 
 // 一个弹层：有候选列候选；allowInput 时额外给输入框
 function openPicker(el, cands, onPick, allowInput=true){
-  document.querySelectorAll('.menu').forEach(m=>m.remove());
+  clearMenus();
   const m = document.createElement('div'); m.className='menu';
   const cur = el.querySelector('rt')?.textContent || '';
   for(const c of cands){

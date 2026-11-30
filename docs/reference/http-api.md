@@ -44,7 +44,7 @@ HTTP 层由 http/routes.py 分发；
 | `/api/library` | 当前已加载 CACHE 快照 |
 | `/api/song/<uid>` | 单曲 payload |
 | `/audio/<uid>` | 音频流，支持 Range |
-| `/api/wave/<uid>?src=mix|vocals` | 波形峰值 |
+| `/api/wave/<uid>` | 波形缓存探测，`src=mix` 或 `src=vocals` |
 | `/api/jobs/active` | 活动人声任务 |
 | `/api/jobs/<id>` | 单个 job |
 
@@ -120,18 +120,16 @@ Accept-Ranges: bytes
 
 ### 1.5 `/api/wave/<uid>`
 
-```text
-?src=mix      默认，原曲
-?src=vocals   人声轨存在时用人声
-```
+`src=mix` 默认读取原曲。`src=vocals` 优先使用已生成的人声轨，尚无人声轨时回落到 `mix`。`source` 始终表示实际解析出的音源。
 
-```text
-返回 {duration, step, audio_size, audio_mtime, peaks, source}
-```
+| 缓存状态 | HTTP 200 JSON |
+|---|---|
+| 命中 | `{ok:true, duration, step, audio_size, audio_mtime, peaks, key, source}` |
+| 未命中 | `{ok:true, pending:true, key, source}` |
 
-```text
-没有 uid → 404 JSON
-```
+GET 只探测已完成的缓存。它不创建 job、不等待生成，也不启动 ffmpeg。未命中时提交 `POST /api/jobs`，请求体为 `{"kind":"waveform","uid":"…","source":"vocals"}`（或 `mix`）。job 为 `done` 后，使用 `result.source` 和 `result.key` 查询 `/api/wave/<uid>?src=<source>&key=<key>`。`key` 是实际音源、文件版本和解码参数的标识。带 `key` 查询时若当前解析出的键已变，返回 `{ok:false, error, error_code:"audio_changed"}`。页面在读取结果和更新画布前检查查看歌曲与音源请求代次。
+
+未知歌曲返回 `404`，无效 `src` 返回 `400`，探测音源失败时可以返回 HTTP `200` 和 `{ok:false, error, error_code}`。
 
 ## 2. POST
 
@@ -159,6 +157,10 @@ import / library_rebuild
 entries_move 额外返回 moved：实际移动数量
 ```
 
+`match` 和 `library_rebuild` 是同步兼容动作，通过等待适配层启动或复用同一 job。`match` 需传 `uid`，正常响应继续带 `ok`、`lists`、`missing_count` 和 `auto_rebuild`。`library_rebuild` 正常响应继续带 `ok`、`library`、`missing`、`recovered`、`lists` 和 `missing_count`，离线时可能另带 `offline:true`。
+
+同步等待到期时，若任务已经进入提交且仍在执行，响应带 `{ok:true, pending:true, job_id, stage}` 和对应的歌单字段。最终重建计数随 `done` 的 job 结果返回，可以用 `GET /api/jobs/<job_id>` 查询。任务尚未进入提交时，等待到期返回 `ok:false` 和 `error_code:"timeout"`。正式页面直接提交 `match` 或 `rebuild` job，并轮询其 ID。
+
 ### 2.2 `/api/line`
 
 必填：
@@ -173,43 +175,21 @@ uid / line / start / reading
 返回 line / ruby / rm / ky / rmH / kyH / version
 ```
 
-### 2.3 `/api/rematch`
+### 2.3 `/api/rematch`（同步兼容）
 
-必填：
+传入 `uid`，可选 `duration`（秒）。同步搜索网络候选元数据，保留 HTTP `200` 与 `{ok:true, stem, candidates, status}`。超时或网络失败映射为 `status: "network_error"` 和空候选。未知歌曲保留 `{ok:true, stem:"", candidates:[]}`。搜索只返回元数据，歌词缓存和 nhlrc 保持原样。正式页面使用 `rematch` job。
 
-```text
-uid
-```
+### 2.4 `/api/pick`（同步兼容）
 
-可选：
+传入 `uid` 和候选 `id`，可选 `version`。获取候选的 `lrc` 和 `tlyric`，验证正文与时间轴、对齐新翻译，然后备份并替换 nhlrc。旧读音和旧翻译随原文档被替换。
 
-```text
-duration
-```
+| 情形 | 兼容响应 |
+|---|---|
+| 成功 | `200`，`{ok:true, uid, idx, lines}`，`lines` 为行数 |
+| 提供的版本与当前文档不一致 | `409`，`{ok:false, conflict:true, version, error}` |
+| 其他业务失败 | `400`，`{ok:false, error}`，有已分类原因时可带 `error_code` |
 
-```text
-只搜索网络候选
-返回 {stem, candidates}
-不读写歌词缓存、不写 nhlrc
-```
-
-### 2.4 `/api/pick`
-
-必填：
-
-```text
-uid / id
-```
-
-```text
-抓选定候选的 lrc + tlyric
-按行对齐翻译
-重写 nhlrc（旧读音、旧翻译不保留）
-```
-
-```text
-失败 → 400 {ok:false,error}
-```
+正式页面使用 `pick` job，必须传候选展示时捕获的歌词 `version`。
 
 ### 2.5 `/api/song`
 
@@ -304,30 +284,31 @@ Swift helper 协议；只接受 /audio/<uid>，不接受任意本地路径
 
 ### 2.9 `/api/jobs`
 
-```json
-{"kind": "vocals|match|rebuild", "uid": "..."}
-```
+| `kind` | 请求字段（另需 `kind`） | `done` 时的 `result` |
+|---|---|---|
+| `rematch` | `uid`，可选 `duration`（有限非负秒数，缺省或为 `0` 时后台读取） | `{stem, candidates, status}`，`status` 为 `ok`、`no_match` 或 `no_lyrics` |
+| `pick` | `uid`、候选 `id`（正整数或数字字符串，最多 20 位）、候选展示时捕获的非空 `version` | `{ok:true, uid, idx, lines}` |
+| `waveform` | `uid`，可选 `source`（`mix` 默认，或 `vocals`） | `{uid, key, source}`，用于回读缓存 |
+| `vocals` | `uid` | 人声执行结果与元数据 |
+| `match` | `uid` | `{uid, status}`，业务状态为 `ok`、`no_match`、`no_lyrics` 或 `disabled` |
+| `rebuild` | 无 | `{library, missing, recovered}`，执行重建时另带 `ok:true`，离线时可带 `offline:true` |
 
-```text
-vocals / match 需要可用 uid
-rebuild 不需要
-未知 kind → 400
-```
+创建成功返回 HTTP `200` 和扁平任务快照，字段为 `id`、`kind`、`key`、`state`、`stage`、`result`、`error`、`error_code`、`since` 和 `updated`。创建或查询返回的扁平快照附带 `ok`，其值在有 `error` 时为 `false`。任务结果以 `state` 为准。
 
-```text
-返回 job 对象：id / kind / state / stage
-```
+参数无效、未知 `kind` 或歌曲不可用时返回 `400`。对应类型的活动名额已满且无法复用时返回 `429` 和 `{ok:false, error, error_code:"job_busy"}`。创建 `waveform` job 时若音频不存在，返回 `404` / `audio_not_found`。音源在创建期间变化等波形准备失败返回 `409`，并附带对应的 `error_code`。
+
+`GET /api/jobs/<id>` 返回同一快照，包括任务失败或取消的终态。未知或已回收的 ID 返回 `404`，响应体为 `null`。`GET /api/jobs/active` 返回 `{ok:true, jobs:[…]}`，只列活动的人声任务。
+
+`pick` 版本冲突时，查询仍返回 HTTP `200`。快照为 `state:"failed"`、`error_code:"version_conflict"`，`result` 保留 `{ok:false, conflict:true, version, error}`。旧 `/api/pick` 的同一冲突使用 HTTP `409`。运行阶段和错误码见[任务 runtime](jobs.md)。
 
 ### 2.10 job 取消
 
-```text
-POST /api/jobs/<id>/cancel
-POST /api/jobs/cancel_all
-```
+| 请求 | 响应 |
+|---|---|
+| `POST /api/jobs/<id>/cancel`，请求体 `{}` | `200`、`{ok:true, job}`。已在取消、已进入提交或已终结时返回当前快照。未知 ID 返回 `404`。 |
+| `POST /api/jobs/cancel_all`，请求体 `{"kind":"vocals"}` | `200`、`{ok:true, jobs:[…]}`。`kind` 缺省为 `vocals`，其他类型返回 `400`。 |
 
-```text
-cancel_all 只接受 {"kind":"vocals"}
-```
+取消共享 job 会影响所有等待同一 ID 的调用方。仅离开页面或更换音源时，页面停止自己的等待。
 
 ### 2.11 `/api/theme`
 
@@ -388,8 +369,10 @@ mode = list | one | shuffle
 ```text
 业务规则失败通常是 200 + {ok:false,error}
 例外：
-  /api/pick 失败 → 400
-  LRC 冲突 → 409
+  同步 /api/pick 的非冲突业务失败 → 400
+  同步歌词写入冲突 → 409
+  创建 job 超过该类型的活动名额 → 429 / job_busy
+  job 的业务失败见查询响应的 state 和 error_code
 ```
 
 ```text
@@ -417,19 +400,17 @@ mode = list | one | shuffle
 ## 5. 已知边界
 
 ```text
-1. 不做认证，只绑定本机。
+1. 服务绑定本机，受保护路径要求本机 Host/Origin 和 X-Momo-Token。
 2. /api/library 返回数组，没有 ok 包裹。
-3. /api/wave 失败时仍可能带 ok:false + error。
-4. job 表在进程内存，重启丢失。
-5. 没有 API 版本号。
-6. 没有请求大小限制配置。
+3. job 表在进程内存，重启丢失。
+4. 没有 API 版本号。
+5. JSON 请求体默认上限 2 MiB，超限返回 413。
 ```
 
 ## 6. 相关
 
-```text
-architecture.md
-lrc-editor.md
-lyrics-matching.md
-vocals-jobs.md
-```
+- [架构与边界](../architecture.md)
+- [LRC 编辑器](lrc-editor.md)
+- [歌词匹配](lyrics-matching.md)
+- [任务 runtime](jobs.md)
+- [人声分离任务](vocals-jobs.md)

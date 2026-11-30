@@ -366,38 +366,27 @@ switchViewedSong / 查看文档 loadDocument
 disabled 分支：直接返回空歌词，不注音、不联网。
 ```
 
-### 4.2 POST `/api/rematch`
+### 4.2 手动搜索 `rematch`
 
 ```text
-rematch
-  → 搜索候选
-  → 只按元数据过滤（歌名/歌手/时长）
-  → 不抓候选正文
-  → 不写 nhlrc
+POST /api/jobs {kind:rematch, uid, duration}
+  → service.jobs → service.song.search_manual_candidates
+  → 搜索并筛选候选元数据
+  → GET /api/jobs/<id> 读取候选
 ```
+
+候选正文和时间轴在 `pick` 阶段校验。同步兼容入口继续使用同一搜索用例。
+
+### 4.3 应用候选 `pick`
 
 ```text
-候选正文只在用户 pick 时抓取。
-没有时间轴的候选会进入列表，pick 时再校验并报错。
+POST /api/jobs {kind:pick, uid, id, version}
+  → 抓取 lrc 与 tlyric，校验歌词并对齐译文
+  → 单曲写入锁内重查展示候选时捕获的 version
+  → 提交边界 → 备份并替换 nhlrc → 刷新曲库条目
 ```
 
-
-### 4.3 POST `/api/pick`
-
-```text
-pick
-  → fetch_lyrics_by_id
-  → 一次显式返回 {lrc, tlyric}
-  → tlyric 按时间/行序配对原文
-  → LRC.import_text()
-  → 重写 nhlrc
-```
-
-```text
-旧读音不保留。
-旧翻译不保留。
-新翻译随候选正文一起写入。
-```
+新正文与新译文替换原文档。任务冲突结果含当前版本。同步兼容入口保留 HTTP `409`。 [本机 HTTP API](reference/http-api.md)
 
 ### 4.4 LRC 保存
 
@@ -437,20 +426,11 @@ POST /api/play_mode
   → data/config.json 的 player.ui.play_mode
 ```
 
-### 4.6 人声任务
+### 4.6 共享任务与波形缓存
 
-```text
-POST /api/jobs
-  → service.jobs
-  → core.jobs（job 生命周期）
-  → core.vocals（队列、进程、分离）
-```
+`core.jobs` 管理生命周期与活动名额，`service.jobs` 接入 VOC 队列、歌词自动匹配、曲库重建和波形执行器。人声 job 已 `running` 时，VOC 仍可能 `queued`。共享任务的多个调用方可持有同一个 ID。 [任务 runtime](reference/jobs.md)
 
-```text
-job.state 是任务生命周期。
-job.stage 是人声执行阶段。
-job 已经 running，VOC 仍可能是 queued。
-```
+波形 GET 只探测缓存。未命中时页面创建 `waveform` job，等待完成后按结果中的音源和键重读缓存。 [波形接口](reference/http-api.md#15-apiwaveuid)
 
 ### 4.7 原生变速 / 变调 / 循环
 

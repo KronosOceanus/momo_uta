@@ -103,6 +103,12 @@
     "vocals_poll_ms": 1500,
     "keep_done": 200,
     "max_active": 2,
-    "max_active_match": 4
+    "max_active_match": 4,
+    "max_active_rematch": 2,
+    "rematch_timeout_s": 30,
+    "match_timeout_s": 60,
+    "rebuild_timeout_s": 120,
+    "pick_timeout_s": 20,
+    "max_active_pick": 2
   }
 }
