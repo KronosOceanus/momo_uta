@@ -4,7 +4,7 @@
 const NH = window.NH || (window.NH = {});
 const lrcFmt = NH.lrcFmt, lrcParse = NH.lrcParse;
 const newLid = NH.newLid, newRowId = NH.newRowId, rowKind = NH.rowKind, sliceTokens = NH.sliceTokens;
-const ensureLid = NH.ensureLid, splitRow = NH.splitRow, mergeRows = NH.mergeRows, editorRowIndex = NH.editorRowIndex, timeFitsRow = NH.timeFitsRow, timeFitsInsert = NH.timeFitsInsert, rowHtml = NH.rowHtml, lrcText = NH.lrcText;
+const ensureLid = NH.ensureLid, splitRow = NH.splitRow, mergeRows = NH.mergeRows, editorRowIndex = NH.editorRowIndex, timeFitsRow = NH.timeFitsRow, timeFitsInsert = NH.timeFitsInsert, rowHtml = NH.rowHtml, lrcText = NH.lrcText, mergeSavedIds = NH.mergeSavedIds, lrcPayload = NH.lrcPayload;
 // 播放器 · LRC 编辑表格
 
 // ── LRC 编辑表格 ────────────────────────────────
@@ -102,31 +102,12 @@ function timeRejected(){
   NH.done('时间顺序不正确，请先调整前后行的时间');
 }
 
-function mergeSavedIds(ids){
-  if(!Array.isArray(ids)) return;
-  for(const item of ids){
-    const i=+item.i, row=NH.EROWS[i];
-    if(!row || (row.text||'')!==(item.text||'')) continue;
-    if(item.lid) row.lid=item.lid;
-    if(Array.isArray(item.tokens)) row.tokens=item.tokens;
-  }
-}
-function lrcPayload(){
-  return NH.EROWS.map(x=>{
-    const row={id:x.id||newRowId(), kind:x.kind||rowKind(x.text), t:x.t, text:x.text||'',
-               trans:x.trans||''};
-    if(x.lid) row.lid=x.lid;
-    if(Array.isArray(x.tokens) && x.tokens.length) row.tokens=x.tokens.map(t=>({...t}));
-    return row;
-  });
-}
-
 function syncTransBtn(){
   const b=document.getElementById('lrctrans'); if(!b) return;
   b.textContent='翻译：'+(NH.TRANS_EDIT?'开':'关');
   b.classList.toggle('on', NH.TRANS_EDIT);
 }
-let PERSIST_PENDING = null;
+let PERSIST_PENDING=null;
 async function persistCurrentLyrics(){
   if(!NH.S) return false;
   if(NH.VIEW_MODE==='lrc') return saveLrc(false, true);
@@ -164,6 +145,7 @@ async function persistCurrentLyrics(){
   })();
   return PERSIST_PENDING;
 }
+
 
 async function saveLrc(silent, force){
   if(!NH.S || NH.VIEW_MODE!=='lrc' || (NH.LRC_REPLACING && !NH.LRC_FLUSHING)) return false;
@@ -893,7 +875,7 @@ function paint2(n){
   if(el2)el2.scrollIntoView({block:'center'});
 }
 
-Object.assign(NH, {persistCurrentLyrics, updateTextRow, updateTransRow, saveBeforeReplace, resolveLrcConflict, reloadLrcFromServer, overwriteLrc, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow,  mergeSavedIds, lrcPayload, saveLrc, flushLrc, undo, redo, openLrcEditor, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit, renderSide, paint2});
+Object.assign(NH, {persistCurrentLyrics, updateTextRow, updateTransRow, saveBeforeReplace, resolveLrcConflict, reloadLrcFromServer, overwriteLrc, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow,  saveLrc, flushLrc, undo, redo, openLrcEditor, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit, renderSide, paint2});
 NH.editor = NH.editor || {};
 NH.editor.init = () => { initEditorState(); syncTransBtn(); syncModes(); };
 })();

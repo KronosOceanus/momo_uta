@@ -123,5 +123,24 @@ function lrcText(){
     return `${stamp ? `[${stamp}]` : ''}${r.text||''}`;
   }).join('\n')+'\n';
 }
-Object.assign(NH, {lrcText, rowHtml, lrcFmt, timeFitsRow, timeFitsInsert, lrcParse, newLid, newRowId, rowKind, sliceTokens, ensureLid, splitRow, mergeRows, editorRowIndex});
+
+function mergeSavedIds(ids){
+  if(!Array.isArray(ids)) return;
+  for(const item of ids){
+    const i=+item.i, row=NH.EROWS[i];
+    if(!row || (row.text||'')!==(item.text||'')) continue;
+    if(item.lid) row.lid=item.lid;
+    if(Array.isArray(item.tokens)) row.tokens=item.tokens;
+  }
+}
+function lrcPayload(){
+  return NH.EROWS.map(x=>{
+    const row={id:x.id||newRowId(), kind:x.kind||rowKind(x.text), t:x.t, text:x.text||'',
+               trans:x.trans||''};
+    if(x.lid) row.lid=x.lid;
+    if(Array.isArray(x.tokens) && x.tokens.length) row.tokens=x.tokens.map(t=>({...t}));
+    return row;
+  });
+}
+Object.assign(NH, {mergeSavedIds, lrcPayload, lrcText, rowHtml, lrcFmt, timeFitsRow, timeFitsInsert, lrcParse, newLid, newRowId, rowKind, sliceTokens, ensureLid, splitRow, mergeRows, editorRowIndex});
 })();
