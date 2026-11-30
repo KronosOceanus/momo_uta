@@ -68,13 +68,13 @@ def playlists_action(req) -> dict:
         item = LIB.resolve(req.get("uid"))
         if not item:
             return {"ok": False, "error": "歌曲已不可用，请重新加载", "lists": _lists()}
-        doc = LRC.load(item["file"], item.get("uid"),
-                       item["title"], item.get("artist", ""))
+        doc = LRC.load_rows(item["file"], item.get("uid"),
+                            item["title"], item.get("artist", ""))
         if doc.get("disabled"):
             return {"ok": False, "error": "歌词已禁用，请重新匹配或导入",
                     "lists": _lists()}
-        r = SONGS.save_lyrics(item, None, "reset",
-                              expected_version=req.get("version"))
+        r = SONGS.reset_readings(item, expected_version=req.get("version")) or {
+            "ok": False, "error": "重置读音失败"}
         if not r.get("ok"):
             return {**r, "lists": _lists()}
         return {"ok": True, "lists": _lists(), "version": r.get("version")}

@@ -241,10 +241,15 @@ class TestBrokenV2Fallback(unittest.TestCase):
                 sp = LRF.store_path(audio, uid, title, artist)
                 sp.parent.mkdir(parents=True, exist_ok=True)
                 sp.write_text("x\n#NHLRC 2\n{\"v\":2,\"lines\":[]}\n", encoding="utf-8")
-                with patch.object(LRF, "parse_v2_rows", side_effect=ValueError("bad")):
-                    doc = LRF.load(audio, uid, title, artist)
+                real_parse = LRF.parse_v2_rows
+                def bad_v2(text):
+                    if "#NHLRC" in text:
+                        raise ValueError("bad")
+                    return real_parse(text)
+                with patch.object(LRF, "parse_v2_rows", side_effect=bad_v2):
+                    doc = LRF.load_rows(audio, uid, title, artist)
                 self.assertEqual(doc["kind"], "cache")
-                self.assertTrue(doc["lines"])
+                self.assertTrue(doc["rows"])
             finally:
                 LRF.LYRICS = old_lyrics
                 LIB.LY.set_cache_dir(Path.home() / "Documents" / "momo_uta" / "data" / "cache" / "lyrics")

@@ -6,9 +6,9 @@ from __future__ import annotations
 from ..core import library as LIB
 from ..core import lrc_files as LRC
 from . import lyric_document as LD
-from .song import load_lyrics, persist_cache, save_lyrics
+from .song import load_lyrics, persist_cache
 
-WRITE_ACTIONS = frozenset({"save", "save_rows", "import_lrc", "restore", "delete"})
+WRITE_ACTIONS = frozenset({"save_rows", "import_lrc", "restore", "delete"})
 
 
 def lrc_action(req):
@@ -74,8 +74,8 @@ def lrc_action(req):
         return LD.edit_reading(uid, req.get("lid"), req.get("tid"),
                                req.get("reading"), expected_version=req.get("version"))
     if act == "export":
-        doc = LRC.load(item["file"], uid, title, artist)
-        rows = LRC.export_rows(doc, lines=req.get("lines"), rows=req.get("rows"))
+        doc = LRC.load_rows(item["file"], uid, title, artist)
+        rows = req.get("rows") or doc.get("rows") or []
         from ..core.lyric_rows import body_text, render_rows
         return {"ok": True, "nhlrc": render_rows(
                     rows, req.get("trans_lang") or doc.get("trans_lang") or "zh"),
@@ -94,14 +94,5 @@ def lrc_action(req):
                 res["refresh_ok"] = False
                 res["refresh_error"] = str(e)
         return res
-    if act == "save":
-        lines = req.get("lines") or []
-        if not lines:
-            return {"ok": False, "error": "没有歌词行"}
-        trans = req.get("translations")
-        if trans is None and any("trans" in ln for ln in lines):
-            trans = {i: ln.get("trans") or "" for i, ln in enumerate(lines)}
-        return save_lyrics(item, lines, "align", expected_version=req.get("version"),
-                           translations=trans)
     return {"ok": False, "error": "未知动作"}
 

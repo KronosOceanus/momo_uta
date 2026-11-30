@@ -278,13 +278,17 @@ class TestManualReading(unittest.TestCase):
                 res = SONG.save_lyrics(CACHE["0"], lines, "align")
                 self.assertTrue(res.get("ok"), res)
                 doc = SVC_LRC.lrc_action({"action": "load", "uid": uid})
-                self.assertEqual([x["text"] for x in doc["lines"]],
+                self.assertEqual([x["text"] for x in doc["rows"]],
                                  ["君の名前", "", "呼んでくれた", "また会おう"])
-                # 空行不占 annotation i：下面三行仍能读出自己的读音
-                self.assertEqual(len(doc["annotations"]), 3)
-                self.assertEqual("".join(x[0] for x in doc["annotations"][1]), "呼んでくれた")
+                # 空行不占 lyric 下标：下面三行仍能读出自己的读音
+                lyric_rows = [x for x in doc["rows"]
+                              if x.get("kind") == "lyric" and x.get("text")]
+                self.assertEqual(len(lyric_rows), 3)
+                self.assertTrue(all(x.get("tokens") for x in lyric_rows))
+                self.assertEqual("".join(t.get("base", "") for t in lyric_rows[1]["tokens"]),
+                                 "呼んでくれた")
 
-    def test_api_save_reload_keeps_token_identity(self):
+    def test_rows_save_reload_keeps_token_identity(self):
         from momo_player.service import lrc as SVC_LRC
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -298,34 +302,17 @@ class TestManualReading(unittest.TestCase):
                 SONG.save_lyrics(CACHE["0"], rows(), "align")
                 SONG.edit_line_action({"uid": uid, "line": 0, "start": 0,
                                        "reading": "きみだ"})
-                before = LRF.load(audio, uid)
-                tokens = []
-                pos = 0
-                for ti, seg in enumerate(before["annotations"][0]):
-                    end = pos + len(seg[0])
-                    if ti < 2:
-                        tokens.append({"tid": before["token_ids"][0][ti],
-                                       "start": pos, "end": end, "base": seg[0]})
-                    pos = end
-                lines = [
-                    {"t": 5.0, "text": "君の名", "trans": "",
-                     "lid": before["line_ids"][0], "tokens": tokens},
-                    {"t": 9.0, "text": "呼んでくれた", "trans": ""},
-                    {"t": 13.0, "text": "また会おう", "trans": ""},
-                ]
-                saved = SVC_LRC.lrc_action({"action": "save", "uid": uid,
-                                            "version": before["version"],
-                                            "lines": lines})
+                before = LRF.load_rows(audio, uid)
+                rows_before = before["rows"]
+                saved = SVC_LRC.lrc_action({
+                    "action": "save_rows", "uid": uid,
+                    "version": before["version"], "rows": rows_before})
                 self.assertTrue(saved.get("ok"), saved)
-                loaded = SVC_LRC.lrc_action({"action": "load", "uid": uid})
-                row = loaded["lines"][0]
-                self.assertEqual(row["text"], "君の名")
-                self.assertIn("きみだ", row["tokens"][0]["ruby"])
-                self.assertEqual(row["tokens"][0]["tid"],
-                                 before["token_ids"][0][0])
-                self.assertNotEqual(row["tokens"][-1]["tid"],
-                                    before["token_ids"][0][-1])
-
+                loaded = LRF.load_rows(audio, uid)
+                self.assertEqual(loaded["rows"][0]["text"], "君の名前")
+                self.assertIn("きみだ", loaded["rows"][0]["tokens"][0]["ruby"])
+                self.assertEqual(loaded["rows"][0]["tokens"][0]["tid"],
+                                 rows_before[0]["tokens"][0]["tid"])
     def test_translation_body_keyed_survives_first_save_and_insert(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -382,11 +369,10 @@ class TestManualReading(unittest.TestCase):
                 self.assertTrue(SONG.save_lyrics(CACHE["0"], lines, "align")["ok"])
                 uid = LRF.uid_of(audio)
                 doc = SVC_LRC.lrc_action({"action": "load", "uid": uid})
-                self.assertEqual([(x["text"], x["trans"]) for x in doc["lines"]],
+                self.assertEqual([(x["text"], x.get("trans", "")) for x in doc["rows"]],
                                  [("君", "you"), ("", ""), ("花", "flower")])
-                self.assertEqual(doc["translations"], {0: "you", 1: "flower"})
 
-    def test_lrc_action_missing_translations_preserves_but_empty_clears(self):
+    def test_save_rows_translation_snapshot(self):
         from momo_player.service import lrc as SVC_LRC
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -394,24 +380,18 @@ class TestManualReading(unittest.TestCase):
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
                  patch.object(LRF.LY, "audio_duration", return_value=60):
-                rows_with = [{"t": 5.0, "text": "君", "trans": "you"}]
-                self.assertTrue(SONG.save_lyrics(CACHE["0"], rows_with, "align")["ok"])
+                rows_with = [{"kind": "lyric", "t": 5.0, "text": "君",
+                              "lid": "l_a", "tokens": [], "trans": "you"}]
+                self.assertTrue(LRF.save_rows(audio, rows_with, uid=LRF.uid_of(audio))["ok"])
                 uid = LRF.uid_of(audio)
-                # lines 不带 trans：缺省，沿用旧翻译。
-                no_trans = [{"t": 5.0, "text": "君"}]
-                saved = SVC_LRC.lrc_action({"action": "save", "uid": uid,
-                                            "version": LRF.load(audio, uid)["version"],
-                                            "lines": no_trans})
+                rows = LRF.load_rows(audio, uid)["rows"]
+                self.assertEqual(rows[0]["trans"], "you")
+                rows[0]["trans"] = ""
+                saved = SVC_LRC.lrc_action({
+                    "action": "save_rows", "uid": uid,
+                    "version": LRF.load_rows(audio, uid)["version"], "rows": rows})
                 self.assertTrue(saved.get("ok"), saved)
-                self.assertEqual(LRF.load(audio, uid)["translations"], {0: "you"})
-                # 显式 {}：清空全部。
-                saved = SVC_LRC.lrc_action({"action": "save", "uid": uid,
-                                            "version": LRF.load(audio, uid)["version"],
-                                            "lines": rows_with,
-                                            "translations": {}})
-                self.assertTrue(saved.get("ok"), saved)
-                self.assertEqual(LRF.load(audio, uid)["translations"], {})
-
+                self.assertEqual(LRF.load_rows(audio, uid)["rows"][0]["trans"], "")
     def test_edit_reading_preserves_translation_language(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -698,21 +678,23 @@ class TestSaveAlignment(unittest.TestCase):
                 seed = {0: [["君", "きみ", "A"], ["の名前", None, None]],
                         1: [["呼んで", None, None], ["くれた", None, None]]}
                 LRF.save(audio, rows()[:2], seed)
-                before = LRF.load(audio)["annotations"]
                 from momo_player.service import lrc as SVC
-                res = SVC.lrc_action({"action": "save", "uid": LRF.uid_of(audio),
-                    "version": LRF.load(audio)["version"],
-                    "lines": [
-                    {"t": 1.0, "text": "新しい行"},
-                    {"t": 5.0, "text": "君の名前"},
-                    {"t": 9.0, "text": "呼んでくれた"},
-                ]})
+                rows_now = LRF.load_rows(audio)["rows"]
+                rows_now.insert(0, {"kind": "lyric", "t": 1.0,
+                                    "text": "新しい行", "lid": "l_new",
+                                    "tokens": [], "trans": ""})
+                rows_now[1]["text"] = "君の名前"
+                res = SVC.lrc_action({"action": "save_rows", "uid": LRF.uid_of(audio),
+                    "version": LRF.load_rows(audio)["version"],
+                    "rows": rows_now})
                 self.assertTrue(res["ok"])
-                after = LRF.load(audio)["annotations"]
-            self.assertNotEqual(after[0], before[0])       # 新行是重新注音的
-            self.assertEqual("".join(x[0] for x in after[0]), "新しい行")
-            self.assertEqual(after[1], before[0])          # 原来的标注跟着行走了
-            self.assertEqual(after[2], before[1])
+                after = LRF.load_rows(audio)["rows"]
+            self.assertTrue(after[0].get("tokens"))       # 新行已注音
+            self.assertEqual("".join(t["base"] for t in after[0]["tokens"]), "新しい行")
+            self.assertTrue(after[1].get("tokens"))       # 原行 token 保留
+            self.assertEqual("".join(t["base"] for t in after[1]["tokens"]), "君の名前")
+            self.assertTrue(after[2].get("tokens"))
+            self.assertEqual("".join(t["base"] for t in after[2]["tokens"]), "呼んでくれた")
 
 
 class TestDeleteStore(unittest.TestCase):

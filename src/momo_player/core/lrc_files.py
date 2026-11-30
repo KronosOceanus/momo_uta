@@ -470,30 +470,50 @@ def export_rows(doc: dict, lines: list[dict] | None = None,
 
 
 def load_rows(audio: str | Path, uid: str | None = None,
-              title: str | None = None, artist: str | None = None) -> dict:
-    """读 rows；只接受 v2 nhlrc。"""
+              title: str | None = None, artist: str | None = None,
+              network: bool = False) -> dict:
+    """唯一读取入口：V2 / plain / cache / V1 都返回 rows。"""
     audio = Path(audio)
     u = uid or uid_of(audio)
     sp = store_path(audio, u, title, artist)
-    if not sp.is_file():
-        return {"ok": True, "rows": [], "version": VERSION_NONE, "exists": False}
-    full = sp.read_text(encoding="utf-8", errors="ignore")
-    if not full.strip():
-        return {"ok": True, "rows": [], "version": VERSION_NONE, "exists": False}
-    _body, tail = _split_v2_tail(full)
-    if tail and tail.get("disabled"):
-        return {"ok": True, "rows": [], "version": _version(full),
-                "exists": True, "model": 0, "disabled": True,
-                "trans_lang": "zh"}
-    if not tail or tail.get("v") != 2:
-        return {"ok": False, "error": "不支持的 nhlrc 版本", "rows": []}
-    try:
-        rows = parse_v2_rows(full)
-    except ValueError as e:
-        return {"ok": False, "error": str(e), "rows": []}
-    return {"ok": True, "rows": rows, "version": _version(full),
-            "exists": True, "model": 2,
-            "trans_lang": tail.get("trans_lang") or "zh"}
+    full = sp.read_text(encoding="utf-8", errors="ignore") if sp.is_file() else ""
+    version = _version(full) if full.strip() else VERSION_NONE
+
+    if full.strip():
+        body, tail = _split_nhlrc(full)
+        if tail and tail.get("v") == 2 and tail.get("disabled"):
+            return {"ok": True, "rows": [], "model": 0, "exists": True,
+                    "kind": "nhlrc", "source": "disabled", "disabled": True,
+                    "version": version, "trans_lang": "zh"}
+        if tail and tail.get("v") == 2:
+            try:
+                rows = parse_v2_rows(full)
+            except Exception as e:
+                # 坏 V2 不阻塞播放：按没有本地文档处理，回退缓存。
+                diag.log("lrc", f"nhlrc 解析失败，回退缓存：{sp}：{e}")
+            else:
+                return {"ok": True, "rows": rows, "model": 2,
+                        "exists": True, "kind": "nhlrc", "source": "local",
+                        "disabled": False, "version": version,
+                        "trans_lang": (tail or {}).get("trans_lang") or "zh"}
+        else:
+            rows = plain_lrc_rows(body, annotate=False)
+            return {"ok": True, "rows": rows, "model": 2,
+                    "exists": True, "kind": "lrc", "source": "local",
+                    "disabled": False, "version": version,
+                    "trans_lang": "zh"}
+
+    # 没有本地文档，或 V2 损坏：走歌词缓存。
+    artist, title = LY.split_name(audio.stem)
+    hit = LY.get_lrc(title, artist, network=network) or {}
+    text = hit.get("lrc") or ""
+    rows = plain_lrc_rows(text, annotate=False)
+    if hit.get("tlyric"):
+        attach_translations(rows, hit.get("tlyric") or "")
+    return {"ok": True, "rows": rows, "model": 2 if rows else 0,
+            "exists": False, "kind": "cache",
+            "source": hit.get("source") or "", "disabled": False,
+            "version": VERSION_NONE, "trans_lang": "zh"}
 
 
 def save_rows(audio: str | Path, rows: list[dict],
@@ -638,18 +658,13 @@ def attach_translations(rows: list[dict], trans_text: str) -> None:
 
 
 def plain_lrc_rows(text: str, annotate: bool = True) -> list[dict]:
-    """外部普通 LRC → v2 rows；不读取任何 nhlrc 尾部。
-
-    annotate=False 用于读取缓存/旧文件：先保留纯文本 rows，
-    由显示层按需注音，避免一次加载为整首歌生成 token。
-    """
+    """外部普通 LRC → V2 rows；保留 metadata/blank 的原始顺序。"""
     body, _tail = _split_nhlrc(text)
-    _lines, metadata, body_rows = _parse_rows(body)
-    # 网易云等来源会带“空文本 + 时间倒序”的占位行；只清这一类，
-    # 保留有序空行、无时间空行和 metadata。
+    rows = parse_v2_rows(body)
+    # 网易云等来源会带“空文本 + 时间倒序”的占位行；只清这一类。
     cleaned = []
     last_t = None
-    for row in body_rows:
+    for row in rows:
         t = row.get("t")
         empty = not str(row.get("text") or "").strip()
         if t is not None and empty and last_t is not None and t < last_t:
@@ -657,10 +672,7 @@ def plain_lrc_rows(text: str, annotate: bool = True) -> list[dict]:
         cleaned.append(row)
         if t is not None:
             last_t = t
-    body_rows = cleaned
-    body_to_lyric = _body_to_lyric(body_rows)
-    meta_body = _metadata_for_body(metadata, body_to_lyric, len(body_rows))
-    rows = _rows_from_body(body_rows, meta_body, {}, {}, {}, {})
+    rows = cleaned
     if annotate:
         _annotate_missing_tokens(rows)
     return rows

@@ -288,9 +288,11 @@ class TestPlayerHttp(unittest.TestCase):
                 path.write_text("[00:01.00]君の名前\n", encoding="utf-8")
                 with self.assertRaises(urllib.error.HTTPError) as cm:
                     self.post("/api/lrc", {
-                        "action": "save", "uid": CACHE_ITEM["uid"],
+                        "action": "save_rows", "uid": CACHE_ITEM["uid"],
                         "version": "stale",
-                        "lines": [{"t": 1.0, "text": "君の名前"}]})
+                        "rows": [{"kind": "lyric", "t": 1.0,
+                                  "text": "君の名前", "lid": "l_a",
+                                  "tokens": []}]})
                 self.assertEqual(cm.exception.code, 409)
                 err = json.loads(cm.exception.read())
                 self.assertFalse(err["ok"])
