@@ -7,7 +7,7 @@ let txToken = 0;
 let txWantSpeed = null;
 let txWantKey = null;
 const KEY_MIN = -6, KEY_MAX = 6;
-const SPEED_VALUES = [1.25, 1.2, 1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5];
+const SPEED_VALUES = NH.SPEED_VALUES, normalizeSpeed = NH.normalizeSpeed, speedLabel = NH.speedLabel;
 const CFG=(window.__CFG)||{};
 const UI=(CFG.player&&CFG.player.ui)||{};
 const PL=CFG.player||{};
@@ -323,21 +323,12 @@ function resetSpeedTo1(){
   setKeyUI(0, false);
   if(NH.playback) NH.playback.setTransform(1, 0).catch(()=>{});
 }
-function normalizeSpeed(speed){
-  speed = Math.max(0.5, Math.min(1.25, +speed || 1));
-  return SPEED_VALUES.reduce((best, v) =>
-    Math.abs(v - speed) < Math.abs(best - speed) ? v : best, SPEED_VALUES[0]);
-}
 function currentTransformSpeed(){
   const el=document.getElementById('rate');
   return normalizeSpeed(+(el && el.value) || 1);
 }
 function keyLabel(key){
   return key ? (key > 0 ? '+' + key : String(key)) : '原调';
-}
-function speedLabel(speed){
-  const text=(+speed || 1).toFixed(2).replace(/0$/, '');
-  return text + '×';
 }
 function setSpeedUI(speed, busy){
   speed = normalizeSpeed(speed);
@@ -694,6 +685,5 @@ function initMediaKeys(){
   NH.mediaToggle = () => togglePlayPause();
 }
 Object.assign(NH, {syncPlayBtn, stepPlaying, navItems, markPlaying, markViewing, applySpeed, applyKey, setKeyUI, setSpeedUI,
-  SPEED_VALUES, normalizeSpeed, speedLabel,
   openKeyPicker, openSpeedPicker, closeValueMenu, commitAudio, playTarget, syncBackPlaying, stepSong, togglePlayPause, viewLines, lineT, isMetaLine, idxAt, seekIdx, selectLine, playLine, nextIdx, highlight, fmtTime, paintTransport, paintTicks, seekToClientX, setPlayMode, cyclePlayMode, syncPlayMode, takeShuffleUid, resetShufflePool, markShufflePlayed, currentPlayUid, syncNativeLoop});
 })();
