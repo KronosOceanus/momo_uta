@@ -2,6 +2,7 @@
 (function(){
 'use strict';
 const NH = window.NH || (window.NH = {});
+const esc = NH.esc, fmt = NH.fmt;
 NH.TOKEN = window.__MOMO_TOKEN || '';
 // 播放器 · 界面与逻辑总入口（按加载顺序共享全局作用域）
 // 文件划分（player.html 里按顺序加载）：
@@ -17,11 +18,6 @@ function initPlayerState(){
   NH.WMARK = {};
           }
 NH.isSelfPlaying = () => !!(NH.S && NH.PLAYING_UID !== null && String(NH.PLAYING_UID) === String(NH.S.uid));
-function esc(v){
-  return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({
-    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
-  }[c]));
-}
 const lyr=document.getElementById('lyr');
 function creditHtml(credits){
   return (credits||[]).map(c=>`<div class="lmeta">${esc(c.text||'')}</div>`).join('');
@@ -269,8 +265,6 @@ function drawWave(){
   if(!drawWaveStatic(viewStart())){ return; }
   drawWaveFrame();
 }
-function fmt(t){ const m=Math.floor(t/60), s=Math.round(t%60); return `${m}:${String(s).padStart(2,'0')}`; }
-
 async function waitJob(id, onState, opts = {}){
   const timeoutMs = opts.timeoutMs == null ? (JOB.match_timeout_ms || 60000) : opts.timeoutMs;
   const deadline = Date.now() + Math.max(0, timeoutMs);
@@ -923,5 +917,5 @@ if(window.__MOMO_CONFIG_WARNING) setTimeout(()=>toast(window.__MOMO_CONFIG_WARNI
 if(window.__MOMO_TOOL_WARNING) setTimeout(()=>toast(window.__MOMO_TOOL_WARNING), 500);
 NH.player = NH.player || {};
 NH.player.init = () => { initPlayerState(); bindPlayer(); bindPlayerGlobals(); };
-Object.assign(NH, {lyr, creditHtml, CFG, UI, clampStart, waveTime, waveMarker, waveStep, setWaveMarker, viewStart, spanText, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, fmt, waitJob, loadWave, saveOpen, load, _toastEl, _showToast, _nextToast, toast, clearToast, lock, busy, done, api, reportClientError, themeColor, applyTheme, flash, esc});
+Object.assign(NH, {lyr, creditHtml, CFG, UI, clampStart, waveTime, waveMarker, waveStep, setWaveMarker, viewStart, spanText, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, waitJob, loadWave, saveOpen, load, _toastEl, _showToast, _nextToast, toast, clearToast, lock, busy, done, api, reportClientError, themeColor, applyTheme, flash});
 })();
