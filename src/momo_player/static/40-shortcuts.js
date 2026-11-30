@@ -87,6 +87,7 @@ function seek(delta){
   NH.playback.seekSong(Math.max(0, Math.min(dur||0, cur+delta)));
 }
 
+function bindShortcuts(){
 document.addEventListener('keydown', e=>{
   if(e.isComposing || e.keyCode===229 || e.defaultPrevented) return;
   const t=e.target || {};
@@ -161,6 +162,8 @@ document.addEventListener('keydown', e=>{
     if(e.key==='t' || e.key==='T'){ e.preventDefault(); document.getElementById('lrctrans').click(); return; }
   }
 });
-
+}
+NH.shortcuts = NH.shortcuts || {};
+NH.shortcuts.init = bindShortcuts;
 NH.toggleShortcutHelp = toggleHelp;
 })();
