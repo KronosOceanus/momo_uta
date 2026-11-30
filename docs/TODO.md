@@ -150,20 +150,21 @@
 
 ### 4. 原生音频事件化
 
-- 状态：⬜ 未做
+- 状态：✅ v1.5.1 默认启用；`MOMO_AUDIO_EVENTS=0` 回退旧协议
 - 优先级：中
 - 现状：
-  - JS 每 100ms status
-  - 前端插值
-  - helper `_playing`、`playing.uid()`、`desiredPlaying` 多份状态
+  - v1 事件 current 作为播放插值锚点；显式 status 用于唤醒和重同步
+  - 旧协议回退时仍使用 100ms status 和前端插值
+  - helper 实际状态、`playing.uid()` 播放源身份、`desiredPlaying` 用户意图分开
   - 设备切换 / 睡眠 / helper 崩溃靠补偿
-- 目标：
-  - helper 主动推送 state / current / engine / ended / error
-  - JS 只维护用户期望状态 + helper 实际状态
-  - 取消/暂停/seek 用命令队列和事件确认
+- 分期目标：
+  1. 定义 Swift/Python NDJSON 回执与事件协议、进程世代/媒体世代和序号规则；以 opt-in 旁路跑事件顺序与竞态测试。（已完成）
+  2. 事件接管实际播放状态，命令回执确认 play/pause/seek，结束和引擎错误只按当前媒体世代处理；二期正在做确定性与实机验证。
+  3. v1 自 1.5.1 默认部署；保留 `MOMO_AUDIO_EVENTS=0` 回滚开关，继续做设备/合盖/发行包实机验证。
 - 风险：
-  - Swift IPC 协议要改
-  - 需要严格事件顺序测试
+  - Swift IPC 协议要改；默认旧协议需保持兼容
+  - 必须覆盖 EOF、重启、事件缺口/迟到、切歌和异步 ended 的顺序
+- [分期方案与一期协议](implementation/原生音频事件化实施方案.md)
 
 ### 5. 打包与分发工程
 

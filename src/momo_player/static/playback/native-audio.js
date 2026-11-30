@@ -10,6 +10,10 @@ export function createNativeAudio({
   clearInterval: cancelInterval = id => clearInterval(id),
   createAbortController = () => typeof AbortController === 'function' ? new AbortController() : null,
 } = {}) {
+const isSeq = n => Number.isSafeInteger(n) && n > 0;
+const isEpoch = epoch => typeof epoch === 'string' && epoch.length > 0;
+const eventKinds = new Set(['state','current','engine','ended','error']);
+
 class NativeAudioEngine {
   constructor(){
     this.isNative=true;
@@ -24,6 +28,8 @@ class NativeAudioEngine {
     this._stale=false; this._resyncing=false;
     this._engineRunning=true;
     this._abort=null;
+    this._eventLoad=null; this._eventObserver=null;
+    this._eventMode=false; this._acceptedSeq=0; this._lastSeekAck=0;
     this.lastError='';
   }
   addEventListener(type, fn){ (this._handlers[type] ||= []).push(fn); }
@@ -37,15 +43,19 @@ class NativeAudioEngine {
     this._chain=p.catch(()=>{});
     return p;
   }
+  _request(action,extra,ctrl){
+    const opts={method:'POST',headers:authHeaders({'Content-Type':'application/json'}),
+      body:JSON.stringify({action,...extra})};
+    if(ctrl) opts.signal=ctrl.signal;
+    return fetchRequest('/api/native_audio',opts);
+  }
   async _call(action, extra, accept){
-    const timeoutMs=5000;
+    const timeoutMs=5000, srcSeq=this._srcSeq;
+    if(action==='load'){ this._stopEventObserver(); this._eventLoad=null; }
     let timer=0, timedOut=false, ctrl=null;
     try{
       ctrl=createAbortController();
       if(ctrl) this._abort=ctrl;
-      const opts={method:'POST',headers:authHeaders({'Content-Type':'application/json'}),
-        body:JSON.stringify(Object.assign({action},extra||{}))};
-      if(ctrl) opts.signal=ctrl.signal;
       const timeout=new Promise((_,reject)=>{
         timer=scheduleTimeout(()=>{
           timedOut=true;
@@ -55,7 +65,7 @@ class NativeAudioEngine {
           reject(e);
         }, timeoutMs);
       });
-      const r=await Promise.race([fetchRequest('/api/native_audio',opts), timeout]);
+      const r=await Promise.race([this._request(action,extra,ctrl), timeout]);
       let d={};
       try{ d=await r.json(); }catch(e){}
       if(!r.ok || d.ok===false){
@@ -63,7 +73,10 @@ class NativeAudioEngine {
         e.code=d.kind || 'native_http';
         throw e;
       }
-      if(!accept || accept()) this._apply(d);
+      if(!accept || accept()){
+        this._observeReply(action,d);
+        this._apply(d,action);
+      }
       return d;
     }catch(e){
       if(e && e.name==='AbortError'){
@@ -78,35 +91,143 @@ class NativeAudioEngine {
     }
   }
   _now(){ return now(); }
-  _apply(d){
+  _stopEventObserver(){
+    const observer=this._eventObserver;
+    if(!observer) return;
+    this._eventObserver=null;
+    cancelInterval(observer.timer);
+    try{ observer.abort?.abort(); }catch(e){}
+  }
+  _observeReply(action,d){
+    const ipc=d?.ipc;
+    if(action==='load'){
+      this._stopEventObserver(); this._eventLoad=null;
+      this._eventMode=false; this._acceptedSeq=0; this._lastSeekAck=0;
+    }
+    if(d?.ok!==true || ipc?.v!==1 || !isEpoch(ipc.epoch) || !isSeq(ipc.seq)) return;
+    const load=this._eventLoad;
+    if(action!=='load'){
+      if(!load || ipc.epoch!==load.epoch || ipc.seq<=load.replySeq) return;
+      load.replySeq=ipc.seq;
+      if(ipc.load_id===load.id && this._eventObserver)
+        this._eventObserver.cursor=Math.max(this._eventObserver.cursor,ipc.seq);
+      if(ipc.load_id!==load.id) this._stopEventObserver();
+      return;
+    }
+    if(!isSeq(ipc.load_id)) return;
+    this._eventMode=true;
+    this._eventLoad={epoch:ipc.epoch,id:ipc.load_id,replySeq:ipc.seq};
+    const observer={epoch:ipc.epoch,loadId:ipc.load_id,cursor:ipc.seq,lastEvent:null,abort:null};
+    observer.timer=scheduleInterval(()=>this._pollEvents(observer),250);
+    this._eventObserver=observer;
+  }
+  async _pollEvents(o){
+    if(this._eventObserver!==o || o.busy) return;
+    o.busy=true; const after=o.cursor;
+    try{
+      o.abort=createAbortController();
+      const r=await this._request('events',{epoch:o.epoch,after},o.abort);
+      if(!r.ok || this._eventObserver!==o) return;
+      const d=await r.json();
+      if(this._eventObserver!==o || d?.ok!==true || typeof d.reset!=='boolean'
+        || !Array.isArray(d.events) || !Number.isSafeInteger(d.cursor) || d.cursor<0) return;
+      if(d.epoch!==o.epoch){ if(d.reset) this._stopEventObserver(); return; }
+      if(d.reset){
+        o.cursor=d.cursor; o.lastEvent=null;
+        this.resync().catch(()=>{});
+        return;
+      }
+      if(d.cursor<after) return;
+      let lastSeq=after;
+      for(const frame of d.events){
+        if(frame?.v!==1 || frame.type!=='event' || !eventKinds.has(frame.event)
+          || !isSeq(frame.seq) || frame.seq<=lastSeq || frame.seq>d.cursor
+          || (frame.load_id!==null && !isSeq(frame.load_id))
+          || ('cause_id' in frame && !isSeq(frame.cause_id))) continue;
+        lastSeq=frame.seq;
+        if(frame.load_id===o.loadId){
+          o.lastEvent=frame;
+          this._reduceState(frame,frame.seq,'event',frame.event);
+        }
+      }
+      o.cursor=d.cursor;
+    }catch(e){
+      // Phase one is shadow-only: event transport errors do not alter playback.
+    }finally{ o.busy=false; o.abort=null; }
+  }
+  _apply(d, action='status'){
     if(!d) return;
+    const ipc=d.ipc, load=this._eventLoad;
+    if(this._eventMode && ipc?.v===1 && isEpoch(ipc.epoch) && isSeq(ipc.seq)
+      && load?.epoch===ipc.epoch && load.id===ipc.load_id){
+      const accepted=this._reduceState(d,ipc.seq,'reply',action);
+      if(action==='seek' && !accepted && this._lastSeekAck!==ipc.seq){
+        this._lastSeekAck=ipc.seq; this._emit('seeked');
+      }
+      return;
+    }
+    if(this._eventMode && ipc?.v===1) return;
     if(Number.isFinite(d.duration)) this._duration=d.duration;
     if(Number.isFinite(d.rate)) this._rate=d.rate;
     if(Number.isFinite(d.pitch)) this._pitch=d.pitch;
     if(typeof d.loop==='boolean') this._loop=d.loop;
     if(Number.isFinite(d.loop_start)) this._loopStart=d.loop_start;
     if(Number.isFinite(d.loop_end)) this._loopEnd=d.loop_end;
-    if(Number.isFinite(d.current)){
-      this._current=d.current; this._clockAt=this._now();
-    }
+    if(Number.isFinite(d.current)){ this._current=d.current; this._clockAt=this._now(); }
     if(d.state) this._playing=d.state==='playing';
     if(typeof d.engine==='boolean') this._engineRunning=d.engine;
     if(typeof d.ended==='boolean') this._ended=d.ended;
     if(this._ended) this._current=this._duration;
     if(this._playing && this._engineRunning===false){
-      this._playing=false;
-      this._stale=true;
-      this._stopPoll();
+      this._playing=false; this._stale=true; this._stopPoll();
       this.lastError='音频输出已变化，请重新播放';
-      this._emit('pause');
-      this._emit('error');
+      this._emit('pause'); this._emit('error');
     }
+  }
+  _reduceState(frame,seq,type,action=''){
+    if(!this._eventMode || !isSeq(seq) || seq<=this._acceptedSeq) return false;
+    const previous={playing:this._playing,ended:this._ended,current:this._current,
+      duration:this._duration,engine:this._engineRunning};
+    if(Number.isFinite(frame.duration)) this._duration=frame.duration;
+    if(Number.isFinite(frame.rate)) this._rate=frame.rate;
+    if(Number.isFinite(frame.pitch)) this._pitch=frame.pitch;
+    if(typeof frame.loop==='boolean') this._loop=frame.loop;
+    if(Number.isFinite(frame.loop_start)) this._loopStart=frame.loop_start;
+    if(Number.isFinite(frame.loop_end)) this._loopEnd=frame.loop_end;
+    if(Number.isFinite(frame.current)){ this._current=frame.current; this._clockAt=this._now(); }
+    if(frame.state==='playing'||frame.state==='paused'||frame.state==='ended') this._playing=frame.state==='playing';
+    if(frame.event==='ended') this._playing=false;
+    if(typeof frame.engine==='boolean') this._engineRunning=frame.engine;
+    if(typeof frame.ended==='boolean') this._ended=frame.ended;
+    if(this._ended) this._current=this._duration;
+    this._acceptedSeq=seq;
+    const engineLost=previous.engine!==false && this._engineRunning===false;
+    const naturalEnd=!previous.ended && this._ended;
+    if(engineLost){
+      this._playing=false; this._ended=false; this._stale=true;
+      this.lastError='音频输出已变化，请重新播放';
+      this._emit('pause'); this._emit('error');
+    }else if(previous.playing!==this._playing && !naturalEnd){
+      if(this._playing){ this._emit('play'); this._emit('playing'); }
+      else this._emit('pause');
+    }
+    if(naturalEnd){ this._emit('ended'); this._emit('pause'); }
+    if(previous.current!==this._current || previous.duration!==this._duration) this._emit('timeupdate');
+    if(type==='reply' && action==='seek' && this._lastSeekAck!==seq){
+      this._lastSeekAck=seq; this._emit('seeked');
+    }
+    if(type==='event' && frame.event==='error'
+      && !(frame.code==='native_engine_stopped' && previous.engine===false)){
+      this.lastError=frame.error || '原生音频操作失败'; this._emit('error');
+    }
+    return true;
   }
   get src(){ return this._url; }
   set src(u){
     u=String(u||'');
     if(u===this._url) return;
     if(this._abort){ try{ this._abort.abort(); }catch(e){} this._abort=null; }
+    this._stopEventObserver(); this._eventLoad=null;
     this._srcSeq++; this._playSeq++;
     this._url=u; this._duration=0; this._current=0; this._ready=0;
     this._playing=false; this._ended=false; this._loading=null;
@@ -308,38 +429,39 @@ class NativeAudioEngine {
       return this._call('play',{},current);
     });
     if(!d || !current()) return;
-    this._emit('play'); this._emit('playing');
-    this._startPoll();
+    if(!this._eventMode){ this._emit('play'); this._emit('playing'); this._startPoll(); }
   }
   pause(){
+    const seq=this._srcSeq, url=this._url;
     this._playSeq++;
-    this._stale=false;
-    this._current=this.currentTime; this._clockAt=this._now();
-    this._queue(()=>this._call('pause')).catch(()=>{});
-    this._playing=false; this._stopPoll(); this._emit('pause');
+    if(!this._eventMode){
+      this._stale=false;
+      this._current=this.currentTime; this._clockAt=this._now();
+      this._playing=false; this._stopPoll(); this._emit('pause');
+    }
+    const p=this._queue(()=>this._call('pause',{},()=>seq===this._srcSeq && url===this._url));
+    return p.catch(e=>{ if(seq===this._srcSeq && url===this._url) this._fatal(e); throw e; });
   }
   seek(t){
     const seq=this._srcSeq, url=this._url;
     const v=Math.max(0, Math.min(this._duration||Infinity, +t||0));
     if(seq!==this._srcSeq || url!==this._url) return Promise.resolve(null);
-    this._stale=false;
-    this._current=v; this._clockAt=this._now();
+    if(!this._eventMode){ this._stale=false; this._current=v; this._clockAt=this._now(); }
     const p=this._queue(()=>{
       if(seq!==this._srcSeq || url!==this._url) return null;
       return this._call('seek',{seconds:v},
         ()=>seq===this._srcSeq && url===this._url);
     }).catch(e=>{
       if(seq===this._srcSeq && url===this._url){
-        this.lastError=(e && e.message) || 'seek failed';
-        this._fatal(e);
+        this.lastError=(e && e.message) || 'seek failed'; this._fatal(e);
       }
       throw e;
     });
-    this._emit('seeked');
+    if(!this._eventMode) this._emit('seeked');
     return p;
   }
   _startPoll(){
-    if(this._poll) return;
+    if(this._eventMode || this._poll) return;
     const seq=this._srcSeq;
     this._poll=scheduleInterval(async()=>{
       if(this._busy) return;
