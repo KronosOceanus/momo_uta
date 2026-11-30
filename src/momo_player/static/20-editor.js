@@ -4,6 +4,7 @@
 const NH = window.NH || (window.NH = {});
 const lrcFmt = NH.lrcFmt, lrcParse = NH.lrcParse;
 const newLid = NH.newLid, newRowId = NH.newRowId, rowKind = NH.rowKind, sliceTokens = NH.sliceTokens;
+const ensureLid = NH.ensureLid, splitRow = NH.splitRow, mergeRows = NH.mergeRows;
 // 播放器 · LRC 编辑表格
 
 // ── LRC 编辑表格 ────────────────────────────────
@@ -53,10 +54,6 @@ function markDirty(){
   if(!NH.LRC_CONFLICT)
     NH.SAVE_T=setTimeout(()=>saveLrc(true), NH.UI.autosave_ms||5000); // 冲突时暂停自动保存
   NH.paintTicks?.();
-}
-function ensureLid(row){
-  if(!row.lid) row.lid=newLid();
-  return row.lid;
 }
 function beginTextEdit(i){
   if(NH.TEXT_EDIT_ROW!==i){
@@ -130,37 +127,6 @@ function timeRejected(){
   NH.done('时间顺序不正确，请先调整前后行的时间');
 }
 
-function splitRow(row, pos){
-  const text=row.text||'';
-  const left=text.slice(0,pos), right=text.slice(pos);
-  const leftTokens=sliceTokens(row,0,pos);
-  const rightTokens=sliceTokens(row,pos,text.length,-pos);
-  ensureLid(row);
-  const oldLid=row.lid, oldT=row.t, oldTrans=row.trans||'';
-  const leftEmpty=!left.trim(), rightEmpty=!right.trim();
-  // 内容侧保留 lid/t/trans；空侧新身份、无译文。
-  let rightLid=newLid(), rightT=null, rightTrans='';
-  if(leftEmpty && !rightEmpty){
-    row.lid=newLid(); row.t=null; row.trans='';
-    rightLid=oldLid; rightT=oldT; rightTrans=oldTrans;
-  }
-  row.text=left; row.tokens=leftTokens; row.kind=rowKind(left);
-  return {id:newRowId(), kind:rowKind(right), t:rightT, text:right,
-          trans:rightTrans, lid:rightLid, tokens:rightTokens};
-}
-function mergeRows(prev, cur){
-  const prevText=prev.text||'', curText=cur.text||'';
-  const useCurLid=!prevText.trim() && curText.trim() && cur.lid;
-  const lid=useCurLid ? cur.lid : ensureLid(prev);
-  const offset=prevText.length;
-  prev.text=prevText+curText;
-  prev.kind=rowKind(prev.text);
-  if(prev.t==null && cur.t!=null) prev.t=cur.t;
-  prev.lid=lid;
-  prev.tokens=[...(prev.tokens||[]), ...(cur.tokens||[]).map(t=>({
-    ...t, start:t.start+offset, end:t.end+offset
-  }))];
-}
 function mergeSavedIds(ids){
   if(!Array.isArray(ids)) return;
   for(const item of ids){
@@ -992,7 +958,7 @@ function paint2(n){
   if(el2)el2.scrollIntoView({block:'center'});
 }
 
-Object.assign(NH, {persistCurrentLyrics, editorRowIndex, timeFitsRow, timeFitsInsert, updateTextRow, updateTransRow, saveBeforeReplace, resolveLrcConflict, reloadLrcFromServer, overwriteLrc, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow, ensureLid, splitRow, mergeRows, mergeSavedIds, lrcPayload, saveLrc, flushLrc, undo, redo, lrcText, openLrcEditor, rowHtml, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit, renderSide, paint2});
+Object.assign(NH, {persistCurrentLyrics, editorRowIndex, timeFitsRow, timeFitsInsert, updateTextRow, updateTransRow, saveBeforeReplace, resolveLrcConflict, reloadLrcFromServer, overwriteLrc, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow,  mergeSavedIds, lrcPayload, saveLrc, flushLrc, undo, redo, lrcText, openLrcEditor, rowHtml, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit, renderSide, paint2});
 NH.editor = NH.editor || {};
 NH.editor.init = () => { initEditorState(); syncTransBtn(); syncModes(); };
 })();
