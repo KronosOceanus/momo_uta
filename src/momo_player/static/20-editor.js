@@ -3,6 +3,7 @@
 'use strict';
 const NH = window.NH || (window.NH = {});
 const lrcFmt = NH.lrcFmt, lrcParse = NH.lrcParse;
+const newLid = NH.newLid, newRowId = NH.newRowId, rowKind = NH.rowKind, sliceTokens = NH.sliceTokens;
 // 播放器 · LRC 编辑表格
 
 // ── LRC 编辑表格 ────────────────────────────────
@@ -53,29 +54,9 @@ function markDirty(){
     NH.SAVE_T=setTimeout(()=>saveLrc(true), NH.UI.autosave_ms||5000); // 冲突时暂停自动保存
   NH.paintTicks?.();
 }
-function newLid(){
-  const bytes = new Uint8Array(4);
-  if(window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
-  else for(let i=0;i<bytes.length;i++) bytes[i]=Math.floor(Math.random()*256);
-  return 'l_'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
-}
 function ensureLid(row){
   if(!row.lid) row.lid=newLid();
   return row.lid;
-}
-function newRowId(){
-  const bytes=new Uint8Array(4);
-  if(window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
-  else for(let i=0;i<bytes.length;i++) bytes[i]=Math.floor(Math.random()*256);
-  return 'r_'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
-}
-const META_TAG_RE=/^\[(ar|al|ti|au|by|offset|length|re|ve|la|id|tool):/i;
-const META_CREDIT_RE=/^(?:作詞|作词|作曲|編曲|编曲|訳詞|訳词|制作|製作|演唱|歌|Lyrics|Composer|Arranger|Producer|Composed|Produced)\s*(?:by\s*)?[:：]/i;
-function rowKind(text){
-  const t=(text||'').trim();
-  if(!t) return 'blank';
-  if(META_TAG_RE.test(t) || META_CREDIT_RE.test(t)) return 'metadata';
-  return 'lyric';
 }
 function beginTextEdit(i){
   if(NH.TEXT_EDIT_ROW!==i){
@@ -115,10 +96,6 @@ function retokenizeRow(row, nextText){
     if(t.start>=changedEnd) return [{...t, start:t.start+shift, end:t.end+shift}];
     return [];
   });
-}
-function sliceTokens(row, start, end, shift=0){
-  return (row.tokens||[]).filter(t=>t.start>=start && t.end<=end)
-    .map(t=>({...t, start:t.start+shift, end:t.end+shift}));
 }
 function timeFitsRow(i, t){
   if(t===null || t===undefined) return true;
@@ -1015,7 +992,7 @@ function paint2(n){
   if(el2)el2.scrollIntoView({block:'center'});
 }
 
-Object.assign(NH, {persistCurrentLyrics, rowKind, editorRowIndex, timeFitsRow, timeFitsInsert, updateTextRow, updateTransRow, saveBeforeReplace, resolveLrcConflict, reloadLrcFromServer, overwriteLrc, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow, newLid, ensureLid, sliceTokens, splitRow, mergeRows, mergeSavedIds, lrcPayload, saveLrc, flushLrc, undo, redo, lrcText, openLrcEditor, rowHtml, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit, renderSide, paint2});
+Object.assign(NH, {persistCurrentLyrics, editorRowIndex, timeFitsRow, timeFitsInsert, updateTextRow, updateTransRow, saveBeforeReplace, resolveLrcConflict, reloadLrcFromServer, overwriteLrc, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow, ensureLid, splitRow, mergeRows, mergeSavedIds, lrcPayload, saveLrc, flushLrc, undo, redo, lrcText, openLrcEditor, rowHtml, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit, renderSide, paint2});
 NH.editor = NH.editor || {};
 NH.editor.init = () => { initEditorState(); syncTransBtn(); syncModes(); };
 })();

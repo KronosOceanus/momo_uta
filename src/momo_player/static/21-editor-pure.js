@@ -12,5 +12,30 @@ function lrcParse(v){
   if(!m) return null;
   return Math.round((+m[1]*60 + +m[2])*100)/100;
 }
-Object.assign(NH, {lrcFmt, lrcParse});
+
+const META_TAG_RE=/^\[(ar|al|ti|au|by|offset|length|re|ve|la|id|tool):/i;
+const META_CREDIT_RE=/^(?:作詞|作词|作曲|編曲|编曲|訳詞|訳词|制作|製作|演唱|歌|Lyrics|Composer|Arranger|Producer|Composed|Produced)\s*(?:by\s*)?[:：]/i;
+function newLid(){
+  const bytes = new Uint8Array(4);
+  if(window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+  else for(let i=0;i<bytes.length;i++) bytes[i]=Math.floor(Math.random()*256);
+  return 'l_'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+}
+function newRowId(){
+  const bytes=new Uint8Array(4);
+  if(window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+  else for(let i=0;i<bytes.length;i++) bytes[i]=Math.floor(Math.random()*256);
+  return 'r_'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+}
+function rowKind(text){
+  const t=(text||'').trim();
+  if(!t) return 'blank';
+  if(META_TAG_RE.test(t) || META_CREDIT_RE.test(t)) return 'metadata';
+  return 'lyric';
+}
+function sliceTokens(row, start, end, shift=0){
+  return (row.tokens||[]).filter(t=>t.start>=start && t.end<=end)
+    .map(t=>({...t, start:t.start+shift, end:t.end+shift}));
+}
+Object.assign(NH, {lrcFmt, lrcParse, newLid, newRowId, rowKind, sliceTokens});
 })();
