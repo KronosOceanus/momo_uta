@@ -12,5 +12,8 @@ function speedLabel(speed){
   const text=(+speed || 1).toFixed(2).replace(/0$/, '');
   return text + '×';
 }
-Object.assign(NH, {SPEED_VALUES, normalizeSpeed, speedLabel});
+function keyLabel(key){
+  return key ? (key > 0 ? '+' + key : String(key)) : '原调';
+}
+Object.assign(NH, {SPEED_VALUES, normalizeSpeed, speedLabel, keyLabel});
 })();

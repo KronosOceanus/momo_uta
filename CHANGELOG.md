@@ -13,7 +13,7 @@
 - 拆出 `21-editor-pure.js`（时间格式化/解析、行/ token 纯函数）。
 - 拆出 `09-app-pure.js`（HTML 转义/时间格式/creditHtml）。
 - 拆出 `editorRowIndex` 到编辑器纯函数。
-- 拆出 `29-playback-pure.js`（速度档位/标签）。
+- 拆出 `29-playback-pure.js`（速度档位/标签/调性标签）。
 - 拆出 `11-wave-pure.js`（波形起始/标记）。
 - 修复 player 状态初始化缺失 VIEW/OFFSET/FOLLOW/OPEN/TOAST/BUSY。
 - 拆出编辑器 split/merge/ensureLid 纯函数。
