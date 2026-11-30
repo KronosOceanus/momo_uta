@@ -137,7 +137,7 @@ docs/reference/development.md    开发与测试
 docs/reference/packaging.md      打包
 CHANGELOG.md                    版本记录
 THIRD_PARTY_NOTICES.md          第三方许可证
-docs/reference/歌词数据模型.md     单一行模型
+docs/reference/lyrics-data-model.md     单一行模型
 docs/historical/audits/代码架构审计-2026-11-29.md  代码/架构审计
 docs/TODO.md                    长期优化方向
 ```

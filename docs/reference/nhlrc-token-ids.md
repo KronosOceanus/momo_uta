@@ -1,6 +1,6 @@
 # nhlrc 行 ID 与 token ID
 
-> 格式基础见 [nhlrc](nhlrc.md)，单一行模型见 [歌词数据模型](歌词数据模型.md)。
+> 格式基础见 [nhlrc](nhlrc.md)，单一行模型见 [Lyrics Data Model](lyrics-data-model.md)。
 > 当前只写 nhlrc；`"v": 2` 是内部格式标记。V1 / 其他文件按正文读取，只忽略旧尾部。
 
 ## 0. 一句话
@@ -284,7 +284,7 @@ V1 / 其他文件不作为 V2 尾部读取
 
 ```text
 格式 → nhlrc.md
-单一行模型 → 歌词数据模型.md
+单一行模型 → lyrics-data-model.md
 编辑器 → lrc-editor.md
 HTTP API → http-api.md
 ```

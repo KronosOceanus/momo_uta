@@ -598,5 +598,5 @@ V1 nhlrc
 tlyric 来源/时间配对 → lyrics-matching.md
 翻译列编辑 → lrc-editor.md
 行/token ID → nhlrc-token-ids.md
-单一行模型 → 歌词数据模型.md
+单一行模型 → lyrics-data-model.md
 ```
