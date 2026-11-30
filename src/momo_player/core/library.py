@@ -15,6 +15,7 @@ from momo_yomi.paths import ROOT
 from . import diag
 from . import fingerprint as FP
 from . import fsio as FS
+from . import jobs as JOBS
 from . import library_index as LI
 from . import lrc_files as LRC
 from . import playlists as PL
@@ -275,7 +276,8 @@ def _live_copy(uid: str, exclude: str | None = None) -> dict | None:
     return None
 
 
-def _entry(p: Path, group: str, stored=None, force_fp: bool = False) -> dict | None:
+def _entry(p: Path, group: str, stored=None, force_fp: bool = False, *,
+           pending_fingerprints: dict | None = None) -> dict | None:
     if not p.is_file():
         return None
     stem = p.stem
@@ -299,7 +301,8 @@ def _entry(p: Path, group: str, stored=None, force_fp: bool = False) -> dict | N
                                         uid=rec["uid"], stored=stored),
                 "suspect": bool(rec.get("suspect"))}
     artist, title = LY.split_name(stem)
-    uid = forced_uid or FP.fingerprint(p)
+    uid = forced_uid or (FP.fingerprint(p) if pending_fingerprints is None else
+                         FP.fingerprint(p, pending=pending_fingerprints))
     if stored is None:
         stored = LRC.store_index({uid})
     if not _has_lyric(title, artist, uid, stored):
@@ -308,7 +311,8 @@ def _entry(p: Path, group: str, stored=None, force_fp: bool = False) -> dict | N
              "file": str(p), "stem": stem, "orig": title, "group": group,
              "title": title, "artist": artist, "source": "", "lang": "unknown",
              "has_lyric": False, "suspect": False}
-        LI.put(e)
+        if pending_fingerprints is None:
+            LI.put(e)
         return e
     hit = LY.get_lrc(title, artist, use_cache=True, network=False) or {}
     e = {"key": hashlib.md5(stem.encode()).hexdigest()[:12],
@@ -319,7 +323,8 @@ def _entry(p: Path, group: str, stored=None, force_fp: bool = False) -> dict | N
          "artist": hit.get("artist") or artist, "source": hit.get("source") or "",
          "lang": hit.get("lang") or "unknown",
          "suspect": (hit.get("lang") == "other" and bool(LY.JP.search(stem)))}
-    LI.put(e)
+    if pending_fingerprints is None:
+        LI.put(e)
     return e
 
 
@@ -422,11 +427,14 @@ def should_auto_rebuild() -> bool:
     return True
 
 
-def rebuild_library() -> dict:
+def rebuild_library(*, checkpoint=None, begin_commit=None) -> dict:
     """全量扫描并裁剪索引；只由缺失触发的自动维护调用。"""
     global LAST_MISSING
     old = set(LAST_MISSING)
-    lib = scan_library()
+    if checkpoint is None and begin_commit is None:
+        lib = scan_library()
+    else:
+        lib = scan_library(checkpoint=checkpoint, begin_commit=begin_commit)
     _publish(lib)
     loaded = {str(v.get("uid")) for v in CACHE.values()}
     LAST_MISSING = sorted(str(u) for u in (set(PL.all_uids()) - loaded))
@@ -436,11 +444,13 @@ def rebuild_library() -> dict:
     if not roots_available():
         meta["last_offline"] = True
         LI.set_meta(meta)
-        LI.flush()
+        if not LI.flush() or not FP.flush():
+            raise JOBS.JobError("cache_write_failed", "曲库索引写入失败")
         return {"ok": True, "library": len(CACHE), "missing": len(LAST_MISSING),
                 "recovered": recovered, "offline": True}
     LI.set_meta(meta)
-    LI.flush()
+    if not LI.flush() or not FP.flush():
+        raise JOBS.JobError("cache_write_failed", "曲库索引写入失败")
     diag.log("library", f"rebuild loaded={len(CACHE)} missing={len(LAST_MISSING)} recovered={recovered}")
     return {"ok": True, "library": len(CACHE), "missing": len(LAST_MISSING),
             "recovered": recovered}
@@ -458,32 +468,48 @@ def load_cache_for_playlists() -> int:
     return len(CACHE)
 
 
-def scan_library(folder: Path | None = None) -> list[dict]:
+def scan_library(folder: Path | None = None, *, checkpoint=None, begin_commit=None) -> list[dict]:
     out: list[dict] = []
     seen: set[str] = set()
+    pending = {} if begin_commit is not None else None
+    check = checkpoint if checkpoint is not None else lambda: None
+    check()
     stored = LRC.store_index()
 
     def add(p: Path, group: str) -> None:
+        check()
         if p.suffix.lower() not in tuple(LB["extensions"]):
             return
-        e = _entry(p, group, stored)
+        e = (_entry(p, group, stored) if pending is None else
+             _entry(p, group, stored, pending_fingerprints=pending))
         if e and e["file"] not in seen:
             seen.add(e["file"])
             out.append(e)
 
     for root in ([folder] if folder else music_dirs()):
-        for p in sorted(root.rglob("*")):
+        paths = []
+        for p in root.rglob("*"):
+            check()
+            paths.append(p)
+        for p in sorted(paths):
             add(p, root.name)
 
     for row in load_imports():                 # 导入过、但不在 music_dirs 里的歌
+        check()
         p = Path(str(row.get("audio") or "")).expanduser()
         if p.is_file():
             add(p, "导入")
 
-    if folder is None and roots_available():   # 显式扫临时目录 / 目录离线不裁剪全局索引
-        valid = {e["file"] for e in out}
-        LI.prune(valid)
-        FP.prune(valid)
-    LI.flush()
-    FP.flush()
+    prune = folder is None and roots_available()
+    check()
+    if begin_commit is not None:
+        begin_commit()
+        FP.store_records(pending)
+        for entry in out:
+            LI.put(entry)
+    if prune:
+        LI.prune(seen)
+        FP.prune(seen)
+    if not LI.flush() or not FP.flush():
+        raise JOBS.JobError("cache_write_failed", "曲库索引写入失败")
     return out

@@ -266,7 +266,8 @@ class H(BaseHTTPRequestHandler):
                          "translations": self._is_trans_map,
                          "compact_translations": self._is_trans_map,
                          "text": str},
-            "/api/jobs": {"kind": str, "uid": (str, type(None))},
+            "/api/jobs": {"kind": str, "uid": (str, type(None)), "source": str,
+                          "version": (str, type(None))},
             "/api/jobs/cancel_all": {"kind": str},
             "/api/theme": {"theme": str},
             "/api/play_mode": {"mode": str},
@@ -375,21 +376,24 @@ class H(BaseHTTPRequestHandler):
 
     def _get_wave(self, ref):
         from ..core import waveform as WAVE
-        from ..core import vocals as VOC
         q = urllib.parse.urlparse(self.path).query
         want = urllib.parse.parse_qs(q).get("src", ["mix"])[0]
+        key = urllib.parse.parse_qs(q).get("key", [None])[0]
         item = LIB.resolve(ref)
         if not item:
             return self._json({"error": "no such song"}, 404)
-        if want == "vocals":
-            _, wav, _ = VOC.paths(item["uid"])
-            if wav.is_file():
-                out = WAVE.peaks(str(wav), "vocals")
-                out["source"] = "vocals"
-                return self._json(out)
-        out = WAVE.peaks(item["file"], "mix")
-        out["source"] = "mix"
-        return self._json(out)
+        try:
+            request = SVC_JOBS.wave_request(item, want)
+            if key is not None and request.key != key:
+                raise WAVE.WaveformError("audio_changed", "音源已变更")
+            out = WAVE.cached(request)
+        except ValueError as e:
+            return self._json({"error": str(e)}, 400)
+        except WAVE.WaveformError as e:
+            return self._json({"error": str(e), "error_code": e.code})
+        if out is None:
+            return self._json({"pending": True, "source": request.source, "key": request.key})
+        return self._json({**out, "source": request.source, "key": request.key})
 
     def _get_job(self, job_id):
         from ..core import jobs as JOBS
@@ -416,12 +420,18 @@ class H(BaseHTTPRequestHandler):
         if not kind:
             return self._json({"ok": False, "error": "缺少任务类型"}, 400)
         try:
-            job = SVC_JOBS.start(kind, req.get("uid"))
+            job = SVC_JOBS.start(kind, req.get("uid"), duration=req.get("duration"),
+                                 source=req.get("source", "mix"), candidate_id=req.get("id"),
+                                 version=req.get("version"))
         except SVC_JOBS.JobBusy as e:
-            return self._json({"ok": False, "error": str(e)}, 429)
+            return self._json({"ok": False, "error": str(e), "error_code": "job_busy"}, 429)
         except ValueError as e:
             return self._json({"ok": False, "error": str(e)}, 400)
         except Exception as e:
+            from ..core.waveform import WaveformError
+            if isinstance(e, WaveformError):
+                return self._json({"ok": False, "error": str(e), "error_code": e.code},
+                                  404 if e.code == "audio_not_found" else 409)
             diag.exception("jobs", e, kind=kind)
             return self._json({"ok": False, "error": "任务启动失败"}, 500)
         return self._json(job)
@@ -513,7 +523,8 @@ class H(BaseHTTPRequestHandler):
         return self._json(SVC_SONG.rematch(req.get("uid"), req.get("duration")))
 
     def _post_pick(self, req):
-        r = SVC_SONG.pick(req.get("uid"), req.get("id"), req.get("version"))
+        r = SVC_JOBS.wait_legacy("pick", req.get("uid"),
+                                 candidate_id=req.get("id"), version=req.get("version"))
         code = 200 if r.get("ok") else (409 if r.get("conflict") else 400)
         return self._json(r, code)
 

@@ -4,6 +4,7 @@ const toastQueue = [];
 let toastTimer = null;
 let toastBusy = false;
 let toastShown = false;
+let toastRevision = 0;
 let locked = false;
 
 function esc(v){
@@ -35,6 +36,7 @@ function showToast(msg, ms){
   t.textContent=msg;
   t.classList.add('on');
   toastShown=true;
+  toastRevision++;
   clearTimeout(toastTimer);
   toastBusy=ms===0;
   if(ms>0) toastTimer=setTimeout(()=>{
@@ -56,6 +58,7 @@ function toast(msg, ms=toastDuration){
   toastQueue.push([msg, ms]);
 }
 function clearToast(){
+  toastRevision++;
   toastQueue.length=0;
   clearTimeout(toastTimer);
   toastBusy=false;
@@ -68,7 +71,11 @@ function lock(btn, on){
     b.style.pointerEvents = on ? 'none' : ''; b.style.opacity = on ? '.45' : ''; });
   if(btn) btn.disabled=on;
 }
-function busy(msg){ toast(msg, 0); }
+function busy(msg){
+  toast(msg, 0);
+  const revision = toastRevision;
+  return () => { if(revision===toastRevision) clearToast(); };
+}
 function done(msg){ toast(msg, toastDuration); }
 function flash(msg){ toast(msg, 2000); }
 

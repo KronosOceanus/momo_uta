@@ -3,9 +3,8 @@
 
 任务本身仍由各自的线程/队列执行；这里只负责：
   · 生成 job id
-  · 同一 kind+key 正在跑时复用
-  · queued/running/done/failed 状态
-  · 结果/错误快照
+  · 可选复用同一 kind+key 的活动任务
+  · 生命周期、执行阶段、取消请求与结构化结果
 进程退出后清空；完成结果本身应写入各自的缓存。
 """
 from __future__ import annotations
@@ -19,6 +18,7 @@ from momo_yomi.config import JOB
 from . import diag
 
 _lock = threading.RLock()
+_finished = threading.Condition(_lock)
 _local = threading.local()
 _jobs: dict[str, dict] = {}
 MAX_DONE = int(JOB["keep_done"])
@@ -26,6 +26,33 @@ MAX_DONE = int(JOB["keep_done"])
 
 class Busy(RuntimeError):
     """活动任务已达到上限。"""
+
+
+class JobError(RuntimeError):
+    """执行器可公开的任务错误。"""
+
+    def __init__(self, code: str, message: str, *, result=None):
+        super().__init__(message)
+        self.code = code
+        self.result = result
+
+
+_ACTIVE = ("queued", "running", "canceling")
+_TERMINAL = ("done", "failed", "canceled")
+
+
+def _finish_locked(job, *, result=None, error=None):
+    if job["_cancel_requested"] or isinstance(error, JobError) and error.code == "canceled":
+        state, message, code, result = "canceled", "已取消", "canceled", None
+    elif error is not None:
+        state, message = "failed", str(error)[:500]
+        code, result = (error.code, error.result) if isinstance(error, JobError) else (None, None)
+    else:
+        state, message, code = "done", None, None
+    job.update(state=state, stage=state, error=message, error_code=code,
+               result=result, updated=time.time(), _cancel=None)
+    _finished.notify_all()
+    return state
 
 
 def _copy(job: dict) -> dict:
@@ -38,24 +65,40 @@ def get(job_id: str) -> dict | None:
         return _copy(job) if job else None
 
 
-def start(kind: str, key, runner, cancel=None, max_active=None) -> dict:
-    """启动后台任务；同 kind+key 的 queued/running 任务原子复用。"""
+def wait(job_id: str, timeout: float, *, committing_ok=False) -> dict | None:
+    """仅供旧同步接口等待同一任务，不创建额外执行器。"""
+    with _finished:
+        job = _jobs.get(job_id)
+        if not job:
+            return None
+        if job["state"] in _TERMINAL:
+            return _copy(job)
+        if _finished.wait_for(lambda: job["state"] in _TERMINAL, timeout):
+            return _copy(job)
+        if committing_ok and job.get("_committing"):
+            return _copy(job)
+    return None
+
+
+def start(kind: str, key, runner, cancel=None, max_active=None, *, dedupe=True) -> dict:
+    """启动后台任务；默认原子复用同 kind+key 的 queued/running 任务。"""
     job_id = uuid.uuid4().hex
+    key = str(key)
     now = time.time()
     with _lock:
-        for job in _jobs.values():
-            if job["kind"] == kind and str(job["key"]) == str(key) \
-                    and job["state"] in ("queued", "running"):
-                return _copy(job)
+        if dedupe:
+            for job in _jobs.values():
+                if job["kind"] == kind and str(job["key"]) == key \
+                        and job["state"] in ("queued", "running"):
+                    return _copy(job)
         if max_active is not None:
             active = sum(1 for job in _jobs.values()
-                         if job["kind"] == kind
-                         and job["state"] in ("queued", "running", "canceling"))
+                         if job["kind"] == kind and job["state"] in _ACTIVE)
             if active >= int(max_active):
                 raise Busy("任务队列已满，请稍后再试")
-        job = {"id": job_id, "kind": kind, "key": str(key), "state": "queued",
-               "stage": "queued", "error": None, "result": None,
-               "since": now, "updated": now, "_cancel": cancel,
+        job = {"id": job_id, "kind": kind, "key": key, "state": "queued",
+               "stage": "queued", "error": None, "error_code": None, "result": None,
+               "since": now, "updated": now, "committing": False, "_cancel": cancel,
                "_cancel_requested": False}
         _jobs[job_id] = job
         _prune_locked()
@@ -65,40 +108,29 @@ def start(kind: str, key, runner, cancel=None, max_active=None) -> dict:
         _local.job_id = job_id
         try:
             with _lock:
-                if job.get("_cancel_requested"):
-                    job["state"] = "canceled"
-                    job["stage"] = "canceled"
-                    job["error"] = "已取消"
-                    job["updated"] = time.time()
+                if job["_cancel_requested"]:
+                    _finish_locked(job)
                     return
-                job["state"] = "running"
-                job["stage"] = "queued"
-                job["updated"] = time.time()
+                job.update(state="running", updated=time.time())
             try:
                 result = runner()
-                with _lock:
-                    if job.get("_cancel_requested"):
-                        job["state"] = "canceled"
-                        job["stage"] = "canceled"
-                        job["error"] = "已取消"
-                    else:
-                        job["state"] = "done"
-                        job["stage"] = "done"
-                        job["result"] = result
-                    job["updated"] = time.time()
             except Exception as e:
                 with _lock:
-                    canceled = bool(job.get("_cancel_requested"))
-                    job["state"] = "canceled" if canceled else "failed"
-                    job["stage"] = job["state"]
-                    job["error"] = "已取消" if canceled else str(e)[:500]
-                    job["updated"] = time.time()
-                if not canceled:
+                    state = _finish_locked(job, error=e)
+                if state == "failed" and not isinstance(e, JobError):
                     diag.exception("job", e, kind=kind, key=key)
+            else:
+                with _lock:
+                    _finish_locked(job, result=result)
         finally:
             _local.job_id = None
 
-    threading.Thread(target=run, daemon=True, name=f"job-{kind}").start()
+    try:
+        threading.Thread(target=run, daemon=True, name=f"job-{kind}").start()
+    except RuntimeError:
+        with _lock:
+            _jobs.pop(job_id, None)
+        raise
     return snapshot
 
 
@@ -112,6 +144,28 @@ def cancel_requested(job_id: str | None = None) -> bool:
         return bool(job and job.get("_cancel_requested"))
 
 
+def checkpoint(deadline: float) -> None:
+    """工作尚可取消时检查请求与运行预算。"""
+    if cancel_requested():
+        raise JobError("canceled", "已取消")
+    if time.monotonic() >= deadline:
+        raise JobError("timeout", "任务执行超时")
+
+
+def current_job_id() -> str | None:
+    return getattr(_local, "job_id", None)
+
+
+def begin_commit(deadline: float, stage: str = "committing", *, job_id=None) -> None:
+    """用同一把锁裁决取消与不可逆的提交。"""
+    job_id = job_id or _local.job_id
+    with _lock:
+        job = _jobs[job_id]
+        checkpoint(deadline)
+        job.update(_committing=True, committing=True, stage=stage, updated=time.time())
+        _finished.notify_all()
+
+
 def set_stage(stage: str) -> None:
     """executor 更新当前任务的实际阶段；state 仍是 job 生命周期。"""
     job_id = getattr(_local, "job_id", None)
@@ -119,7 +173,7 @@ def set_stage(stage: str) -> None:
         return
     with _lock:
         job = _jobs.get(job_id)
-        if not job or job["state"] in ("done", "failed", "canceled"):
+        if not job or job["state"] == "canceling" or job["state"] in _TERMINAL:
             return
         job["stage"] = str(stage)
         job["updated"] = time.time()
@@ -137,7 +191,7 @@ def cancel(job_id: str) -> dict | None:
         job = _jobs.get(job_id)
         if not job:
             return None
-        if job["state"] in ("done", "failed", "canceled"):
+        if job["state"] == "canceling" or job["state"] in _TERMINAL or job.get("_committing"):
             return _copy(job)
         job["_cancel_requested"] = True
         job["state"] = "canceling"

@@ -9,7 +9,7 @@ function translationHtml(translation){
 
 export function createReader({
   document, viewport, playingUid, lines, currentLine, selectLine, playLine,
-  creditHtml, escapeHtml, lock, openRematchMenu, editReading, applyReadingEdit,
+  creditHtml, escapeHtml, lock, openRematchMenu, cancelRematch, syncModes, editReading, applyReadingEdit,
 }){
   const get = id => document.getElementById(id);
   let sideMode = 'rm';
@@ -26,6 +26,9 @@ export function createReader({
       };
     }
     get('rem').onclick = () => openRematchMenu();
+    document.addEventListener('keydown', event => {
+      if(event.key==='Escape') cancelRematch();
+    });
   }
 
   function bindLineActions(elements){
@@ -72,11 +75,26 @@ export function createReader({
   }
   function clearLyrics(){ get('lyr').innerHTML = ''; }
   function showOffset(offset){ get('offval').textContent = offset.toFixed(2)+'s'; }
-  function clearMenus(){ document.querySelectorAll('.menu').forEach(menu => menu.remove()); }
-  function lockRematch(on){ lock(on ? get('rem') : null, on); }
+  let dismissCandidates;
+  function clearMenus(){
+    dismissCandidates?.();
+    document.querySelectorAll('.menu').forEach(menu => {
+      if(menu.id!=='uiprompt' && menu.id!=='uiconfirm') menu.remove();
+    });
+  }
+  function lockRematch(on){ lock(get('rem'), on); syncModes(); }
 
-  function showRematchCandidates(candidates, choose, isCurrent){
+  function showRematchCandidates(candidates, choose, onDismiss){
+    dismissCandidates?.();
     const box = document.createElement('div');
+    let closed = false;
+    function close(){
+      if(closed) return;
+      closed = true;
+      dismissCandidates = undefined;
+      box.remove();
+    }
+    dismissCandidates = () => { close(); onDismiss(); };
     box.className = 'menu';
     box.style.maxWidth = '520px';
     box.innerHTML = '<div style="font-size:12px;color:var(--muted);padding:4px 8px">选一个（分数越高越可能是同一版）· 候选来自网络，不读本地缓存</div>';
@@ -89,8 +107,8 @@ export function createReader({
       if(!candidate.id) button.style.opacity = '.6';
       button.onclick = event => {
         event.stopPropagation();
-        if(!isCurrent()){ box.remove(); return; }
-        if(candidate.id) box.remove();
+        if(closed) return;
+        close();
         return choose(candidate);
       };
       box.appendChild(button);
@@ -104,6 +122,7 @@ export function createReader({
     if(top+bh > height-12) top = Math.max(12, anchor.top-bh-6); // 放不下就往上开
     box.style.left = left+'px';
     box.style.top = top+'px';
+    return close;
   }
 
   function doEdit(word, reading){

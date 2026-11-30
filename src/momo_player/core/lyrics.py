@@ -20,6 +20,10 @@ __all__ = [
     'MATCH_NO_MATCH',
     'MATCH_OK',
     'LyricsNetworkError',
+    'ManualSearchCanceled',
+    'ManualSearchNetworkError',
+    'ManualSearchTimeout',
+    'check_search_budget',
     'audio_duration',
     'auto_match',
     'auto_match_status',
@@ -54,11 +58,13 @@ from momo_yomi.config import LY as CFG  # noqa: F401
 
 from .lyrics_cache import _cached, cache_path, set_cache_dir  # noqa: F401
 from .lyrics_fetch import (MATCH_NETWORK, MATCH_NO_LYRICS, MATCH_NO_MATCH,  # noqa: F401
-                           MATCH_OK, LyricsNetworkError, audio_duration,
-                           auto_match, auto_match_status, accept_candidate,
-                           fetch_candidate, fetch_lyrics_by_id, get_lrc,
-                           get_lrc_status, score_candidate, search_candidates,
-                           search_candidates_status, valid_lrc)
+                           MATCH_OK, LyricsNetworkError, ManualSearchCanceled,
+                           ManualSearchNetworkError, ManualSearchTimeout,
+                           accept_candidate, audio_duration, auto_match,
+                           auto_match_status, check_search_budget, fetch_candidate,
+                           fetch_lyrics_by_id, get_lrc, get_lrc_status,
+                           score_candidate, search_candidates, search_candidates_status,
+                           valid_lrc)
 from .lyrics_text import (JP, KANA_RE, HAN_RE, LAT_RE, LRC,  # noqa: F401
                           clean_artist, content_lines, has_timed, is_excluded,
                           is_likely_song, kind, lang_guess, split_name)

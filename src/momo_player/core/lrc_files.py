@@ -550,7 +550,7 @@ def import_text(audio: str | Path, text: str, uid: str | None = None,
                 title: str | None = None, artist: str | None = None,
                 expected_version: str | None = None,
                 translations: dict[int, str] | None = None,
-                trans_lang: str | None = None) -> dict:
+                trans_lang: str | None = None, *, begin_commit=None) -> dict:
     """用户导入：直接原子写权威 v2 nhlrc，不写共享缓存。"""
     ok, why = valid_import(text)
     if not ok:
@@ -564,10 +564,12 @@ def import_text(audio: str | Path, text: str, uid: str | None = None,
         _, conflict = _version_conflict(original, exists, expected_version)
         if conflict:
             return conflict
-        _snapshot(sp)
         body, tail = _split_nhlrc(text)
         v2 = bool(tail and tail.get("v") == 2)
         if v2 and tail.get("disabled"):
+            if begin_commit is not None:
+                begin_commit()
+            _snapshot(sp)
             out = _disabled_text()
             backed = _backup_once(sp, bak)
             _atomic_write(sp, out)
@@ -582,6 +584,9 @@ def import_text(audio: str | Path, text: str, uid: str | None = None,
         for i, row in enumerate(lyric_rows):
             if translations is not None and i in translations:
                 row["trans"] = str(translations[i] or "")
+        if begin_commit is not None:
+            begin_commit()
+        _snapshot(sp)
         out, backed = _write_v2(sp, bak, rows,
                                 trans_lang or (tail or {}).get("trans_lang") or "zh")
         return {"ok": True, "path": str(sp), "lines": len(lyric_rows),

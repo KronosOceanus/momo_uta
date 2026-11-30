@@ -7,9 +7,9 @@ function readonlyCopy(value){
 
 export function createLyricsDocument({
   api, jobs = {}, dispatch, loadRequest, isLoadCurrent, invalidateWaveRequest,
-  switchViewedSong, syncLyricMark, syncModes, clearWaveform, markViewing, showVocals,
+  switchViewedSong, isLoadTransitioning = () => false, syncLyricMark, syncModes, clearWaveform, markViewing, showVocals,
   syncBackPlaying, paintTicks, renderLrcTable, render, showPendingSong, clearLyrics, showOffset,
-  clearMenus, lockRematch, showRematchCandidates, isBusy, busy, done, flash, viewedDuration,
+  clearMenus, lockRematch, showRematchCandidates, busy, done, flash, viewedDuration,
   refreshLibrary,
 }, view = {}){
   // A fixture can supply the backing state directly. Production callers use the selectors and commands.
@@ -48,7 +48,10 @@ export function createLyricsDocument({
   const mode = () => view.mode;
   const current = () => view.current;
   const offset = () => view.offset;
-  function setMode(mode){ view.mode = mode; }
+  function setMode(mode){
+    if(mode==='lrc') cancelRematch();
+    view.mode = mode;
+  }
   function setCurrent(index){ view.current = index; }
   function setOffset(offset){
     view.offset = offset;
@@ -56,18 +59,37 @@ export function createLyricsDocument({
   }
   function setVersion(version){ if(view.song && version) view.song.version = version; }
 
+  const jobPath = id => '/api/jobs/'+encodeURIComponent(id);
+  const jobFinished = state => state==='done' || state==='failed' || state==='canceled';
+  function pollDelay(ms, signal){
+    return new Promise((resolve, reject) => {
+      if(signal?.aborted){ reject(new Error('aborted')); return; }
+      const abort = () => {
+        clearTimeout(timer);
+        reject(new Error('aborted'));
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', abort);
+        resolve();
+      }, ms);
+      signal?.addEventListener('abort', abort, {once:true});
+    });
+  }
   async function waitJob(id, onState, opts = {}){
     const timeoutMs = opts.timeoutMs == null ? (jobs.match_timeout_ms || 60000) : opts.timeoutMs;
     const deadline = Date.now() + Math.max(0, timeoutMs);
+    const checkCurrent = () => {
+      if(opts.signal?.aborted || (opts.isCurrent && !opts.isCurrent())) throw new Error('aborted');
+    };
     for(;;){
-      if(opts.isCurrent && !opts.isCurrent()) throw new Error('aborted');
+      checkCurrent();
       if(Date.now() >= deadline) throw new Error('timeout');
-      const st = await api('/api/jobs/'+id);
-      if(opts.isCurrent && !opts.isCurrent()) throw new Error('aborted');
+      const st = await api(jobPath(id), undefined, {signal:opts.signal});
+      checkCurrent();
       if(onState) onState(st);
-      if(st.state==='done' || st.state==='failed' || st.state==='canceled') return st;
+      if(jobFinished(st.state)) return st;
       if(Date.now() >= deadline) throw new Error('timeout');
-      await new Promise(r => setTimeout(r, Math.min(jobs.poll_ms || 1000, Math.max(0, deadline-Date.now()))));
+      await pollDelay(Math.min(jobs.poll_ms || 1000, Math.max(0, deadline-Date.now())), opts.signal);
     }
   }
 
@@ -185,49 +207,200 @@ export function createLyricsDocument({
     return true;
   }
 
+  let rematch = null;
+  const isRematchCurrent = instance => rematch===instance && view.song===instance.song &&
+    view.mode!=='lrc' && isLoadCurrent(instance.request);
+
+  function clearRematchDeadline(instance){
+    clearTimeout(instance.timer);
+    instance.timer = null;
+  }
+  function setRematchLock(instance, locked){
+    if(rematch!==instance || instance.locked===locked) return;
+    instance.locked = locked;
+    lockRematch(locked);
+  }
+  function finishRematch(instance){
+    if(rematch!==instance) return false;
+    clearRematchDeadline(instance);
+    setRematchLock(instance, false);
+    rematch = null;
+    instance.closeMenu?.();
+    instance.clearBusy?.();
+    return true;
+  }
+  function cancelRematchJob(instance){
+    const id = instance.activeJobId;
+    if(id==null || instance.activeJobFinished || instance.cancelSent===id) return;
+    instance.cancelSent = id;
+    // Do not reuse the aborted polling signal. Each backend job remains independently cancelable.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    void api(jobPath(id)+'/cancel', {}, {signal:controller.signal})
+      .catch(() => {}).finally(() => clearTimeout(timer));
+  }
+  function abandonRematch(instance, message){
+    const owned = rematch===instance;
+    finishRematch(instance);
+    if(owned && message) done(message);
+    instance.poll.abort();
+    cancelRematchJob(instance);
+  }
+  function cancelRematch(who){
+    if(rematch && rematch!==who) abandonRematch(rematch);
+  }
+  function rematchStage(state){
+    if(state.stage==='searching') return '正在搜索歌词候选…';
+    if(state.stage==='filtering') return '正在筛选歌词候选…';
+    if(state.state==='queued') return '等待搜索歌词候选…';
+    return '匹配中…';
+  }
+  function rematchError(code, detail){
+    if(code==='job_busy') return '匹配任务繁忙，请稍后重试';
+    if(code==='timeout') return '匹配超时，请重试';
+    if(code==='network_error') return '网络请求失败，请稍后重试';
+    return detail ? '匹配失败：'+detail : '匹配失败，请重试';
+  }
+
   async function openRematchMenu(){
-    if(!view.song || isBusy()) return;
-    if(view.mode==='lrc' && !await switchViewedSong(view.song.uid, false, 'normal')) return;
-    const selected = view.song;
-    const request = loadRequest();
-    const isCurrent = () => view.song === selected && view.mode!=='lrc' && isLoadCurrent(request);
+    if(!view.song || rematch?.locked || isLoadTransitioning()) return;
+    cancelRematch();
     clearMenus();
-    busy('匹配中…');
-    lockRematch(true);
-    let result;
+    const instance = rematch = {song:view.song, request:loadRequest(), poll:new AbortController()};
+    setRematchLock(instance, true); // Reserve the entry before switching out of LRC mode.
     try{
-      result = await api('/api/rematch', {action:'rematch', uid:selected.uid,
-        duration:selected.duration || viewedDuration(selected.uid)});
+      if(view.mode==='lrc'){
+        const uid = instance.song.uid;
+        const switching = switchViewedSong(uid, false, 'normal', {rematchOwner:instance});
+        instance.request = loadRequest();
+        if(!await switching || rematch!==instance || !isLoadCurrent(instance.request) ||
+            String(view.song?.uid)!==String(uid)) return;
+        instance.song = view.song;
+      }
+      if(!isRematchCurrent(instance)) return;
+      instance.clearBusy = busy('匹配中…');
+      const configured = jobs.rematch_timeout_s;
+      const timeoutMs = ((Number.isFinite(configured) && configured > 0 ? configured : 30) + 10) * 1000;
+      const deadline = Date.now() + timeoutMs;
+      const checkDeadline = () => {
+        if(Date.now() < deadline) return false;
+        abandonRematch(instance, isRematchCurrent(instance) ? '等待匹配结果超时' : null);
+        return true;
+      };
+      instance.timer = setTimeout(() => {
+        abandonRematch(instance, isRematchCurrent(instance) ? '等待匹配结果超时' : null);
+      }, timeoutMs);
+      const onState = state => {
+        if(jobFinished(state.state)) return;
+        const message = rematchStage(state);
+        if(instance.stageMessage===message) return;
+        instance.stageMessage = message;
+        instance.clearBusy = busy(message);
+      };
+      // Keep the creation request alive so an abandoned instance can still cancel its late ID.
+      const uid = instance.song.uid;
+      const job = await api('/api/jobs', {kind:'rematch', uid,
+        duration:instance.song.duration || viewedDuration(uid)});
+      instance.id = job.id;
+      instance.activeJobId = job.id;
+      instance.activeJobFinished = jobFinished(job.state);
+      if(checkDeadline() || !isRematchCurrent(instance)){
+        cancelRematchJob(instance);
+        return;
+      }
+      onState(job);
+      const state = instance.activeJobFinished ? job : await waitJob(instance.id, onState, {
+        signal:instance.poll.signal, timeoutMs:Math.max(0, deadline-Date.now()),
+        isCurrent:() => isRematchCurrent(instance) && !checkDeadline(),
+      });
+      instance.activeJobFinished = true;
+      if(!isRematchCurrent(instance)) return;
+      clearRematchDeadline(instance);
+      if(state.state==='canceled' || state.error_code==='canceled') return;
+      if(state.state==='failed'){ done(rematchError(state.error_code, state.error)); return; }
+      const result = state.result;
+      if(!result?.candidates?.length){
+        done(result?.status==='no_lyrics' ? '有搜索结果，但没有符合条件的候选'
+          : '没找到候选，可以试试手动导入 lrc');
+        return;
+      }
+      const version = instance.song.version;
+      flash(`找到 ${result.candidates.length} 个候选`);
+      instance.closeMenu = showRematchCandidates(result.candidates, async candidate => {
+        if(!isRematchCurrent(instance) || instance.locked) return;
+        if(!candidate.id){ flash('当前用的就是这条'); return; }
+        setRematchLock(instance, true);
+        instance.clearBusy = busy('换歌词中…');
+        let pickJobId = null;
+        try{
+          const job = await api('/api/jobs', {kind:'pick', uid, id:candidate.id, version});
+          pickJobId = job.id;
+          instance.activeJobId = pickJobId;
+          instance.activeJobFinished = jobFinished(job.state);
+          instance.cancelSent = null;
+          if(!isRematchCurrent(instance)){
+            try{ await api(`/api/jobs/${encodeURIComponent(pickJobId)}/cancel`, {}); }catch(_){}
+            return;
+          }
+          const pickTimeout = Number.isFinite(jobs.pick_timeout_s) && jobs.pick_timeout_s > 0
+            ? jobs.pick_timeout_s : 20;
+          let state = job;
+          try{
+            if(!instance.activeJobFinished){
+              state = await waitJob(pickJobId, null, {
+                signal:instance.poll.signal, timeoutMs:(pickTimeout + 5) * 1000,
+                isCurrent:() => isRematchCurrent(instance),
+              });
+            }
+            instance.activeJobFinished = true;
+          }catch(error){
+            if(error.message==='timeout'){
+              cancelRematchJob(instance);
+              if(isRematchCurrent(instance)) done('换歌词等待超时，请重试');
+              finishRematch(instance);
+              return;
+            }
+            throw error;
+          }
+          if(!isRematchCurrent(instance)){
+            try{ await api(`/api/jobs/${encodeURIComponent(pickJobId)}/cancel`, {}); }catch(_){}
+            return;
+          }
+          if(state.state==='failed'){
+            if(state.error_code==='version_conflict' || state.result?.conflict || state.result?.ok===false){
+              done(state.result?.error || state.error || '歌词已被修改，请重新匹配');
+              return;
+            }
+            done(state.error || '换歌词失败');
+            return;
+          }
+          if(state.state==='canceled') return;
+          const picked = state.result;
+          if(!picked?.ok){ done(picked?.error || '换歌词失败'); return; }
+          view.noMatch.delete(String(picked.uid || uid));
+          finishRematch(instance);
+          const refreshing = switchViewedSong(picked.uid || uid);
+          const request = loadRequest();
+          if(!await refreshing || !isLoadCurrent(request) || rematch) return;
+          refreshLibrary();
+          flash(`已换成 ${candidate.name}（${picked.lines} 行歌词）`);
+        }catch(err){
+          if(!isRematchCurrent(instance)) cancelRematchJob(instance);
+          else done('换歌词失败：'+err.message);
+        }finally{ finishRematch(instance); }
+      }, () => { if(rematch===instance) abandonRematch(instance); });
+      setRematchLock(instance, false);
     }catch(err){
-      if(isCurrent()) done('匹配失败：'+err.message);
-      lockRematch(false);
-      return;
+      if(isRematchCurrent(instance)){
+        const message = err.message==='timeout' ? '等待匹配结果超时' : rematchError(err.code, err.message);
+        abandonRematch(instance, message);
+      }else{
+        instance.poll.abort();
+        cancelRematchJob(instance);
+      }
+    }finally{
+      if(!instance.closeMenu) finishRematch(instance);
     }
-    if(!isCurrent()){ lockRematch(false); return; }
-    if(!result.candidates || !result.candidates.length){
-      done(result.status==='network_error' ? '网络请求失败，请稍后重试'
-        : result.status==='no_lyrics' ? '找到了候选，但没有可用歌词'
-        : '没找到候选，可以试试手动导入 lrc');
-      lockRematch(false);
-      return;
-    }
-    flash(`找到 ${result.candidates.length} 个候选`);
-    lockRematch(false);
-    showRematchCandidates(result.candidates, async candidate => {
-      if(!isCurrent()) return;
-      if(!candidate.id){ flash('当前用的就是这条'); return; }
-      busy('换歌词中…');
-      try{
-        const picked = await api('/api/pick', {action:'pick', uid:selected.uid, id:candidate.id,
-          version:selected.version});
-        if(!isCurrent()) return;
-        if(!picked.ok){ done(picked.error || '换歌词失败'); return; }
-        view.noMatch.delete(String(picked.uid || selected.uid));
-        if(!await switchViewedSong(picked.uid || selected.uid)) return;
-        refreshLibrary();
-        flash(`已换成 ${candidate.name}（${picked.lines} 行歌词）`);
-      }catch(err){ if(isCurrent()) done('换歌词失败：'+err.message); }
-    }, isCurrent);
   }
 
   let persistPending = null;
@@ -305,7 +478,7 @@ export function createLyricsDocument({
   }
 
   return Object.freeze({
-    loadDocument, waitJob, setMode, setCurrent, setOffset, setVersion, openRematchMenu,
+    loadDocument, waitJob, setMode, setCurrent, setOffset, setVersion, openRematchMenu, cancelRematch,
     persistCurrentLyrics, editReading, applyReadingEdit, song, lines, credits, mode, current, offset,
     snapshot: () => Object.freeze({song:view.song && Object.freeze({...song()}), lines:lines(), view:mode()}),
   });

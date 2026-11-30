@@ -15,6 +15,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import wave
@@ -33,12 +34,8 @@ MIN_RATIO = VC["ratio_min"]          # 有唱帧占比超过它 → 认为有人
 FRAME = VC["frame_sec"]              # VAD 帧长（秒）
 SAMPLE_RATE = VC["sample_rate"]
 
-_queue: Queue = Queue()
-_states: dict[str, dict] = {}
-_canceled: set[str] = set()
-_current: dict[str, subprocess.Popen] = {}
-_lock = threading.Lock()
-_proc_lock = threading.Lock()
+_ACTIVE = frozenset({"queued", "running", "canceling"})
+_lock = threading.RLock()
 _worker: threading.Thread | None = None
 
 
@@ -46,15 +43,34 @@ class Cancelled(RuntimeError):
     """用户或任务编排主动取消，不是分离失败。"""
 
 
+class SeparationTimeout(RuntimeError):
+    """排队或子进程超出人声分离预算。"""
+
+    code = "timeout"
+
+
+class Ticket:
+    """同一 uid 的一次执行；等待方持有它直到观察到该次终态。"""
+
+    def __init__(self, uid: str, begin_commit=None):
+        self._uid = uid
+        self._begin_commit = begin_commit
+        self._queued_at = time.monotonic()
+        self._cancel = threading.Event()
+        self._proc: subprocess.Popen | None = None
+        self._state = {"state": "queued", "since": time.time()}
+
+
+_queue: Queue[tuple[Ticket, str]] = Queue()
+_states: dict[str, Ticket] = {}
+
+
 def paths(uid: str) -> tuple[Path, Path, Path]:
     d = VOCALS / uid
     return d, d / "vocals.wav", d / "meta.json"
 
 
-def _touch(uid: str) -> None:
-    m = meta(uid)
-    if not m:
-        return
+def _touch(uid: str, m: dict) -> None:
     m["last_used"] = int(time.time())
     try:
         _, _, mp = paths(uid)
@@ -69,51 +85,74 @@ def meta(uid: str) -> dict | None:
     return out if isinstance(out, dict) else None
 
 
-def status(uid: str) -> dict:
-    m = meta(uid)
-    if m:
-        return {"state": "done", **m}
+def _snapshot(ticket: Ticket, uid: str, *, include_ticket: bool = False) -> dict:
     with _lock:
-        st = _states.get(uid)
-    return dict(st) if st else {"state": "none"}
+        st = dict(ticket._state)
+    st["uid"] = uid
+    if include_ticket:
+        st["ticket"] = ticket
+    return st
 
 
-def ensure(uid: str, audio: str) -> dict:
-    """确保这首歌有人声轨：已有缓存直接返回；否则排队（幂等）。"""
-    if meta(uid):
-        _touch(uid)
-        return status(uid)
+def status(uid: str, ticket: Ticket | None = None) -> dict:
+    uid = str(uid)
     with _lock:
-        st = _states.get(uid)
-        if st and st.get("state") in ("queued", "running", "canceling"):
-            return dict(st)
-        _canceled.discard(uid)
-        _states[uid] = {"state": "queued", "since": time.time()}
-        _queue.put((uid, str(audio)))
+        current = _states.get(uid)
+        if ticket is not None:
+            return _snapshot(ticket, uid)
+        if current and current._state["state"] in _ACTIVE:
+            return _snapshot(current, uid)
+        cached = meta(uid)
+        if cached:
+            return {"state": "done", **cached, "uid": uid}
+        return (_snapshot(current, uid) if current else {"state": "none", "uid": uid})
+
+
+def ensure(uid: str, audio: str, *, begin_commit=None) -> dict:
+    """Return cache or ensure one ticketed run.
+
+    ``begin_commit`` is bound only when this call creates a new ticket; it is
+    called by that worker under the VOC lock immediately before cache publish.
+    Existing shared tickets retain their original callback. Cached completions
+    do not invoke it.
+    """
+    uid = str(uid)
+    with _lock:
+        current = _states.get(uid)
+        if current and current._state["state"] in _ACTIVE:
+            return _snapshot(current, uid, include_ticket=True)
+        cached = meta(uid)
+        if cached:
+            _touch(uid, cached)
+            return {"state": "done", **cached, "uid": uid}
+        ticket = Ticket(uid, begin_commit=begin_commit)
+        _states[uid] = ticket
+        _queue.put((ticket, str(audio)))
         _start_worker()
-        return dict(_states[uid])
+        return _snapshot(ticket, uid, include_ticket=True)
 
 
 def active() -> list[dict]:
     with _lock:
-        return [{"uid": u, **dict(st)} for u, st in _states.items()
-                if st.get("state") in ("queued", "running", "canceling")]
+        return [_snapshot(ticket, uid) for uid, ticket in _states.items()
+                if ticket._state["state"] in _ACTIVE]
 
 
-def _is_canceled(uid: str | None) -> bool:
-    if not uid:
+def _is_canceled(uid: str | None, ticket: Ticket | None = None) -> bool:
+    if ticket is None:
         return False
-    with _lock:
-        return uid in _canceled
+    return ticket._cancel.is_set()
 
 
-def _kill_proc(uid: str) -> None:
-    with _proc_lock:
-        p = _current.get(uid)
+def _kill_proc(ticket: Ticket | None, process: subprocess.Popen | None = None) -> None:
+    p = process or (ticket._proc if ticket else None)
     if not p:
         return
     try:
-        os.killpg(os.getpgid(p.pid), signal.SIGKILL)
+        if os.name == "posix":
+            os.killpg(p.pid, signal.SIGKILL)
+        else:
+            p.kill()
     except Exception:
         try:
             p.kill()
@@ -121,33 +160,40 @@ def _kill_proc(uid: str) -> None:
             pass
 
 
-def cancel(uid: str, include_running: bool = True) -> dict:
-    """取消一首歌的人声任务；queued 直接丢弃，running 杀进程组。"""
+def cancel(uid: str, include_running: bool = True,
+           ticket: Ticket | None = None) -> dict:
+    """Cancel one uid or the supplied execution ticket; never a later retry."""
     uid = str(uid)
     with _lock:
-        st = dict(_states.get(uid) or {})
-        state = st.get("state")
-        if state not in ("queued", "running", "canceling"):
-            return {"ok": True, "uid": uid, "state": state or "none"}
-        _canceled.add(uid)
-        if state == "queued":
-            _states[uid] = {"state": "canceled", "error": "已取消",
-                            "since": time.time()}
-            return {"ok": True, "uid": uid, "state": "canceled"}
+        current = _states.get(uid)
+        selected = ticket or current
+        if selected is None or selected._uid != uid:
+            return {"ok": True, "uid": uid, "state": "none"}
+        if ticket is None and selected is not current:
+            return _snapshot(selected, uid)
+        state = selected._state["state"]
+        if state not in _ACTIVE:
+            return {"ok": True, **_snapshot(selected, uid)}
         if state == "running" and not include_running:
-            _canceled.discard(uid)
-            return {"ok": False, "uid": uid, "state": state,
-                    "error": "任务正在执行"}
-        _states[uid] = {"state": "canceling", "since": time.time()}
-    _kill_proc(uid)
-    return {"ok": True, "uid": uid, "state": "canceling"}
+            return {"ok": False, **_snapshot(selected, uid), "error": "任务正在执行"}
+        selected._cancel.set()
+        if state == "queued":
+            selected._state = {"state": "canceled", "error": "已取消",
+                               "error_code": "canceled", "since": time.time()}
+            return {"ok": True, **_snapshot(selected, uid)}
+        selected._state = {"state": "canceling", "since": time.time()}
+        proc = selected._proc
+    if proc:
+        _kill_proc(selected)
+    return {"ok": True, **_snapshot(selected, uid)}
 
 
 def cancel_all(include_running: bool = True) -> list[dict]:
     with _lock:
-        uids = [u for u, st in _states.items()
-                if st.get("state") in ("queued", "running", "canceling")]
-    return [cancel(u, include_running=include_running) for u in uids]
+        tickets = [(u, t) for u, t in _states.items()
+                   if t._state["state"] in _ACTIVE]
+    return [cancel(u, include_running=include_running, ticket=t)
+            for u, t in tickets]
 
 
 def _discard_outputs(uid: str) -> None:
@@ -169,51 +215,57 @@ def _start_worker() -> None:
     _worker.start()
 
 
+def _finish(ticket: Ticket, state: str, *, error: str | None = None,
+            error_code: str | None = None) -> None:
+    uid = ticket._uid
+    with _lock:
+        if ticket._cancel.is_set() and state == "done":
+            _discard_outputs(uid)
+            state, error, error_code = "canceled", "已取消", "canceled"
+        snap = {"state": state, "since": time.time()}
+        if error is not None:
+            snap["error"] = error[:300]
+        if error_code:
+            snap["error_code"] = error_code
+        ticket._state = snap
+        if _states.get(uid) is ticket:
+            _states[uid] = ticket
+
+
 def _run() -> None:
     while True:
-        uid, audio = _queue.get()
+        ticket, audio = _queue.get()
+        uid = ticket._uid
         with _lock:
-            st = _states.get(uid)
-            if not st or st.get("state") != "queued":
-                _canceled.discard(uid)
+            if _states.get(uid) is not ticket or ticket._state["state"] != "queued":
+                _queue.task_done()
                 continue
-            if uid in _canceled:
-                _canceled.discard(uid)
-                _states[uid] = {"state": "canceled", "error": "已取消",
-                                "since": time.time()}
-                continue
-            if time.time() - float(st.get("since") or 0) > float(VC["queue_timeout_s"]):
-                _states[uid] = {"state": "failed", "error": "人声分离排队超时",
-                                "since": time.time()}
-                continue
-            _states[uid] = {"state": "running", "since": time.time()}
-        try:
-            m = _separate(uid, audio)
-            with _lock:
-                if uid in _canceled:
-                    _canceled.discard(uid)
-                    _states[uid] = {"state": "canceled", "error": "已取消",
-                                    "since": time.time()}
-                    _discard_outputs(uid)
-                else:
-                    _states.pop(uid, None)
-            m  # 已写盘
-        except Cancelled:
-            with _lock:
-                _canceled.discard(uid)
-                _states[uid] = {"state": "canceled", "error": "已取消",
-                                "since": time.time()}
-            _discard_outputs(uid)
-        except Exception as e:                     # 失败保留原因，下次点歌会重试
-            with _lock:
-                canceled = uid in _canceled
-                _canceled.discard(uid)
-                _states[uid] = ({"state": "canceled", "error": "已取消",
-                                 "since": time.time()} if canceled
-                                else {"state": "failed", "error": str(e)[:300],
-                                      "since": time.time()})
+            canceled = ticket._cancel.is_set()
+            expired = time.monotonic() - ticket._queued_at > float(VC["queue_timeout_s"])
+            if not canceled and not expired:
+                ticket._state = {"state": "running", "since": time.time()}
+        if canceled or expired:
             if canceled:
                 _discard_outputs(uid)
+                _finish(ticket, "canceled", error="已取消", error_code="canceled")
+            else:
+                _finish(ticket, "failed", error="人声分离排队超时", error_code="timeout")
+            _queue.task_done()
+            continue
+        try:
+            _separate(uid, audio, ticket=ticket)
+            final = ("done", None, None)
+        except Cancelled as e:
+            final = ("canceled", str(e) or "已取消", "canceled")
+        except Exception as e:
+            canceled = ticket._cancel.is_set() or getattr(e, "code", None) == "canceled"
+            final = (("canceled", str(e) or "已取消", "canceled") if canceled
+                     else ("failed", str(e), getattr(e, "code", None)))
+        if ticket._cancel.is_set() or final[0] == "canceled":
+            _discard_outputs(uid)
+            final = ("canceled", final[1] or "已取消", "canceled")
+        _finish(ticket, final[0], error=final[1], error_code=final[2])
+        _queue.task_done()
 
 
 def installed() -> bool:
@@ -242,56 +294,41 @@ def _demucs_cmd() -> list[str]:
 
 
 def _run_process(cmd: list[str], *, timeout: float, env: dict | None = None,
-                 timeout_message: str = "人声分离执行超时", uid: str | None = None):
-    """在独立进程组运行；超时或取消时杀整组，包含辅助进程。"""
-    if _is_canceled(uid):
+                 timeout_message: str = "人声分离执行超时", uid: str | None = None,
+                 ticket: Ticket | None = None):
+    """Run an isolated process group; always terminate and reap before return."""
+    if _is_canceled(uid, ticket):
         raise Cancelled()
-    if os.name != "posix":
+    with tempfile.TemporaryFile(mode="w+t") as out_file, tempfile.TemporaryFile(mode="w+t") as err_file:
+        p = subprocess.Popen(cmd, stdout=out_file, stderr=err_file, text=True,
+                             env=env, start_new_session=(os.name == "posix"))
+        if ticket:
+            ticket._proc = p
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, env=env,
-                               timeout=timeout)
-        except subprocess.TimeoutExpired:
-            raise RuntimeError(timeout_message)
-        if _is_canceled(uid):
-            raise Cancelled()
-        return r
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         text=True, env=env, start_new_session=True)
-    if uid:
-        with _proc_lock:
-            _current[uid] = p
-    try:
-        if _is_canceled(uid):
-            _kill_proc(uid)
-        out, err = p.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        try:
-            os.killpg(os.getpgid(p.pid), signal.SIGKILL)
-        except Exception:
+            if _is_canceled(uid, ticket):
+                _kill_proc(ticket)
             try:
-                p.kill()
-            except Exception:
-                pass
-        try:
-            p.communicate(timeout=5)
-        except Exception:
-            pass
-        if _is_canceled(uid):
-            raise Cancelled()
-        raise RuntimeError(timeout_message)
-    except Cancelled:
-        raise
-    finally:
-        if uid:
-            with _proc_lock:
-                if _current.get(uid) is p:
-                    _current.pop(uid, None)
-    if _is_canceled(uid):
-        raise Cancelled()
-    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+                p.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                _kill_proc(ticket, p)
+                p.wait()
+                if _is_canceled(uid, ticket):
+                    raise Cancelled()
+                raise SeparationTimeout(timeout_message)
+            if _is_canceled(uid, ticket):
+                raise Cancelled()
+            out_file.seek(0)
+            err_file.seek(0)
+            return subprocess.CompletedProcess(cmd, p.returncode, out_file.read(), err_file.read())
+        finally:
+            if p.poll() is None:
+                _kill_proc(ticket, p)
+                p.wait()
+            if ticket and ticket._proc is p:
+                ticket._proc = None
 
 
-def _separate(uid: str, audio: str) -> dict:
+def _separate(uid: str, audio: str, *, ticket: Ticket | None = None) -> dict:
     if not installed():
         raise RuntimeError("未安装 demucs（pip install demucs）")
     d, wav, meta_path = paths(uid)
@@ -306,8 +343,8 @@ def _separate(uid: str, audio: str) -> dict:
         env = dict(os.environ)
         env.setdefault("HF_ENDPOINT", VC["hf_endpoint"])   # 国内直连 HF 会卡住
         r = _run_process(cmd, env=env, timeout=float(VC["run_timeout_s"]),
-                         timeout_message="人声分离执行超时", uid=uid)
-        if _is_canceled(uid):
+                         timeout_message="人声分离执行超时", uid=uid, ticket=ticket)
+        if _is_canceled(uid, ticket):
             raise Cancelled()
         if r.returncode != 0:
             raise RuntimeError((r.stderr or r.stdout or "demucs 失败")[-400:])
@@ -316,39 +353,43 @@ def _separate(uid: str, audio: str) -> dict:
         if not src:
             raise RuntimeError("demucs 没有产出 vocals 文件")
 
-        if _is_canceled(uid):
+        if _is_canceled(uid, ticket):
             raise Cancelled()
         ffmpeg = TOOLS.find_tool("ffmpeg", "MOMO_FFMPEG")
         if not ffmpeg:
             raise RuntimeError("未找到 ffmpeg，请安装或设置 MOMO_FFMPEG")
+        staged_wav = tmp / "vocals-16k.wav"
         r = _run_process([ffmpeg, "-y", "-v", "quiet", "-i", str(src),
-                          "-ac", "1", "-ar", str(SAMPLE_RATE), str(wav)],
+                          "-ac", "1", "-ar", str(SAMPLE_RATE), str(staged_wav)],
                          timeout=float(VC["run_timeout_s"]),
-                         timeout_message="人声分离转码超时", uid=uid)
-        if _is_canceled(uid):
+                         timeout_message="人声分离转码超时", uid=uid, ticket=ticket)
+        if _is_canceled(uid, ticket):
             raise Cancelled()
-        if r.returncode != 0 or not wav.is_file():
+        if r.returncode != 0 or not staged_wav.is_file():
             raise RuntimeError("转 16k 单声道失败")
 
-        if _is_canceled(uid):
+        if _is_canceled(uid, ticket):
             raise Cancelled()
-        stats = analyze(wav)
-        if _is_canceled(uid):
+        stats = analyze(staged_wav)
+        if _is_canceled(uid, ticket):
             raise Cancelled()
         now = int(time.time())
         m = {"model": MODEL, "created": now, "last_used": now,
              "duration": stats["duration"], "ratio": stats["ratio"],
              "floor": stats["floor"], "threshold": stats["threshold"],
              "has_vocals": stats["ratio"] >= MIN_RATIO}
-        FS.atomic_write_json(meta_path, m, indent=1)
-        if not m["has_vocals"]:
-            # 纯音乐不需要 vocals.wav；保留 meta 即可，波形继续用原曲。
-            try:
-                wav.unlink()
-            except FileNotFoundError:
-                pass
-            except Exception:
-                pass
+        # Cancellation and cache commit share the executor lock: whichever
+        # wins defines the outcome, and an accepted cancel never leaves cache.
+        with _lock:
+            if ticket and ticket._cancel.is_set():
+                raise Cancelled()
+            if ticket and ticket._begin_commit:
+                ticket._begin_commit()
+            if ticket and ticket._cancel.is_set():
+                raise Cancelled()
+            if m["has_vocals"]:
+                os.replace(staged_wav, wav)
+            FS.atomic_write_json(meta_path, m, indent=1)
         return m
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -362,9 +403,9 @@ def cleanup(protected=None, max_bytes=None) -> dict:
     freed = 0
 
     with _lock:
-        active = any(st.get("state") in ("queued", "running", "canceling") for st in _states.values())
-        active_uids = {u for u, st in _states.items()
-                       if st.get("state") in ("queued", "running", "canceling")}
+        active = any(t._state["state"] in _ACTIVE for t in _states.values())
+        active_uids = {u for u, t in _states.items()
+                       if t._state["state"] in _ACTIVE}
     if TMP_ROOT.is_dir() and not active:
         for p in TMP_ROOT.iterdir():
             if p.is_dir():

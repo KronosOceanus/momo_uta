@@ -142,24 +142,11 @@
 
 ### 3. 统一异步任务 runtime
 
-- 状态：⬜ 未做
-- 优先级：中高
-- 现状：
-  - HTTP 请求线程直接做 rematch / pick / waveform
-  - JOBS
-  - VOC 队列
-  - LRC 保存队列
-  - NativeAudioEngine 命令队列
-- 目标：
-  - 长任务统一为 job
-  - 可取消、有进度、有超时
-  - rematch 不再占 HTTP handler
-- 风险：
-  - 会改 API 和前端任务状态
-- 先做：
-  - 把 rematch 改成 job
-  - 统一取消语义
-  - 保留现有 pick 校验
+- 状态：🚧 四期接入与集成中，验收待确认
+- 范围：手动 `rematch`、`pick`、波形缓存未命中、人声、自动匹配和曲库重建。LRC 保存和原生音频命令继续走各自的队列。
+- 兼容：保留同步 `/api/rematch`、`/api/pick` 及 `/api/pl` 的旧动作与响应。正式页面使用 job 接口。
+- 集成验收：确认 HTTP 兼容、取消与提交边界、超时与名额回收，运行测试与架构检查，并检查桌面页面联动。
+- [实施方案与验收清单](implementation/统一异步任务runtime实施方案.md) · [运行时参考](reference/jobs.md)
 
 ### 4. 原生音频事件化
 

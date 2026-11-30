@@ -10,6 +10,7 @@ from ..core import fingerprint as FP
 from ..core import library as LIB
 from ..core import song_meta as META
 from ..core import playlists as PL
+from . import jobs as JOBS
 from . import song as SONGS
 
 
@@ -82,17 +83,16 @@ def playlists_action(req) -> dict:
         item = LIB.resolve(req.get("uid"))
         if not item:
             return {"ok": False, "error": "歌曲已不可用，请重新加载", "lists": _lists()}
-        SONGS.lazy_match(item)
+        result = JOBS.wait_legacy("match", item["uid"])
+        if not result["ok"]:
+            return {**result, "lists": _lists()}
     elif act == "versions":
         return {"ok": True, "versions": IMP.audio_versions(paths),
                 "lists": _lists()}
     elif act == "import":
         return import_to_list(req)
     elif act == "library_rebuild":
-        if not LIB.LAST_MISSING:               # 没有缺失就不重建
-            return {"ok": True, "library": len(LIB.snapshot()), "missing": 0, "recovered": 0,
-                    "lists": _lists(), "missing_count": 0}
-        r = LIB.rebuild_library()
+        r = JOBS.wait_legacy("rebuild")
         return {**r, "lists": _lists(),
                 "missing_count": len(LIB.LAST_MISSING)}
     out = {"ok": True, "lists": _lists(),

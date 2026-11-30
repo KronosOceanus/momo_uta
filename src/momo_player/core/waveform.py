@@ -1,122 +1,407 @@
 #!/usr/bin/env python3
-"""波形峰值：ffmpeg 解码成 8kHz 单声道，按 20ms 取 min/max，结果缓存。
-
-一次生成后可反复读；不联网，也不改动原始音频。
-"""
+"""本地音频波形：缓存查询不等待执行器，生成时按版本发布。"""
 from __future__ import annotations
 
 import hashlib
 import json
-import select
+import math
+import os
+import selectors
+import signal
+import stat
 import subprocess
+import tempfile
 import threading
 import time
+from collections.abc import Callable
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 from pathlib import Path
+from struct import iter_unpack
 
 from momo_yomi.config import WV
 from momo_yomi.paths import CACHE
 
-from . import fsio as FS
 from . import tools as TOOLS
 
 WAVE_DIR = CACHE / "wave"
 STEP = WV["step"]    # 峰值步长（秒）
 RATE = WV["rate"]    # 解码采样率
 TIMEOUT = float(WV.get("timeout_s", 60) or 60)
-_SEM = threading.BoundedSemaphore(max(1, int(WV.get("concurrent", 2) or 2)))
-_locks: dict[str, threading.Lock] = {}
+CONCURRENT = max(1, int(WV.get("concurrent", 2) or 2))
+_SEM = threading.BoundedSemaphore(CONCURRENT)
+_locks: dict[str, tuple[threading.Lock, int]] = {}
 _locks_guard = threading.Lock()
+_POLL_S = 0.05
+_READ_BYTES = 16 * 1024
+_MAX_PEAKS = 500_000  # 默认步长约 2 小时 47 分，限制峰值与 JSON 内存占用。
+_MAX_CACHE_BYTES = 10 * 1024 * 1024
+_CACHE_VERSION = 1
 
 
-def _lock_for(key: str) -> threading.Lock:
-    with _locks_guard:
-        return _locks.setdefault(str(key), threading.Lock())
+class WaveformError(RuntimeError):
+    """稳定的领域错误；调用方可以用 code 映射 HTTP / job 结果。"""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
 
 
-def _key(path: str) -> str:
-    return hashlib.md5(str(path).encode()).hexdigest()[:16]
+@dataclass(frozen=True)
+class _Version:
+    dev: int
+    ino: int
+    size: int
+    mtime_ns: int
+    ctime_ns: int
+
+    @classmethod
+    def from_stat(cls, s: os.stat_result) -> _Version:
+        if not stat.S_ISREG(s.st_mode):
+            raise OSError("not a regular file")
+        return cls(s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
 
 
-def cache_path(audio: str, source: str = "mix") -> Path:
-    # 把 rate/step 并进键：改了参数旧缓存自动失效
-    return WAVE_DIR / f"{_key(audio)}.{source}.{RATE}.{STEP}.json"
+@dataclass(frozen=True)
+class WaveformRequest:
+    key: str
+    source: str
+    path: Path  # 实际解码路径（规范化）
+    rate: int
+    step: float
+    _version: _Version
+    _input_path: Path  # 同时检测原始路径上的符号链接是否换了目标
+
+    @property
+    def _cache_path(self) -> Path:
+        # 保留启动清理所识别的 rate/step 后缀。
+        return WAVE_DIR / f"{self.key}.{self.rate}.{self.step}.json"
 
 
-def _build(wav: Path, st, p: Path, source: str) -> dict:
-    per = int(RATE * STEP)
-    peaks: list[list[int]] = []
-    cur_min, cur_max, cur_n = 0, 0, 0
-    total = 0
-    ffmpeg = TOOLS.find_tool("ffmpeg", "MOMO_FFMPEG")
-    if not ffmpeg:
-        return {"error": "没有 ffmpeg"}
+def prepare(audio: str | Path, source: str = "mix") -> WaveformRequest:
+    """捕获实际音源、路径、文件版本和解码参数，无解码或缓存 I/O。"""
     try:
-        proc = subprocess.Popen(
-            [ffmpeg, "-v", "quiet", "-i", str(wav), "-ac", "1",
-             "-ar", str(RATE), "-f", "s16le", "-"],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    except FileNotFoundError:
-        return {"error": "没有 ffmpeg"}
+        input_path = Path(audio).absolute()
+        path = input_path.resolve(strict=True)
+        version = _Version.from_stat(path.stat())
+    except (OSError, ValueError, RuntimeError) as e:
+        raise WaveformError("audio_not_found", "音频文件不存在") from e
+    rate, step = RATE, STEP
+    try:
+        valid = (type(rate) is int and rate > 0 and type(step) in (float, int)
+                 and math.isfinite(step) and math.isfinite(rate * step) and rate * step >= 1)
+    except OverflowError:
+        valid = False
+    if not valid:
+        raise WaveformError("decode_failed", "波形解码参数无效")
+    identity = json.dumps((_CACHE_VERSION, source, str(path), version.dev, version.ino,
+                           version.size, version.mtime_ns, version.ctime_ns, rate, step))
+    key = hashlib.sha256(identity.encode()).hexdigest()
+    request = WaveformRequest(key, source, path, rate, step, version, input_path)
+    _require_current(request)
+    return request
 
+
+def cache_path(audio: str | Path, source: str = "mix") -> Path:
+    return prepare(audio, source)._cache_path
+
+
+def _require_current(request: WaveformRequest) -> None:
+    try:
+        path = request._input_path.resolve(strict=True)
+        if path == request.path and _Version.from_stat(path.stat()) == request._version:
+            return
+    except (OSError, ValueError, RuntimeError):
+        pass
+    raise WaveformError("audio_changed", "音频文件已变更")
+
+
+def _number_in_range(value, low, high) -> bool:
+    # Comparisons reject NaN/inf, without converting very large integers to float.
+    return type(value) in (int, float) and low <= value <= high
+
+
+def _valid_payload(out, request: WaveformRequest) -> bool:
+    if not isinstance(out, dict):
+        return False
+    if (type(out.get("audio_size")) is not int or out["audio_size"] != request._version.size
+            or type(out.get("audio_mtime")) is not int or out["audio_mtime"] != request._version.mtime_ns
+            or not _number_in_range(out.get("step"), request.step, request.step)):
+        return False
+    points = out.get("peaks")
+    if not isinstance(points, list) or not 0 < len(points) <= _MAX_PEAKS:
+        return False
+    # Duration is rounded to two decimals; the final bucket may be partial.
+    per = int(request.rate * request.step)
+    min_duration = round(((len(points) - 1) * per + 1) / request.rate, 2)
+    max_duration = round(len(points) * per / request.rate, 2)
+    if not _number_in_range(out.get("duration"), min_duration, max_duration):
+        return False
+    return all(isinstance(pair, list) and len(pair) == 2
+               and _number_in_range(pair[0], -1, 1) and _number_in_range(pair[1], pair[0], 1)
+               for pair in points)
+
+
+def cached(request: WaveformRequest) -> dict | None:
+    """只读已完成的快照，不等待同键锁、解码名额或 ffmpeg。"""
+    try:
+        _require_current(request)
+        with open(request._cache_path, "rb",
+                  opener=lambda path, flags: os.open(path, flags | os.O_NONBLOCK)) as fh:
+            st = os.fstat(fh.fileno())
+            if not stat.S_ISREG(st.st_mode) or st.st_size > _MAX_CACHE_BYTES:
+                return None
+            raw = fh.read(_MAX_CACHE_BYTES + 1)
+        if len(raw) > _MAX_CACHE_BYTES:
+            return None
+        envelope = json.loads(raw)
+        if not isinstance(envelope, dict) or envelope.get("key") != request.key:
+            return None
+        out = envelope.get("waveform")
+        if not _valid_payload(out, request):
+            return None
+        _require_current(request)
+        return out
+    except (OSError, ValueError, RecursionError, WaveformError):
+        return None
+
+
+def _remaining(deadline: float, cancel_requested: Callable[[], bool]) -> float:
+    if cancel_requested():
+        raise WaveformError("canceled", "波形生成已取消")
+    left = deadline - time.monotonic()
+    if not math.isfinite(left) or left <= 0:
+        raise WaveformError("timeout", "波形生成超时")
+    return left
+
+
+@contextmanager
+def _key_lock(key: str):
+    # 只保留有持有者/等待者的锁，避免文件版本变化不断积累锁。
+    with _locks_guard:
+        lock, users = _locks.get(key, (None, 0))
+        if lock is None:
+            lock = threading.Lock()
+        _locks[key] = lock, users + 1
+    try:
+        yield lock
+    finally:
+        with _locks_guard:
+            _, users = _locks[key]
+            if users == 1:
+                del _locks[key]
+            else:
+                _locks[key] = lock, users - 1
+
+
+@contextmanager
+def _acquired(lock, remaining: Callable[[], float]):
+    while not lock.acquire(timeout=min(_POLL_S, remaining())):
+        pass
+    try:
+        remaining()
+        yield
+    finally:
+        lock.release()
+
+
+def _read_peaks(proc: subprocess.Popen, request: WaveformRequest,
+                remaining: Callable[[], float]) -> dict:
     assert proc.stdout is not None
-    deadline = time.monotonic() + TIMEOUT
+    fd = proc.stdout.fileno()
+    os.set_blocking(fd, False)
+    per = int(request.rate * request.step)
+    points: list[list[float]] = []
+    cur_min, cur_max, cur_n, total = 0, 0, 0, 0
+    tail = b""
+
+    def append_bucket():
+        if len(points) >= _MAX_PEAKS:
+            raise WaveformError("decode_failed", "波形峰值数量超过上限")
+        points.append([round(cur_min / 32768.0, 4), round(cur_max / 32768.0, 4)])
+
+    with selectors.DefaultSelector() as selector:
+        selector.register(fd, selectors.EVENT_READ)
+        while True:
+            if not selector.select(min(_POLL_S, remaining())):
+                continue
+            try:
+                chunk = os.read(fd, _READ_BYTES)
+            except BlockingIOError:
+                continue
+            if not chunk:
+                break
+            chunk = tail + chunk
+            aligned = len(chunk) & ~1
+            tail = chunk[aligned:]
+            total += aligned // 2
+            for (value,) in iter_unpack("<h", chunk[:aligned]):
+                cur_min = min(cur_min, value) if cur_n else value
+                cur_max = max(cur_max, value) if cur_n else value
+                cur_n += 1
+                if cur_n == per:
+                    append_bucket()
+                    cur_n = 0
+
+    # EOF is not process completion: stderr is discarded and wait remains bounded.
     while True:
         try:
-            ready, _, _ = select.select([proc.stdout], [], [],
-                                        max(0.0, deadline - time.monotonic()))
-        except (OSError, ValueError):
-            ready = [proc.stdout]                    # BytesIO 等无 fileno 的测试桩
-        if not ready:
-            proc.kill()
-            try:
-                proc.wait(timeout=2)
-            except Exception:
-                pass
-            return {"error": "波形生成超时"}
-        chunk = proc.stdout.read(per * 2 * 200)      # 一次读 200 个桶
-        if not chunk:
+            returncode = proc.wait(timeout=min(_POLL_S, remaining()))
             break
-        n = len(chunk) // 2
-        for i in range(n):
-            v = int.from_bytes(chunk[2 * i:2 * i + 2], "little", signed=True)
-            cur_min = min(cur_min, v) if cur_n else v
-            cur_max = max(cur_max, v) if cur_n else v
-            cur_n += 1
-            total += 1
-            if cur_n == per:
-                peaks.append([cur_min / 32768.0, cur_max / 32768.0])
-                cur_min, cur_max, cur_n = 0, 0, 0
+        except subprocess.TimeoutExpired:
+            pass
+    if returncode != 0 or tail or not total:
+        raise WaveformError("decode_failed", "波形解码失败")
+    if cur_n:
+        append_bucket()
+    return {"duration": round(total / request.rate, 2), "step": request.step,
+            "audio_size": request._version.size, "audio_mtime": request._version.mtime_ns,
+            "peaks": points}
+
+
+@contextmanager
+def _open_audio(request: WaveformRequest):
+    # Pin the opened inode; a FIFO replacing it between stat/open must not block us.
     try:
-        proc.wait(timeout=max(0.1, deadline - time.monotonic()))
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        return {"error": "波形生成超时"}
-    if cur_n:                                        # 尾巴
-        peaks.append([cur_min / 32768.0, cur_max / 32768.0])
-
-    out = {"duration": round(total / RATE, 2), "step": STEP,
-           "audio_size": st.st_size, "audio_mtime": st.st_mtime_ns,
-           "peaks": [[round(a, 4), round(b, 4)] for a, b in peaks]}
-    FS.atomic_write_json(p, out, indent=None)
-    return out
-
-
-def peaks(audio: str, source: str = "mix", force: bool = False) -> dict:
-    """返回 {duration, step, peaks:[[min,max],...]}；失败返回 {"error": ...}。"""
-    wav = Path(audio)
+        fd = os.open(request.path, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError as e:
+        _require_current(request)
+        raise WaveformError("decode_failed", "无法打开音频文件") from e
     try:
-        st = wav.stat()
-    except OSError:
-        return {"error": "音频文件不存在"}
-    p = cache_path(audio, source)
-    with _lock_for(str(p)):
-        if p.exists() and not force:
+        try:
+            version = _Version.from_stat(os.fstat(fd))
+        except OSError as e:
+            raise WaveformError("audio_changed", "音频文件已变更") from e
+        if version != request._version:
+            raise WaveformError("audio_changed", "音频文件已变更")
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def _decode(request: WaveformRequest, remaining: Callable[[], float]) -> dict:
+    ffmpeg = TOOLS.find_tool("ffmpeg", "MOMO_FFMPEG")
+    if not ffmpeg:
+        raise WaveformError("ffmpeg_missing", "没有 ffmpeg")
+    with _open_audio(request) as fd:
+        remaining()
+        try:
+            proc = subprocess.Popen(
+                [ffmpeg, "-v", "error", "-xerror", "-nostdin", "-protocol_whitelist", "file,pipe",
+                 "-i", f"/dev/fd/{fd}", "-ac", "1", "-ar", str(request.rate), "-f", "s16le", "-"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                bufsize=0, pass_fds=(fd,), start_new_session=True,
+            )
+        except FileNotFoundError as e:
+            raise WaveformError("ffmpeg_missing", "没有 ffmpeg") from e
+        except OSError as e:
+            raise WaveformError("decode_failed", "无法启动 ffmpeg") from e
+        try:
+            return _read_peaks(proc, request, remaining)
+        except (OSError, ValueError) as e:
+            raise WaveformError("decode_failed", "波形解码失败") from e
+        finally:
             try:
-                cached = json.loads(p.read_text(encoding="utf-8"))
-                if (cached.get("audio_size") == st.st_size
-                        and cached.get("audio_mtime") == st.st_mtime_ns):
-                    return cached
-            except Exception:
-                pass
-        with _SEM:
-            return _build(wav, st, p, source)
+                if proc.returncode is None:
+                    # Kill the isolated group even when a child still holds stdout.
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+            finally:
+                try:
+                    if proc.stdout is not None:
+                        proc.stdout.close()
+                finally:
+                    # Do not release the execution slot until the killed child is reaped.
+                    proc.wait()
+
+
+def _publish(request: WaveformRequest, out: dict, remaining: Callable[[], float],
+             begin_commit: Callable[[], bool | None] | None) -> None:
+    path = request._cache_path
+    tmp = None
+    try:
+        # Stage disk I/O before entering the noncancelable commit boundary.
+        raw = json.dumps({"key": request.key, "waveform": out}, separators=(",", ":"),
+                         allow_nan=False).encode()
+        if len(raw) > _MAX_CACHE_BYTES:
+            raise WaveformError("cache_write_failed", "波形缓存超过大小上限")
+        remaining()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode="wb", prefix=f".{path.name}.tmp-",
+                                         dir=path.parent, delete=False) as fh:
+            tmp = Path(fh.name)
+            fh.write(raw)
+            fh.flush()
+            os.fsync(fh.fileno())
+        _require_current(request)
+        remaining()
+        if begin_commit is not None and begin_commit() is False:
+            raise WaveformError("canceled", "波形生成已取消")
+        _require_current(request)
+        os.replace(tmp, path)
+        tmp = None
+        # Source writes cannot share our lock. Reject success if the rename raced
+        # one. The snapshot remains addressable only by its captured version.
+        _require_current(request)
+    except OSError as e:
+        raise WaveformError("cache_write_failed", "无法写入波形缓存") from e
+    finally:
+        if tmp is not None:
+            with suppress(OSError):
+                tmp.unlink()
+
+
+def _generate(request: WaveformRequest, *, deadline: float, cancel_requested: Callable[[], bool],
+              on_stage: Callable[[str], object], begin_commit: Callable[[], bool | None] | None,
+              force: bool) -> dict:
+    def remaining() -> float:
+        return _remaining(deadline, cancel_requested)
+
+    remaining()
+    on_stage("waiting")
+    with _key_lock(request.key) as lock, _acquired(lock, remaining):
+        _require_current(request)
+        if not force:
+            out = cached(request)
+            remaining()
+            if out is not None:
+                return out
+        with _acquired(_SEM, remaining):
+            _require_current(request)
+            on_stage("decoding")
+            remaining()
+            out = _decode(request, remaining)
+            _require_current(request)
+            remaining()
+            on_stage("committing")
+            _publish(request, out, remaining, begin_commit)
+            return out
+
+
+def generate(request: WaveformRequest, *, deadline: float, cancel_requested: Callable[[], bool],
+             on_stage: Callable[[str], object],
+             begin_commit: Callable[[], bool | None] | None = None) -> dict:
+    """Generate with an absolute monotonic deadline, including slot waits.
+
+    The optional begin_commit atomically reserves publication against cancellation.
+    Returning False or raising aborts the commit. A normal None return accepts it.
+    """
+    return _generate(request, deadline=deadline, cancel_requested=cancel_requested,
+                     on_stage=on_stage, begin_commit=begin_commit, force=False)
+
+
+def peaks(audio: str | Path, source: str = "mix", force: bool = False) -> dict:
+    """兼容同步入口；失败返回 {"error": ...}。"""
+    try:
+        request = prepare(audio, source)
+        if not force:
+            out = cached(request)
+            if out is not None:
+                return out
+        return _generate(request, deadline=time.monotonic() + TIMEOUT,
+                         cancel_requested=lambda: False, on_stage=lambda _: None,
+                         begin_commit=None, force=force)
+    except WaveformError as e:
+        return {"error": str(e)}

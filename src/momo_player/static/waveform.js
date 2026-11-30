@@ -24,11 +24,13 @@
  * @param {object} ports.ui fmt(seconds), themeColor(name, fallback), inlineEdit(el,
  *   value, options), paintTicks(), and done(message) provide view utilities.
  */
-export function createWaveform({settings = {}, dom, view, playback, offset, requests, fetchWave, ui}) {
+export function createWaveform({settings = {}, dom, view, playback, offset, requests, fetchWave, createWaveJob, getWaveJob, ui}) {
   const wave = {mark:null, positions:Object.create(null), data:null};
   const height = settings.height || 120;
   const spanMin = settings.minSpan || 2;
   const spanMax = settings.maxSpan || 10;
+  const waveTimeoutMs = Math.max(1000, (Number(settings.timeout_s) || 60) * 1000 + 10000);
+  const pollMs = Math.max(50, Number(settings.poll_ms) || 1000);
   const cv = dom.getElementById('wave');
   const cx = cv.getContext('2d');
   if(cv.style) cv.style.height=height+'px';
@@ -287,26 +289,65 @@ export function createWaveform({settings = {}, dom, view, playback, offset, requ
     };
   }
 
+  async function waitWaveJob(id, {uid, source, seq, deadline}){
+    for(;;){
+      if(!requests.isCurrent(seq) || String(view.songUid())!==String(uid) || getWaveSource(uid)!==source) return null;
+      if(Date.now()>=deadline) throw Object.assign(new Error('timeout'), {code:'timeout'});
+      const state=await getWaveJob(id);
+      const remaining=deadline-Date.now();
+      if(remaining<=0) throw Object.assign(new Error('timeout'), {code:'timeout'});
+      if(state.state==='done' || state.state==='failed' || state.state==='canceled') return state;
+      await new Promise(resolve=>setTimeout(resolve, Math.min(pollMs, remaining)));
+      // Source and view identity may change while a shared job continues in the backend.
+      if(!requests.isCurrent(seq) || String(view.songUid())!==String(uid) || getWaveSource(uid)!==source) return null;
+    }
+  }
+  function getWaveSource(uid){ return String(view.waveSource?.(uid) || 'mix'); }
   async function load(force){
     const uid=view.songUid();
-    if(uid==null || (!force && wave.data)) return;
+    if(uid==null || (!force && wave.data && String(wave.data.uid)===String(uid))) return;
     const seq=requests.begin();
-    const current=()=>{
-      if(!requests.isCurrent(seq)) return false;
-      const viewedUid=view.songUid();
-      return viewedUid!=null && String(viewedUid)===String(uid);
-    };
+    const source=getWaveSource(uid);
+    const current=()=>requests.isCurrent(seq) && view.songUid()!=null &&
+      String(view.songUid())===String(uid) && getWaveSource(uid)===source;
     wave.data=null;
+    WAVE_RANGE=null;
+    const hint=dom.getElementById('wavehint');
+    if(hint) hint.textContent='正在加载波形…';
+    const deadline=Date.now()+waveTimeoutMs;
+    let jobId=null;
     try{
-      const d=await fetchWave(uid);
+      let d=await fetchWave(uid, source);
       if(!current()) return;
-      if(d.error){ dom.getElementById('wavehint').textContent='无法生成波形：'+d.error; return; }
-      wave.data=d;
+      if(d.pending){
+        if(!createWaveJob || !getWaveJob){
+          if(hint) hint.textContent='波形正在生成，请稍后重试';
+          return;
+        }
+        const job=await createWaveJob(uid, source);
+        jobId=job.id;
+        const state=await waitWaveJob(jobId, {uid, source, seq, deadline});
+        if(!current() || !state) return; // Do not cancel a shared waveform job on stale view/source.
+        if(state.state==='failed' || state.state==='canceled'){
+          if(hint) hint.textContent=state.error_code==='timeout' ? '波形生成超时' : '波形生成失败';
+          return;
+        }
+        const result=state.result || {};
+        const actualSource=String(result.source || source);
+        d=await fetchWave(uid, actualSource, result.key);
+      }
+      if(!current()) return;
+      if(d.error){
+        if(hint) hint.textContent=d.error_code==='audio_changed' ? '音频已变化，请重新加载波形' : '无法生成波形：'+d.error;
+        return;
+      }
+      if(d.pending){ if(hint) hint.textContent='波形仍在生成'; return; }
+      wave.data={...d, uid:String(uid), source:d.source || source};
       updateWaveHint();
       draw();
     }catch(e){
       if(!current()) return;
-      dom.getElementById('wavehint').textContent='波形加载失败';
+      if(hint) hint.textContent=e.code==='timeout' || e.message==='timeout' ? '波形生成超时' : '波形加载失败';
     }
   }
 

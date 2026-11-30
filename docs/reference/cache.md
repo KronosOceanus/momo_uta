@@ -99,29 +99,12 @@ VERSION 改变 → 全部失效。
 ## 5. 波形缓存
 
 ```text
-data/cache/wave/<md5(path)>.<source>.<rate>.<step>.json
+data/cache/wave/<key>.<rate>.<step>.json
 ```
 
-```text
-键：音频路径 + mix/vocals + rate + step
-内容：duration / step / audio_size / audio_mtime / peaks
-```
+`key` 由缓存格式版本、实际音源（`mix` 或 `vocals`）、规范化路径、文件身份与版本（含纳秒级修改时间），以及采样率和步长生成。缓存文件包含 `key` 和波形数据 `duration`、`step`、`audio_size`、`audio_mtime`、`peaks`。读取时校验键、源文件版本和峰值结构。生成时先写临时文件，提交阶段原子替换缓存。
 
-```text
-命中时校验：
-  audio_size
-  audio_mtime（纳秒）
-```
-
-```text
-同一路径换文件 → size/mtime 变 → 旧缓存不命中。
-改 rate/step → 路径键变 → 旧缓存失效。
-```
-
-```text
-删除 → 重新 ffmpeg 解码。
-启动清理删除旧 rate/step 文件和超过 30 天的波形缓存。
-```
+删除后，下次 GET 探测返回 `pending:true`，由 `waveform` job 重新解码。启动清理删除旧参数的缓存和超过 30 天的波形缓存。 [波形接口](http-api.md#15-apiwaveuid)
 
 ## 6. 曲库索引
 
