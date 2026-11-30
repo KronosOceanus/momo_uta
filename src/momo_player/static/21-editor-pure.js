@@ -37,5 +37,40 @@ function sliceTokens(row, start, end, shift=0){
   return (row.tokens||[]).filter(t=>t.start>=start && t.end<=end)
     .map(t=>({...t, start:t.start+shift, end:t.end+shift}));
 }
-Object.assign(NH, {lrcFmt, lrcParse, newLid, newRowId, rowKind, sliceTokens});
+
+function ensureLid(row){
+  if(!row.lid) row.lid=newLid();
+  return row.lid;
+}
+function splitRow(row, pos){
+  const text=row.text||'';
+  const left=text.slice(0,pos), right=text.slice(pos);
+  const leftTokens=sliceTokens(row,0,pos);
+  const rightTokens=sliceTokens(row,pos,text.length,-pos);
+  ensureLid(row);
+  const oldLid=row.lid, oldT=row.t, oldTrans=row.trans||'';
+  const leftEmpty=!left.trim(), rightEmpty=!right.trim();
+  let rightLid=newLid(), rightT=null, rightTrans='';
+  if(leftEmpty && !rightEmpty){
+    row.lid=newLid(); row.t=null; row.trans='';
+    rightLid=oldLid; rightT=oldT; rightTrans=oldTrans;
+  }
+  row.text=left; row.tokens=leftTokens; row.kind=rowKind(left);
+  return {id:newRowId(), kind:rowKind(right), t:rightT, text:right,
+          trans:rightTrans, lid:rightLid, tokens:rightTokens};
+}
+function mergeRows(prev, cur){
+  const prevText=prev.text||'', curText=cur.text||'';
+  const useCurLid=!prevText.trim() && curText.trim() && cur.lid;
+  const lid=useCurLid ? cur.lid : ensureLid(prev);
+  const offset=prevText.length;
+  prev.text=prevText+curText;
+  prev.kind=rowKind(prev.text);
+  if(prev.t==null && cur.t!=null) prev.t=cur.t;
+  prev.lid=lid;
+  prev.tokens=[...(prev.tokens||[]), ...(cur.tokens||[]).map(t=>({
+    ...t, start:t.start+offset, end:t.end+offset
+  }))];
+}
+Object.assign(NH, {lrcFmt, lrcParse, newLid, newRowId, rowKind, sliceTokens, ensureLid, splitRow, mergeRows});
 })();
