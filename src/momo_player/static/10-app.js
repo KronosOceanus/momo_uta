@@ -109,7 +109,6 @@ Object.assign(NH, {clampStart, waveMarker, spanText, waveStep, viewStart});
 'use strict';
 const NH = window.NH || (window.NH = {});
 const esc = NH.esc, fmt = NH.fmt, creditHtml = NH.creditHtml, themeColor = NH.themeColor, authHeaders = NH.authHeaders;
-const waitJob = NH.waitJob, loadWave = NH.loadWave, saveOpen = NH.saveOpen, load = NH.load;
 const _toastEl = NH._toastEl, _showToast = NH._showToast, _nextToast = NH._nextToast, toast = NH.toast, clearToast = NH.clearToast, lock = NH.lock, busy = NH.busy, done = NH.done, flash = NH.flash;
 const clampStart = NH.clampStart, waveMarker = NH.waveMarker, spanText = NH.spanText, waveStep = NH.waveStep, viewStart = NH.viewStart;
 NH.TOKEN = window.__MOMO_TOKEN || '';
@@ -655,7 +654,7 @@ document.getElementById('resetall').onclick=async()=>{
   if(r && r.version) NH.LRC_VERSION=r.version;
   flash('已恢复默认标注');
   const wasLrc=NH.VIEW_MODE==='lrc';
-  if(!await load(NH.S.uid)) return;
+  if(!await NH.load(NH.S.uid)) return;
   if(wasLrc && NH.VIEW_MODE==='lrc') await NH.openLrcEditor();
 };
 }
@@ -692,7 +691,7 @@ if(dataBtn) dataBtn.onclick=async()=>{
 const backPlayingBtn=document.getElementById('backplaying');
 if(backPlayingBtn) backPlayingBtn.onclick=()=>{
   if(NH.PLAYING_UID!==null && NH.PLAYING_UID!==undefined)
-    load(NH.PLAYING_UID,false);
+    NH.load(NH.PLAYING_UID,false);
 };
 const themeBtn=document.getElementById('theme');
 if(themeBtn) themeBtn.onclick=()=>{

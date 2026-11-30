@@ -5,7 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const staticDir = process.env.MOMO_TEST_STATIC || join(__dirname, '../src/momo_player/static');
-const scripts = ['00-bootstrap', '04-native-audio', '07-playback', '15-song-load', '10-app', '11-vocals', '12-library', '21-editor-pure', '20-editor', '22-editor-save', '30-playback', '31-playback-events', '40-shortcuts', '99-boot'].map(name =>
+const scripts = ['00-bootstrap', '06-state', '04-native-audio', '07-playback', '10-app', '15-song-load', '11-vocals', '12-library', '21-editor-model', '20-editor', '22-editor-save', '30-playback', '31-playback-events', '40-shortcuts', '99-boot'].map(name =>
   readFileSync(join(staticDir, name + '.js'), 'utf8')
 );
 
