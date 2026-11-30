@@ -253,7 +253,7 @@ NH.playback.init = () => {
   run('transport', () => NH.transport?.bindTransport?.());
   run('rate', () => NH.transport?.initRate?.());
   run('mediaKeys', () => NH.transport?.initMediaKeys?.());
-  run('mode', () => { if(songLoopBtn) songLoopBtn.onclick = cyclePlayMode; syncPlayMode(); });
+  run('mode', () => { if(songLoopBtn) songLoopBtn.onclick = () => NH.cyclePlayMode?.(); NH.syncPlayMode?.(); });
   run('events', () => NH.playback.bindEvents?.());
 };
 let TOGGLE_AT=0;
@@ -456,7 +456,7 @@ function stepSong(dir){
   const uids=songOrderUids();
   if(!uids.length) return;
   if(NH.playMode === 'shuffle'){
-    const target = takeShuffleUid(uids, currentPlayUid());
+    const target = NH.takeShuffleUid?.(uids, NH.currentPlayUid?.());
     if(!target) return;
     const follow = NH.S && String(NH.S.uid) === String(NH.PLAYING_UID);
     if(follow) NH.load(target, true);
@@ -561,94 +561,9 @@ function initPlaybackState(){
   NH.shufflePool = [];
   NH.shuffleListKey = '';
 }
-function playModeIcon(mode){
-  const a='fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
-  if(mode === 'shuffle'){
-    return `<svg class="pm-icon" viewBox="0 0 24 24" aria-hidden="true"><g ${a}><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.8-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></g></svg>`;
-  }
-  if(mode === 'one'){
-    return `<svg class="pm-icon" viewBox="0 0 24 24" aria-hidden="true"><g ${a}><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/><path d="M11 10h1v4"/></g></svg>`;
-  }
-  return `<svg class="pm-icon" viewBox="0 0 24 24" aria-hidden="true"><g ${a}><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></g></svg>`;
-}
-function syncPlayMode(){
-  if(!songLoopBtn) return;
-  const label = PLAY_MODE_LABEL[NH.playMode] || PLAY_MODE_LABEL.list;
-  songLoopBtn.innerHTML = `<span class="pm-label">${label}</span>${playModeIcon(NH.playMode)}`;
-  songLoopBtn.classList.add('on');
-}
-let PLAY_MODE_SEQ = 0;
-function applyPlayMode(mode){
-  NH.playMode = mode;
-  if(mode === 'shuffle'){
-    resetShufflePool(songOrderUids(), currentPlayUid());
-  }else{
-    NH.shufflePool = []; NH.shuffleListKey = '';
-  }
-  syncPlayMode();
-}
-
-function setPlayMode(mode, persist){
-  if(!PLAY_MODE_ORDER.includes(mode)) mode = 'list';
-  const prev = NH.playMode;
-  applyPlayMode(mode);
-  if(persist && NH.api){
-    const seq = ++PLAY_MODE_SEQ;
-    NH.api('/api/play_mode', {mode}).then(r=>{
-      if(seq !== PLAY_MODE_SEQ) return;
-      if(r && r.ok === false){
-        applyPlayMode(prev);
-        NH.done(r.error || '播放模式保存失败');
-      }else if(r && r.warning) NH.done(r.warning);
-    }).catch(e=>{
-      if(seq !== PLAY_MODE_SEQ) return;
-      applyPlayMode(prev);
-      NH.done('播放模式保存失败：' + e.message);
-    });
-  }
-}
-function cyclePlayMode(){
-  const at = PLAY_MODE_ORDER.indexOf(NH.playMode);
-  setPlayMode(PLAY_MODE_ORDER[(at + 1) % PLAY_MODE_ORDER.length], true);
-}
-
-function currentPlayUid(){
-  return NH.PLAYING_UID !== null && NH.PLAYING_UID !== undefined
-    ? String(NH.PLAYING_UID) : (NH.S ? String(NH.S.uid) : '');
-}
-
-function resetShufflePool(uids, current){
-  const uniq = [...new Set((uids || []).map(String).filter(Boolean))];
-  NH.shuffleListKey = uniq.slice().sort().join('\n');
-  NH.shufflePool = uniq.filter(u => u !== String(current || ''))
-    .sort(() => Math.random() - 0.5);
-}
-
-function markShufflePlayed(uid){
-  if(NH.playMode !== 'shuffle' || !uid) return;
-  const u = String(uid);
-  NH.shufflePool = (NH.shufflePool || []).filter(x => String(x) !== u);
-}
 NH.toggleLineLoop = toggleLineLoop;
 
 
-function takeShuffleUid(uids, current){
-  const list = [...new Set((uids || []).map(String).filter(Boolean))];
-  const key = list.slice().sort().join('\n');
-  if(key !== NH.shuffleListKey){
-    resetShufflePool(list, current);
-  } else {
-    NH.shufflePool = (NH.shufflePool || [])
-      .filter(u => list.includes(String(u)) && String(u) !== String(current || ''));
-  }
-  if(!NH.shufflePool.length){
-    resetShufflePool(list, current);
-  }
-  return NH.shufflePool.length ? NH.shufflePool.shift() : (list[0] || null);
-}
-
-
-
 Object.assign(NH, {syncPlayBtn, stepPlaying, navItems, markPlaying, markViewing, applySpeed, applyKey, setKeyUI, setSpeedUI,
-  openKeyPicker, openSpeedPicker, closeValueMenu, commitAudio, playTarget, syncBackPlaying, stepSong, togglePlayPause, viewLines, lineT, isMetaLine, idxAt, seekIdx, selectLine, playLine, nextIdx, highlight, fmtTime, paintTransport, paintTicks, seekToClientX, setPlayMode, cyclePlayMode, syncPlayMode, takeShuffleUid, resetShufflePool, markShufflePlayed, currentPlayUid, syncNativeLoop});
+  openKeyPicker, openSpeedPicker, closeValueMenu, commitAudio, playTarget, syncBackPlaying, stepSong, togglePlayPause, viewLines, lineT, isMetaLine, idxAt, seekIdx, selectLine, playLine, nextIdx, highlight, fmtTime, paintTransport, paintTicks, seekToClientX, songOrderUids, syncNativeLoop});
 })();
