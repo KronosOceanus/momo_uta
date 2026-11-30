@@ -142,5 +142,24 @@ function lrcPayload(){
     return row;
   });
 }
-Object.assign(NH, {mergeSavedIds, lrcPayload, lrcText, rowHtml, lrcFmt, timeFitsRow, timeFitsInsert, lrcParse, newLid, newRowId, rowKind, sliceTokens, ensureLid, splitRow, mergeRows, editorRowIndex});
+
+function renderSide(){
+  const col=document.getElementById('rmcol');
+  col.innerHTML=NH.LINES.map((l,n)=>`<div class="ln2" data-n="${n}">
+    <span class="tx">${String(n+1).padStart(2,'0')}</span>${(NH.MODE==='rm'?(l.rmH||l.rm):(l.kyH||l.ky))||''}</div>`).join('');
+  col.querySelectorAll('.ln2').forEach(el=>{
+    const n=+el.dataset.n;
+    el.onclick=e=>{ if(e.detail>1) return; NH.selectLine(n); };
+    el.ondblclick=()=>NH.playLine(n);
+  });
+  if(NH.CUR>=0) paint2(NH.CUR);
+}
+function paint2(n){
+  const meta = !NH.LINES[n] || NH.isMetaLine(NH.LINES[n]);
+  document.querySelectorAll('.ln2').forEach((el,i)=>el.classList.toggle('on', i===n && !meta));
+  if(meta) return;
+  const el2=document.querySelectorAll('.ln2')[n];
+  if(el2)el2.scrollIntoView({block:'center'});
+}
+Object.assign(NH, {renderSide, paint2, mergeSavedIds, lrcPayload, lrcText, rowHtml, lrcFmt, timeFitsRow, timeFitsInsert, lrcParse, newLid, newRowId, rowKind, sliceTokens, ensureLid, splitRow, mergeRows, editorRowIndex});
 })();
