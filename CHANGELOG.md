@@ -11,7 +11,7 @@
 - 收口 editor 保存状态写入，新增 `NH.editor.setDirty` 等命令和单写入守卫测试。
 - 异步会话 token 统一到 `NH.session`。
 - 拆出 `21-editor-pure.js`（时间格式化/解析、行/ token 纯函数）。
-- 拆出 `09-app-pure.js`（HTML 转义/时间格式/creditHtml/themeColor）。
+- 拆出 `09-app-pure.js`（HTML 转义/时间格式/creditHtml/themeColor/authHeaders）。
 - 拆出 `editorRowIndex` / 时间顺序判断 / rowHtml / lrcText 到编辑器纯函数。
 - 拆出 `29-playback-pure.js`（速度档位/标签/调性标签）。
 - 拆出 `11-wave-pure.js`（波形起始/标记/窗口文本）。
