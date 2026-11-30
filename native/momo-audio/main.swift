@@ -25,7 +25,6 @@ final class MomoAudio {
     private var loopBuffer: AVAudioPCMBuffer?
     private var scheduleToken = 0
     private var activity: NSObjectProtocol?
-    private let eventsV1: Bool
     private var activeLoadID: Int?
     private var sequence = 0
     private var observedEngineRunning = false
@@ -33,8 +32,7 @@ final class MomoAudio {
     private var needsScheduleV1 = false
     private var waitingForEndV1 = false
 
-    init(eventsV1: Bool) {
-        self.eventsV1 = eventsV1
+    init() {
         engine.attach(player)
         engine.attach(timePitch)
         timePitch.rate = 1
@@ -77,7 +75,7 @@ final class MomoAudio {
     }
 
     private func statusLocked() -> [String: Any] {
-        var d: [String: Any] = [
+        return [
             "ok": true,
             "state": playing ? "playing" : (ended ? "ended" : "paused"),
             "current": currentLocked(),
@@ -91,8 +89,6 @@ final class MomoAudio {
             "ended": ended,
             "engine": engine.isRunning,
         ]
-        if let f = file { d["path"] = f.url.path }
-        return d
     }
 
     private func ensureEngineLocked() throws {
@@ -108,10 +104,8 @@ final class MomoAudio {
         loopBuffer = nil
         scheduleToken += 1
         let token = scheduleToken
-        if eventsV1 {
-            waitingForEndV1 = false
-            needsScheduleV1 = false
-        }
+        waitingForEndV1 = false
+        needsScheduleV1 = false
         player.stop()
         let rate = f.processingFormat.sampleRate
         let start = AVAudioFramePosition(max(0, min(duration, at)) * rate)
@@ -127,48 +121,37 @@ final class MomoAudio {
         segmentStart = at
         pausedPosition = at
         ended = false
-        let completion: () -> Void = { [weak self] in
+        waitingForEndV1 = true
+        let completion: (AVAudioPlayerNodeCompletionCallbackType) -> Void = { [weak self] _ in
             guard let self else { return }
             self.state.async {
-                guard token == self.scheduleToken else { return }
-                if self.eventsV1 {
-                    guard self.waitingForEndV1, !self.stoppedV1 else { return }
-                    if !self.engine.isRunning {
-                        self.observeEngineV1Locked()
-                        return
-                    }
-                    self.waitingForEndV1 = false
+                guard token == self.scheduleToken, self.waitingForEndV1, !self.stoppedV1 else { return }
+                if !self.engine.isRunning {
+                    self.observeEngineV1Locked()
+                    return
                 }
+                self.waitingForEndV1 = false
                 self.ended = true
                 self.playing = false
                 self.pausedPosition = self.duration
                 self.keepAwakeLocked(false)
-                if self.eventsV1 { self.emitEventV1Locked("ended", snapshot: self.v1SnapshotLocked()) }
+                self.emitEventV1Locked("ended", snapshot: self.v1SnapshotLocked())
             }
         }
-        if eventsV1 {
-            waitingForEndV1 = true
-            player.scheduleSegment(f, startingFrame: start,
-                                   frameCount: AVAudioFrameCount(remaining), at: nil,
-                                   completionCallbackType: .dataPlayedBack) { _ in completion() }
-        } else {
-            player.scheduleSegment(f, startingFrame: start,
-                                   frameCount: AVAudioFrameCount(remaining), at: nil,
-                                   completionHandler: completion)
-        }
+        player.scheduleSegment(f, startingFrame: start,
+                               frameCount: AVAudioFrameCount(remaining), at: nil,
+                               completionCallbackType: .dataPlayedBack, completionHandler: completion)
     }
 
     private func loadLocked(_ path: String?) -> [String: Any] {
-        if eventsV1 {
-            scheduleToken += 1
-            waitingForEndV1 = false
-            needsScheduleV1 = false
-            loopActive = false
-            loopBuffer = nil
-            loopStart = 0
-            loopEnd = 0
-            loopLeadIn = 0
-        }
+        scheduleToken += 1
+        waitingForEndV1 = false
+        needsScheduleV1 = false
+        loopActive = false
+        loopBuffer = nil
+        loopStart = 0
+        loopEnd = 0
+        loopLeadIn = 0
         player.stop()
         playing = false
         ended = false
@@ -213,10 +196,10 @@ final class MomoAudio {
             try ensureEngineLocked()
             if ended || pausedPosition >= duration {
                 scheduleLocked(0)
-            } else if eventsV1 && needsScheduleV1 {
+            } else if needsScheduleV1 {
                 scheduleLocked(pausedPosition)
             }
-            if eventsV1 && duration == 0 { return statusLocked() }
+            if duration == 0 { return statusLocked() }
             if !playing {
                 player.play()
                 playing = true
@@ -242,7 +225,7 @@ final class MomoAudio {
         let wasPlaying = playing
         let t = max(0, min(duration, seconds))
         scheduleLocked(t)
-        if wasPlaying && (!eventsV1 || !ended) {
+        if wasPlaying && !ended {
             do {
                 try ensureEngineLocked()
                 player.play()
@@ -250,10 +233,8 @@ final class MomoAudio {
                 ended = false
                 keepAwakeLocked(true)
             } catch {
-                if eventsV1 {
-                    playing = false
-                    keepAwakeLocked(false)
-                }
+                playing = false
+                keepAwakeLocked(false)
                 return ["ok": false, "error": String(describing: error)]
             }
         } else {
@@ -314,10 +295,8 @@ final class MomoAudio {
 
         let wasPlaying = playing
         scheduleToken += 1
-        if eventsV1 {
-            waitingForEndV1 = false
-            needsScheduleV1 = false
-        }
+        waitingForEndV1 = false
+        needsScheduleV1 = false
         player.stop()
         loopStart = s
         loopEnd = e
@@ -349,17 +328,15 @@ final class MomoAudio {
         loopBuffer = nil
         loopLeadIn = 0
         scheduleLocked(pos)
-        if wasPlaying && (!eventsV1 || !ended) {
+        if wasPlaying && !ended {
             do {
                 try ensureEngineLocked()
                 player.play()
                 playing = true
                 keepAwakeLocked(true)
             } catch {
-                if eventsV1 {
-                    playing = false
-                    keepAwakeLocked(false)
-                }
+                playing = false
+                keepAwakeLocked(false)
                 return ["ok": false, "error": String(describing: error)]
             }
         }
@@ -367,11 +344,9 @@ final class MomoAudio {
     }
 
     private func stopLocked() -> [String: Any] {
-        if eventsV1 {
-            scheduleToken += 1
-            waitingForEndV1 = false
-            needsScheduleV1 = file != nil
-        }
+        scheduleToken += 1
+        waitingForEndV1 = false
+        needsScheduleV1 = file != nil
         player.stop()
         playing = false
         loopActive = false
@@ -385,10 +360,8 @@ final class MomoAudio {
     }
 
     private func shutdownLocked() {
-        if eventsV1 {
-            stoppedV1 = true
-            scheduleToken += 1
-        }
+        stoppedV1 = true
+        scheduleToken += 1
         player.stop()
         playing = false
         loopActive = false
@@ -397,13 +370,8 @@ final class MomoAudio {
         engine.stop()
     }
 
-    func load(path: String) -> [String: Any] {
-        state.sync { loadLocked(path) }
-    }
-
     private func v1SnapshotLocked(_ result: [String: Any]? = nil) -> [String: Any] {
         var snapshot = result ?? statusLocked()
-        snapshot.removeValue(forKey: "path")
         snapshot.removeValue(forKey: "ok")
         return snapshot
     }
@@ -546,122 +514,10 @@ final class MomoAudio {
         return 0
     }
 
-    func play() -> [String: Any] {
-        state.sync { playLocked() }
-    }
-
-    func pause() -> [String: Any] {
-        state.sync { pauseLocked() }
-    }
-
-    func seek(_ seconds: Double) -> [String: Any] {
-        state.sync { seekLocked(seconds) }
-    }
-
-    func setVolume(_ v: Double) -> [String: Any] {
-        state.sync { setVolumeLocked(v) }
-    }
-
-    func transform(rate: Double, key: Int) -> [String: Any] {
-        state.sync { transformLocked(rate: rate, key: key) }
-    }
-
-    func setLoop(start: Double, end: Double, from: Double?) -> [String: Any] {
-        state.sync { setLoopLocked(start: start, end: end, from: from) }
-    }
-
-    func clearLoop() -> [String: Any] {
-        state.sync { clearLoopLocked() }
-    }
-
-    func status() -> [String: Any] {
-        state.sync { statusLocked() }
-    }
-
-    func stop() -> [String: Any] {
-        state.sync { stopLocked() }
-    }
-
-    func shutdown() {
+    private func shutdown() {
         state.sync { shutdownLocked() }
     }
 }
 
-func emit(_ obj: [String: Any]) {
-    guard let data = try? JSONSerialization.data(withJSONObject: obj),
-          let text = String(data: data, encoding: .utf8) else { return }
-    print(text)
-    fflush(stdout)
-}
-
-let eventsV1 = CommandLine.arguments.dropFirst().first == "--events-v1"
-let audio = MomoAudio(eventsV1: eventsV1)
-if eventsV1 { exit(audio.runV1()) }
-
-if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "play" {
-    let load = audio.load(path: CommandLine.arguments[2])
-    emit(load)
-    if load["ok"] as? Bool == true {
-        emit(audio.play())
-        while true {
-            Thread.sleep(forTimeInterval: 0.25)
-            let st = audio.status()
-            if st["ended"] as? Bool == true {
-                emit(st)
-                break
-            }
-        }
-    }
-    audio.shutdown()
-    exit(0)
-}
-
-while let line = readLine() {
-    guard let data = line.data(using: .utf8),
-          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let cmd = obj["cmd"] as? String else {
-        emit(["ok": false, "error": "bad json"])
-        continue
-    }
-    let requestId = obj["id"] as? NSNumber
-    func reply(_ payload: [String: Any]) {
-        var out = payload
-        if let requestId { out["id"] = requestId }
-        emit(out)
-    }
-    switch cmd {
-    case "load":
-        guard let path = obj["path"] as? String else {
-            reply(["ok": false, "error": "missing path"]); continue
-        }
-        reply(audio.load(path: path))
-    case "play":
-        reply(audio.play())
-    case "pause":
-        reply(audio.pause())
-    case "seek":
-        reply(audio.seek((obj["seconds"] as? NSNumber)?.doubleValue ?? 0))
-    case "volume":
-        reply(audio.setVolume((obj["value"] as? NSNumber)?.doubleValue ?? 1))
-    case "transform":
-        reply(audio.transform(rate: (obj["rate"] as? NSNumber)?.doubleValue ?? 1,
-                              key: (obj["key"] as? NSNumber)?.intValue ?? 0))
-    case "loop":
-        reply(audio.setLoop(start: (obj["start"] as? NSNumber)?.doubleValue ?? 0,
-                            end: (obj["end"] as? NSNumber)?.doubleValue ?? 0,
-                            from: (obj["from"] as? NSNumber)?.doubleValue))
-    case "clear_loop":
-        reply(audio.clearLoop())
-    case "status":
-        reply(audio.status())
-    case "stop":
-        reply(audio.stop())
-    case "quit":
-        reply(audio.stop())
-        audio.shutdown()
-        exit(0)
-    default:
-        reply(["ok": false, "error": "unknown command"])
-    }
-}
-audio.shutdown()
+let audio = MomoAudio()
+exit(audio.runV1())

@@ -18,8 +18,10 @@ export function createPlaybackController({
 }) {
 const TICK_MS = 16;
 
+let pendingSeek=null;
 function snapshot(){
-  const songTime=audio ? Math.max(0, +audio.currentTime || 0) : 0;
+  const actualTime=audio ? Math.max(0, +audio.currentTime || 0) : 0;
+  const songTime=pendingSeek && pendingSeek.url===audio?.src ? pendingSeek.target : actualTime;
   const duration=audio ? Math.max(0, +audio.duration || 0) : 0;
   return {
     songTime,
@@ -70,6 +72,7 @@ async function seekSong(t){
   seekDepth++;
   const same=()=>seq===seekSeq && audio.src===url;
   const intentCurrent=()=>intentAtStart===intentSeq;
+  pendingSeek={seq,target,url};
   try{
     if(wantPlaying){
       internalPause=true;
@@ -115,8 +118,13 @@ async function seekSong(t){
     if(same()) seekFailed(e,false);
     return false;
   }finally{
+    if(pendingSeek?.seq===seq) pendingSeek=null;
     seekDepth--;
     if(seekDepth===0 && intentCurrent()) desiredPlaying=wantPlaying;
+    if(same()){
+      paintTransport?.();
+      if(shouldDrawWaveFrame()) drawWaveFrame?.();
+    }
   }
 }
 function play(){

@@ -61,7 +61,7 @@ player.lastRenderTime
 单句循环使用 `scheduleBuffer(.loops)`，  
 当前时间在循环区间内取模。
 
-v1 事件模式以前端收到的 `current` 快照为插值锚点，并限制跨睡眠/长暂停的外推；旧协议回退时仍在两次 `status` 之间插值。
+v1 事件协议以前端收到的 `current` 快照为插值锚点，并限制跨睡眠/长暂停的外推。
 
 ## 4. 状态归属
 
@@ -95,7 +95,7 @@ ProcessInfo activity
 
 ## 7. 事件化迁移
 
-v1 事件协议自 1.5.1 起默认启用。v1 回执、事件和显式 `status` 快照进入同一个按 `epoch`、`load_id`、`seq` 排序的状态 reducer；播放中的 v1 不再启动 100ms `status` 轮询，唤醒、事件重置和恢复仍通过 `status` 做快照校正。`play`、`pause`、`seeked` 和 `ended` 只由确认后的实际状态变化触发，用户播放意图与 helper 实际状态分开。设置 `MOMO_AUDIO_EVENTS=0` 可回退到旧协议和旧轮询。阶段边界及验收见[原生音频事件化实施方案](../implementation/原生音频事件化实施方案.md)。
+v1 事件协议是唯一原生音频协议。命令回执、事件和显式 `status` 快照进入同一个按 `epoch`、`load_id`、`seq` 排序的状态 reducer；播放中不执行高频 `status` 轮询，唤醒、事件重置和恢复仍通过显式 `status` 做快照校正。`play`、`pause`、`seeked` 和 `ended` 由确认后的实际状态变化触发，用户播放意图与 helper 实际状态分开。阶段边界及验收见[原生音频事件化实施方案](../implementation/原生音频事件化实施方案.md)。
 
 ## 8. 已删除
 

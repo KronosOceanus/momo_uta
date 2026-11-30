@@ -44,16 +44,23 @@ async function player(checkBridge) {
   };
   const calls = [];
   const requests = [];
+  let audioSeq = 0;
+  let audioLoadId = null;
   const context = vm.createContext({
     document, window, requestAnimationFrame() {},
     Event: class { constructor(type, opts={}) { this.type=type; Object.assign(this, opts); } },
-    setTimeout() {}, clearTimeout() {}, messages: [],
+    setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {}, messages: [],
     fetch(path, options) {
-      // native helper 在测试环境不存在；返回一个 paused 快照，不参与请求断言。
+      // 模拟 v1 原生音频回执和事件批次。
       if (path === '/api/native_audio') {
         const body = JSON.parse(options && options.body || '{}');
+        if (body.action === 'events') return Promise.resolve({ok: true,
+          json: async () => ({ok: true, epoch: 'test', reset: false, events: [], cursor: audioSeq})});
+        const seq = ++audioSeq;
+        if (body.action === 'load') audioLoadId = seq;
+        const ipc = {v: 1, epoch: 'test', seq, load_id: audioLoadId};
         return Promise.resolve({ok: true,
-          json: async () => ({ok: true, state: 'paused',
+          json: async () => ({ok: true, ipc, state: 'paused',
             current: body.action === 'seek' ? (body.seconds || 0) : 0,
             duration: 10, volume: 1, rate: 1, pitch: 0, loop: false, ended: false})});
       }
@@ -946,14 +953,18 @@ test('shuffle plays every song once before reshuffling', async () => {
 
 test('next/prev line clamps at first and last', async () => {
   const p = await player();
-  p.run(`viewed.lines=[{t:1,text:'一'},{t:2,text:'二'},{t:3,text:'三'}]; viewed.mode='normal'; audio._dur=10;`);
-  const at = t => p.run(`audio.currentTime=${t}; nextIdx(1)`);
-  assert.equal(at(0), 0);      // before first -> first
-  assert.equal(p.run('audio.currentTime=0; nextIdx(-1)'), 0);
-  assert.equal(at(1), 1);
-  assert.equal(p.run('audio.currentTime=1; nextIdx(-1)'), 0);
-  assert.equal(at(3.5), 2);    // after/at last -> last
-  assert.equal(p.run('audio.currentTime=3.5; nextIdx(-1)'), 1);
+  p.run(`viewed.lines=[{t:1,text:'一'},{t:2,text:'二'},{t:3,text:'三'}]; viewed.mode='normal'; audio.src='/audio/a';`);
+  await p.run('audio.preload()');
+  const at = async (time, direction) => {
+    await p.run(`audio.seek(${time})`);
+    return p.run(`nextIdx(${direction})`);
+  };
+  assert.equal(await at(0, 1), 0);
+  assert.equal(await at(0, -1), 0);
+  assert.equal(await at(1, 1), 1);
+  assert.equal(await at(1, -1), 0);
+  assert.equal(await at(3.5, 1), 2);
+  assert.equal(await at(3.5, -1), 1);
 });
 
 test('second-row target changes audio without changing viewed song', async () => {
@@ -994,8 +1005,8 @@ test('second-row follows view only when viewing the playing song', async () => {
 test('transport seek works while viewing another song', async () => {
   const p = await player();
   p.run(`viewed.song={idx:'1',uid:'b',title:'B',artist:'x',lines:[]};
-         playing.uid='a'; audio._duration=10; audio._ready=4;
-         audio._url='/audio/a';`);
+         playing.uid='a'; audio.src='/audio/a';`);
+  await p.run('audio.preload()');
   await p.run('controller.seekSong(5)');
   assert.equal(p.run('audio.currentTime'), 5);
   assert.equal(p.run('viewed.song.uid'), 'b');

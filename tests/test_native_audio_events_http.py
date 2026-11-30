@@ -1,6 +1,5 @@
-"""Loopback checks for the opt-in native audio event observer."""
+"""Loopback checks for the native audio event observer."""
 import json
-import os
 import shlex
 import sys
 import tempfile
@@ -28,7 +27,6 @@ class NativeAudioEventsHTTPTest(unittest.TestCase):
 
     def setUp(self):
         AUDIO._stop()
-        self.enterContext(patch.dict(os.environ, {"MOMO_AUDIO_EVENTS": "1"}))
         self.addCleanup(AUDIO._stop)
 
     def post(self, payload, *, token=TOKEN, origin=None, host=None):
@@ -59,15 +57,12 @@ class NativeAudioEventsHTTPTest(unittest.TestCase):
                                        "events": [], "cursor": 0})
             helper.assert_not_called()
 
-    def test_bad_cursor_and_disabled_observer_do_not_launch_helper(self):
+    def test_bad_cursor_does_not_launch_helper(self):
         with patch.object(AUDIO, "_helper_path") as helper:
             for fields in ({"epoch": "test"}, {"epoch": "test", "after": True},
                            {"epoch": "test", "after": -1}, {"epoch": 1, "after": 0}):
                 status, payload = self.post({"action": "events", **fields})
                 self.assertEqual((status, payload["kind"]), (400, "invalid_cursor"))
-            with patch.dict(os.environ, {"MOMO_AUDIO_EVENTS": "0"}):
-                status, payload = self.post({"action": "events", "epoch": "test", "after": 0})
-                self.assertEqual((status, payload["kind"]), (400, "events_disabled"))
             helper.assert_not_called()
 
     def test_reply_and_events_are_distinct_and_do_not_return_local_paths(self):
@@ -81,7 +76,7 @@ class NativeAudioEventsHTTPTest(unittest.TestCase):
 import json
 import sys
 
-assert sys.argv[1:] == ["--events-v1"]
+assert sys.argv[1:] == []
 seq = 0
 load_id = None
 snapshot = dict(state="paused", current=0, duration=10, volume=1, rate=1, pitch=0,
