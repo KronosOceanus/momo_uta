@@ -68,17 +68,7 @@
   - 自动匹配和手动 pick 使用同一套校验
 
 
-#### 5. LRC 文件编码自动检测
-
-- 状态：⬜ 未做
-- 优先级：高
-- 现状：`pick_lrc_text` 固定用 `utf-8, errors="ignore"`；非 UTF-8 的 LRC 会静默丢字。
-- 目标：识别并正确解码 UTF-8 / UTF-8 BOM / UTF-16 LE/BE / GB18030 / Big5 / CP932 / EUC-JP / EUC-KR。
-- 参考：`Downloads/LRC-Editor-main` 的 `TextEncodingDetector.java`。
-- 注意：无法确定编码时要明确提示，不能继续静默 ignore。
-- 验收：中文 GBK、日文 Shift-JIS、EUC-JP 的 LRC 导入后正文不乱码。
-
-#### 6. 多时间戳粘贴
+#### 5. 多时间戳粘贴
 
 - 状态：⬜ 未做
 - 优先级：中
@@ -90,7 +80,7 @@
   - 无时间戳行仍保持 `t=null`。
   - 展开后仍做时间顺序校验和撤销快照。
 
-#### 7. LRC 批量编辑增强
+#### 6. LRC 批量编辑增强
 
 - 状态：⬜ 未做
 - 优先级：中
