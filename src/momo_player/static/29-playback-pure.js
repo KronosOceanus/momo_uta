@@ -15,5 +15,7 @@ function speedLabel(speed){
 function keyLabel(key){
   return key ? (key > 0 ? '+' + key : String(key)) : '原调';
 }
-Object.assign(NH, {SPEED_VALUES, normalizeSpeed, speedLabel, keyLabel});
+const PLAY_MODE_ORDER = ['list', 'one', 'shuffle'];
+const PLAY_MODE_LABEL = {list: '列表循环', one: '单曲循环', shuffle: '随机播放'};
+Object.assign(NH, {SPEED_VALUES, normalizeSpeed, speedLabel, keyLabel, PLAY_MODE_ORDER, PLAY_MODE_LABEL});
 })();
