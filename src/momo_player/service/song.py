@@ -16,9 +16,9 @@ from ..core import fsio as FS
 from ..core import lyrics as LY
 from ..core import song_meta as META
 from ..core import vocals as VOC
-from ..core.annotation import (AN,  # noqa: F401
-                               annotate_line_with_notes, annotate_line_with_token_overrides,
-                               ruby_html, segs_of, strip_paren_ruby, words_html_of)
+from ..core.annotation import (annotate_line_with_notes,
+                               annotate_line_with_token_overrides,
+                               segs_of)
 from ..core.lrc_doc import (new_line_id, new_token_ids, tokens_with_spans,
                             METADATA, is_metadata_text)
 
@@ -48,14 +48,23 @@ def persist_cache(item: dict, expected_version: str | None = None) -> dict:
     if doc.get("kind") == "nhlrc":
         return {"ok": True, "already": True, "version": doc.get("version"),
                 "uid": item.get("uid")}
-    rows = doc.get("body_rows") or doc.get("lines") or []
+    rows = doc.get("rows") or []
     if not any((ln.get("text") or "").strip() for ln in rows):
         return {"ok": False, "error": "没有可保存的歌词", "uid": item.get("uid")}
     if expected_version is None:
         expected_version = doc.get("version")
-    res = save_lyrics(item, rows, "align", expected_version=expected_version,
-                      trans_lang=doc.get("trans_lang") or "zh")
+    res = LRC.save_rows(item["file"], rows, uid=item.get("uid"),
+                        title=item["title"], artist=item.get("artist", ""),
+                        expected_version=expected_version,
+                        trans_lang=doc.get("trans_lang") or "zh")
     if res.get("ok"):
+        try:
+            LIB.refresh(item.get("uid"), flush=False)
+            res["refresh_ok"] = True
+        except Exception as e:
+            diag.log("library", f"缓存落盘后刷新失败 uid={item.get('uid')}: {e}")
+            res["refresh_ok"] = False
+            res["refresh_error"] = str(e)
         res["already"] = False
         res["uid"] = item.get("uid")
     return res
@@ -330,9 +339,8 @@ def _resolve_save_ids(body_rows, ann, old, old_map, reuse, line_ids, token_ids):
 
 def _reset_v2(item: dict, expected_version=None) -> dict | None:
     """v2 重置读音：保留 rows 顺序/metadata/空行/译文，只重建 token。"""
-    doc = LRC.load_rows(item["file"], item.get("uid"),
-                        item["title"], item.get("artist", ""))
-    if not doc.get("ok") or doc.get("model") != 2:
+    doc, _has_lines = load_lyrics(item)
+    if not doc.get("ok") or doc.get("disabled"):
         return None
     rows = doc.get("rows") or []
     for row in rows:
@@ -461,10 +469,11 @@ def _credit_lines(rows: list[dict]) -> list[dict]:
     return out
 
 
-def _nhlrc_payload(item: dict, idx, uid, rows_doc: dict) -> dict:
+def _rows_payload(item: dict, idx, uid, doc: dict) -> dict:
+    """唯一载荷投影：所有本地文档都先成为 rows。"""
     from .lyric_document import playable_rows
-    rows = rows_doc.get("rows") or []
-    base = _payload_base(item, idx, uid, {"version": rows_doc.get("version")})
+    rows = doc.get("rows") or []
+    base = _payload_base(item, idx, uid, {"version": doc.get("version")})
     lines = []
     for row in playable_rows(rows):
         text = row.get("text") or ""
@@ -475,11 +484,10 @@ def _nhlrc_payload(item: dict, idx, uid, rows_doc: dict) -> dict:
                        "lid": row.get("lid"), "trans": row.get("trans") or ""})
         lines.append(fields)
     item["has_lyric"] = bool(lines)
-    # 有 nhlrc 文档就已经是权威结果；metadata/blank-only 是“明确无歌词”，
-    # 不再触发懒匹配。
-    has_doc = bool(rows_doc.get("exists"))
+    has_doc = bool(doc.get("exists"))
     return {**base, "pending": (not lines) and not has_doc, "lines": lines,
-            "credits": _credit_lines(rows), "nhlrc": True, "disabled": False}
+            "credits": _credit_lines(rows), "nhlrc": doc.get("kind") == "nhlrc",
+            "disabled": False}
 
 
 def song_payload(ref, _item=None) -> dict:
@@ -488,136 +496,78 @@ def song_payload(ref, _item=None) -> dict:
         raise KeyError("没有这首歌")
     uid = item.get("uid")
     idx = LIB.idx_for(uid or ref)
-    from . import lyric_document as LD
-    rows_doc = LD.load_rows(uid)
-    if rows_doc.get("ok") and rows_doc.get("model") == 2:
-        return _nhlrc_payload(item, idx, uid, rows_doc)
-    doc, has_lines = load_lyrics(item)
+    doc, _has_lines = load_lyrics(item)
+    if not doc.get("ok"):
+        raise KeyError(doc.get("error") or "没有歌词")
     base = _payload_base(item, idx, uid, doc)
     if doc.get("disabled"):
         item["has_lyric"] = False
         return {**base, "pending": False, "disabled": True,
                 "lines": [], "nhlrc": False}
-    if not has_lines:
-        item["has_lyric"] = False
-        return {**base, "pending": True, "disabled": False, "lines": [],
-                "match_status": item.get("match_status") or "",
-                "nhlrc": doc.get("kind") == "nhlrc"}
-    item["has_lyric"] = True
-    credits = []
-    for row in (doc.get("body_rows") or []):
-        text = row.get("text") or ""
-        if is_metadata_text(text) and not METADATA.fullmatch(text.strip()):
-            credits.append({"text": text, "t": row.get("t")})
-    lines = doc["lines"]
-    stored = doc.get("annotations") or {}
-    for li, ln in enumerate(lines):
-        if not ln["text"]:
-            ln["ruby"], ln["rm"], ln["ky"] = "", "", ""
-            continue
-        fields = ANN_CACHE.line_fields(ln["text"], stored.get(li))
-        ln.update(fields)
-        ln["raw"] = ln["text"]
-        ln["trans"] = ((doc.get("translations") or {}).get(li) or "")
-    return {**base, "pending": False, "lines": lines, "credits": credits,
-            "nhlrc": doc.get("kind") == "nhlrc", "disabled": False}
+    payload = _rows_payload(item, idx, uid, doc)
+    if not payload.get("lines"):
+        payload["match_status"] = item.get("match_status") or ""
+    return payload
 
 
 def edit_line(uid, li, start, reading, lid=None, expected_version=None):
-    """改一处的读音：v2 用 lid/tid，旧文档走原路径。"""
+    """改一处的读音：所有文档先加载成 rows，再写回 V2。"""
     item = LIB.resolve(uid)
     if not item or not reading:
         return None
-    from . import lyric_document as LD
-    v2 = LD.load_rows(uid)
-    if v2.get("ok") and v2.get("model") == 2:
-        rows = v2.get("rows") or []
-        if lid:
-            row = next((r for r in rows
-                        if r.get("kind") == "lyric" and r.get("lid") == lid), None)
-            if not row:
-                return None
-        else:
-            items = LD.playable_rows(rows)
-            if not (0 <= li < len(items)):
-                return None
-            row = items[li]
-        token = next((t for t in (row.get("tokens") or [])
-                      if int(t.get("start", -1)) == int(start)), None)
-        if not token:
-            # 新导入/未注音的 v2 还没有 token：按 start 现算一次并落 token。
-            from ..core.lrc_doc import utf16_to_cp
-            r = annotate_line_with_notes(row.get("text") or "",
-                                         extra_start=utf16_to_cp(row.get("text") or "", start),
-                                         extra_reading=reading)
-            segs = segs_of(r)
-            tids = new_token_ids(len(segs))
-            row["tokens"] = tokens_with_spans(segs, tids, row.get("text") or "")
-            saved = LRC.save_rows(item["file"], rows, uid=item.get("uid"),
-                                  title=item["title"], artist=item.get("artist", ""),
-                                  expected_version=(expected_version
-                                                    if expected_version is not None
-                                                    else v2.get("version")),
-                                  trans_lang=v2.get("trans_lang") or "zh")
-            if not saved.get("ok"):
-                return None
-            try:
-                LIB.refresh(item.get("uid"), flush=False)
-            except Exception as e:
-                diag.log("library", f"v2 改读音后刷新失败 uid={item.get('uid')}: {e}")
-            return {"line": li, "lid": row.get("lid"),
-                    "ruby": ruby_html(r),
-                    "rm": r.get("romaji", {}).get("text", ""),
-                    "ky": r.get("keys", {}).get("text", ""),
-                    "rmH": words_html_of(r, "romaji"),
-                    "kyH": words_html_of(r, "keys"),
-                    "version": saved.get("version")}
-        res = LD.edit_reading(uid, row.get("lid"), token.get("tid"), reading,
-                              expected_version=(expected_version
-                                                if expected_version is not None
-                                                else v2.get("version")))
-        if not res.get("ok"):
-            return None
-        again = LD.load_rows(uid)
-        if not again.get("ok"):
-            return None
-        target = next((r for r in (again.get("rows") or [])
-                       if r.get("kind") == "lyric" and r.get("lid") == row.get("lid")), None)
-        if not target:
-            return None
-        segs = [[t.get("base", ""), t.get("ruby"), t.get("level")]
-                for t in (target.get("tokens") or [])]
-        fields = ANN_CACHE.line_fields(target.get("text") or "", segs or None)
-        return {"line": li, "lid": row.get("lid"), "tid": token.get("tid"),
-                "ruby": fields.get("ruby", ""),
-                "rm": fields.get("rm", ""), "ky": fields.get("ky", ""),
-                "rmH": fields.get("rmH", ""), "kyH": fields.get("kyH", ""),
-                "version": again.get("version")}
-    with LRC.LOCK, FS.locked(LRC.lock_path()):
-        doc = LRC.load(item["file"], item.get("uid"), item["title"], item.get("artist", ""))
-        lines = doc["lines"]
-        if not (0 <= li < len(lines)) or not (lines[li].get("text") or "").strip():
-            return None
-        text = lines[li]["text"]
+    from ..core.lyric_rows import playable as playable_rows
+    doc, _has_lines = load_lyrics(item)
+    if not doc.get("ok") or doc.get("disabled"):
+        return None
+    rows = doc.get("rows") or []
+    if lid:
+        row = next((r for r in rows
+                    if r.get("kind") == "lyric" and r.get("lid") == lid), None)
+    else:
+        items = playable_rows(rows)
+        row = items[li] if 0 <= li < len(items) else None
+    if not row:
+        return None
+    text = row.get("text") or ""
+    if not text.strip():
+        return None
+    token = next((t for t in (row.get("tokens") or [])
+                  if int(t.get("start", -1)) == int(start)), None)
+    if token:
+        token["ruby"] = reading
+        token["level"] = "A"
+    else:
+        # 新导入/未注音的 rows 还没有 token：按 start 现算一次并落 token。
         from ..core.lrc_doc import utf16_to_cp
-        start_cp = utf16_to_cp(text, start)
-        clean, _ = strip_paren_ruby(text)
-        base = AN.annotate(clean)
-        seg = next((x for x in base["lines"][0]["segments"] if x["start"] == start_cp), None)
-        if not seg:
-            return None
-        ann = dict(doc.get("annotations") or {})
-        r = annotate_line_with_notes(text, stored=ann.get(li),
-                                     extra_start=start_cp, extra_reading=reading)
-        ann[li] = segs_of(r)
-        body_rows = doc.get("body_rows") or lines
-        res = save_lyrics(item, body_rows, "annotated", ann)
-        if not res.get("ok"):
-            return None
-    return {"line": li, "ruby": ruby_html(r), "rm": r.get("romaji", {}).get("text", ""),
-            "ky": r.get("keys", {}).get("text", ""),
-            "rmH": words_html_of(r, "romaji"), "kyH": words_html_of(r, "keys"),
-            "version": res.get("version")}
+        r = annotate_line_with_notes(text, extra_start=utf16_to_cp(text, start),
+                                     extra_reading=reading)
+        segs = segs_of(r)
+        tids = new_token_ids(len(segs))
+        row["tokens"] = tokens_with_spans(segs, tids, text)
+        # 按 start 找回刚才新增的 token，返回给前端。
+        token = next((t for t in row["tokens"]
+                      if int(t.get("start", -1)) == int(start)), None)
+    saved = LRC.save_rows(item["file"], rows, uid=item.get("uid"),
+                          title=item["title"], artist=item.get("artist", ""),
+                          expected_version=(expected_version
+                                            if expected_version is not None
+                                            else doc.get("version")),
+                          trans_lang=doc.get("trans_lang") or "zh")
+    if not saved.get("ok"):
+        return None
+    try:
+        LIB.refresh(item.get("uid"), flush=False)
+    except Exception as e:
+        diag.log("library", f"v2 改读音后刷新失败 uid={item.get('uid')}: {e}")
+    segs = [[t.get("base", ""), t.get("ruby"), t.get("level")]
+            for t in (row.get("tokens") or [])]
+    fields = ANN_CACHE.line_fields(text, segs or None)
+    return {"line": li, "lid": row.get("lid"),
+            "tid": token.get("tid") if token else None,
+            "ruby": fields.get("ruby", ""),
+            "rm": fields.get("rm", ""), "ky": fields.get("ky", ""),
+            "rmH": fields.get("rmH", ""), "kyH": fields.get("kyH", ""),
+            "version": saved.get("version")}
 
 
 def rematch(ref, duration):
@@ -671,9 +621,17 @@ def pick(uid, song_id, expected_version=None) -> dict:
     trans = DOC.translations_from_lrc(hit.get("tlyric") or "", DOC.parse(lrc))
     # 重写当前歌曲的 nhlrc 正文（备份旧文件），旧读音不保留
     try:
-        res = save_lyrics(item, mode="replace", text=lrc,
-                          compact_translations=trans,
-                          expected_version=expected_version)
+        res = LRC.import_text(item["file"], lrc, item.get("uid"),
+                              item["title"], item.get("artist", ""),
+                              expected_version=expected_version,
+                              translations=trans)
+        if res.get("ok"):
+            try:
+                LIB.refresh(item.get("uid"), flush=False)
+                res["refresh_ok"] = True
+            except Exception as e:
+                res["refresh_ok"] = False
+                res["refresh_error"] = str(e)
     except Exception as e:
         return {"ok": False, "error": "写歌词失败：" + str(e)}
     if not res.get("ok"):

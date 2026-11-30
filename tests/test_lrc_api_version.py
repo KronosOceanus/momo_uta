@@ -41,7 +41,7 @@ class TestLrcApiVersion(unittest.TestCase):
     def test_import_lrc_without_version_is_allowed_for_new_document(self):
         with patch.object(SVC_LRC.LIB, "resolve", return_value=self.item), \
              patch.object(SVC_LRC.LRC, "current_version", return_value=None), \
-             patch.object(SVC_LRC, "save_lyrics", return_value={"ok": True}) as save:
+             patch.object(SVC_LRC.LRC, "import_text", return_value={"ok": True}) as save:
             res = SVC_LRC.lrc_action({"action": "import_lrc", "uid": "u0", "text": "x"})
         self.assertTrue(res["ok"])
         save.assert_called_once()

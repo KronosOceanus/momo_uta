@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from ..core import library as LIB
 from ..core import lrc_files as LRC
-from ..core.lrc_doc import is_metadata_text, tokens_with_spans
 from . import lyric_document as LD
 from .song import load_lyrics, persist_cache, save_lyrics
 
@@ -19,49 +18,13 @@ def lrc_action(req):
         return {"ok": False, "error": "没有这首歌"}
     uid, title, artist = item.get("uid"), item["title"], item.get("artist", "")
     if act == "load":
-        rows_doc = LD.load_rows(uid)
-        rows_extra = None
-        if rows_doc.get("ok") and rows_doc.get("model") == 2:
-            rows_extra = rows_doc.get("rows") or []
-            doc = LRC.doc_from_rows(rows_extra, rows_doc.get("version") or "",
-                                    str(rows_doc.get("path") or ""),
-                                    trans_lang=rows_doc.get("trans_lang") or "zh")
-            has_lines = bool(doc.get("lines"))
-        else:
-            doc, has_lines = load_lyrics(item)
-        trans = doc.get("translations") or {}
-        ann = doc.get("annotations") or {}
-        lids = doc.get("line_ids") or {}
-        tids = doc.get("token_ids") or {}
-        compact = doc.get("lines") or []
-        body_rows = doc.get("body_rows") or compact
-        body_to_lyric = {}
-        lyric = 0
-        for bi, ln in enumerate(body_rows):
-            text = (ln.get("text") or "").strip()
-            if not text:
-                continue
-            # timed credit 也是 metadata，不能占 compact lyric 下标；
-            # 否则 cache/旧文档的翻译会整体错位。
-            if ln.get("kind") == "metadata" or is_metadata_text(text):
-                continue
-            body_to_lyric[bi] = lyric
-            lyric += 1
-        lines = []
-        for bi, ln in enumerate(body_rows):
-            li = body_to_lyric.get(bi)
-            row = {**ln, "trans": trans.get(li, "") if li is not None else ""}
-            if li is not None and lids.get(li):
-                row["lid"] = lids[li]
-            if li is not None:
-                tokens = tokens_with_spans(ann.get(li), tids.get(li), ln.get("text") or "")
-                if tokens:
-                    row["tokens"] = tokens
-            lines.append(row)
-        out = {**doc, "lines": lines, "body_rows": lines,
-               "pending": not has_lines and not doc.get("disabled")}
-        if rows_extra is not None:
-            out.update({"model": 2, "rows": rows_extra})
+        doc, has_lines = load_lyrics(item)
+        if not doc.get("ok"):
+            return doc
+        rows = doc.get("rows") or []
+        # 编辑器只认 rows；lines/body_rows 仅作为旧调用方的别名。
+        out = {**doc, "rows": rows, "model": 2, "lines": rows,
+               "body_rows": rows, "pending": not has_lines and not doc.get("disabled")}
         return out
     if act in WRITE_ACTIONS and not req.get("version"):
         current = LRC.current_version(item["file"], uid, title, artist)
@@ -121,8 +84,16 @@ def lrc_action(req):
         text = str(req.get("text") or "")
         if not text.strip():
             return {"ok": False, "error": "文件是空的"}
-        return save_lyrics(item, mode="replace", text=text,
-                           expected_version=req.get("version"))
+        res = LRC.import_text(item["file"], text, uid, title, artist,
+                              expected_version=req.get("version"))
+        if res.get("ok"):
+            try:
+                LIB.refresh(item.get("uid"), flush=False)
+                res["refresh_ok"] = True
+            except Exception as e:
+                res["refresh_ok"] = False
+                res["refresh_error"] = str(e)
+        return res
     if act == "save":
         lines = req.get("lines") or []
         if not lines:

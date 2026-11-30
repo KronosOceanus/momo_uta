@@ -295,6 +295,7 @@ def _doc_from_v2_rows(rows: list[dict], path: Path, version: str,
             translations[li] = row["trans"]
     return {"ok": True, "exists": True, "from_cache": False,
             "path": str(path), "kind": "nhlrc", "source": source,
+            "rows": rows, "model": 2,
             "text": body_text_of(rows), "lines": lines,
             "body_rows": body_rows, "metadata": metadata,
             "annotations": annotations, "line_ids": line_ids,
@@ -370,6 +371,7 @@ def load(audio: str | Path, uid: str | None = None,
     if disabled:
         return {"ok": True, "exists": True, "from_cache": False,
                 "path": str(path), "kind": "nhlrc", "source": "disabled",
+                "rows": [], "model": 0,
                 "text": "", "lines": [], "body_rows": [], "metadata": [],
                 "annotations": {}, "line_ids": {}, "token_ids": {},
                 "translations": {}, "trans_lang": "zh",
@@ -378,8 +380,12 @@ def load(audio: str | Path, uid: str | None = None,
     lines, metadata, body_rows = _parse_rows(body)
     translations = (translations_from_lrc((hit or {}).get("tlyric") or "", lines)
                     if from_cache else {})
+    rows = plain_lrc_rows(body, annotate=False)
+    if from_cache and (hit or {}).get("tlyric"):
+        attach_translations(rows, (hit or {}).get("tlyric") or "")
     return {"ok": True, "exists": kind != "cache", "from_cache": from_cache,
             "path": str(path), "kind": kind, "source": source, "text": body,
+            "rows": rows, "model": 2,
             "lines": lines, "body_rows": body_rows, "metadata": metadata,
             "annotations": {}, "line_ids": {}, "token_ids": {},
             "translations": translations,
@@ -615,8 +621,28 @@ def _body_to_lyric(lines) -> dict[int, int]:
     return out
 
 
-def plain_lrc_rows(text: str) -> list[dict]:
-    """外部普通 LRC → v2 rows；不读取任何 nhlrc 尾部。"""
+def attach_translations(rows: list[dict], trans_text: str) -> None:
+    """把 tlyric 按时间对齐到 rows；metadata / blank 不占下标。"""
+    lyric_rows = [row for row in rows
+                  if row.get("kind") == "lyric"
+                  and row.get("t") is not None
+                  and str(row.get("text") or "").strip()]
+    if not lyric_rows or not (trans_text or "").strip():
+        return
+    trans = translations_from_lrc(
+        trans_text, [{"t": row.get("t"), "text": row.get("text") or ""}
+                     for row in lyric_rows])
+    for li, text in trans.items():
+        if 0 <= li < len(lyric_rows):
+            lyric_rows[li]["trans"] = text
+
+
+def plain_lrc_rows(text: str, annotate: bool = True) -> list[dict]:
+    """外部普通 LRC → v2 rows；不读取任何 nhlrc 尾部。
+
+    annotate=False 用于读取缓存/旧文件：先保留纯文本 rows，
+    由显示层按需注音，避免一次加载为整首歌生成 token。
+    """
     body, _tail = _split_nhlrc(text)
     _lines, metadata, body_rows = _parse_rows(body)
     # 网易云等来源会带“空文本 + 时间倒序”的占位行；只清这一类，
@@ -635,7 +661,8 @@ def plain_lrc_rows(text: str) -> list[dict]:
     body_to_lyric = _body_to_lyric(body_rows)
     meta_body = _metadata_for_body(metadata, body_to_lyric, len(body_rows))
     rows = _rows_from_body(body_rows, meta_body, {}, {}, {}, {})
-    _annotate_missing_tokens(rows)
+    if annotate:
+        _annotate_missing_tokens(rows)
     return rows
 
 

@@ -61,3 +61,25 @@ class TestPayloadTranslation(unittest.TestCase):
                         "title": "曲", "artist": "歌手"}
                 d = SONG.song_payload(None, item)
                 self.assertEqual(d["lines"][0]["trans"], "你")
+
+
+class TestCacheTimedCreditAlignment(unittest.TestCase):
+    def test_cache_rows_align_translation_after_timed_credits(self):
+        from momo_player.core import lyrics as LY
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(LRF, "LYRICS", Path(tmp) / "lyrics"), \
+                 patch.object(LY, "get_lrc", return_value={
+                     "lrc": ("[00:00.00]作词 : A\n"
+                             "[00:01.00]作曲 : B\n"
+                             "[00:17.27]Wake up\n"
+                             "[00:18.95]Struggle\n"),
+                     "tlyric": ("[00:17.27]唤醒\n"
+                                "[00:18.95]挣扎\n")}):
+                doc = LRF.load(Path(tmp) / "曲.mp3", "u1", "曲", "歌手")
+                rows = doc["rows"]
+                self.assertEqual([r["kind"] for r in rows],
+                                 ["metadata", "metadata", "lyric", "lyric"])
+                self.assertEqual(rows[0].get("trans", ""), "")
+                self.assertEqual(rows[1].get("trans", ""), "")
+                self.assertEqual(rows[2]["trans"], "唤醒")
+                self.assertEqual(rows[3]["trans"], "挣扎")

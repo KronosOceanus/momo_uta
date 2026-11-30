@@ -11,14 +11,16 @@ class TestLrcTranslationAlignment(unittest.TestCase):
                 "key": "k"}
         doc = {
             "ok": True, "exists": False, "kind": "lrc", "text": "",
+            "rows": [
+                {"kind": "metadata", "t": 0.0, "text": "作词 : A"},
+                {"kind": "metadata", "t": 1.0, "text": "作曲 : B"},
+                {"kind": "lyric", "t": 17.27, "text": "Wake up",
+                 "lid": "l1", "tokens": [], "trans": "唤醒"},
+                {"kind": "lyric", "t": 18.95, "text": "Struggle",
+                 "lid": "l2", "tokens": [], "trans": "挣扎"},
+            ],
             "lines": [{"t": 17.27, "text": "Wake up"},
                       {"t": 18.95, "text": "Struggle"}],
-            "body_rows": [
-                {"t": 0.0, "text": "作词 : A"},
-                {"t": 1.0, "text": "作曲 : B"},
-                {"t": 17.27, "text": "Wake up"},
-                {"t": 18.95, "text": "Struggle"},
-            ],
             "translations": {0: "唤醒", 1: "挣扎"},
             "annotations": {}, "line_ids": {}, "token_ids": {},
             "metadata": [], "disabled": False,
@@ -28,7 +30,7 @@ class TestLrcTranslationAlignment(unittest.TestCase):
              patch.object(SVC_LRC, "load_lyrics", return_value=(doc, True)):
             res = SVC_LRC.lrc_action({"action": "load", "uid": "u0"})
         rows = res["lines"]
-        self.assertEqual(rows[0]["trans"], "")
-        self.assertEqual(rows[1]["trans"], "")
+        self.assertEqual(rows[0].get("trans", ""), "")
+        self.assertEqual(rows[1].get("trans", ""), "")
         self.assertEqual(rows[2]["trans"], "唤醒")
         self.assertEqual(rows[3]["trans"], "挣扎")
