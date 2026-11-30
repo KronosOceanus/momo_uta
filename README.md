@@ -122,22 +122,22 @@ seek / 进度 / 波形仍按原曲时间
 
 ```text
 docs/architecture.md          分层、数据归属、模块边界
-docs/topics/nhlrc.md          歌词文件格式
-docs/topics/cache.md          缓存与持久化
-docs/topics/fingerprint.md    音频指纹
-docs/topics/lyrics-matching.md 歌词匹配
-docs/topics/player-state.md   播放器状态
-docs/topics/lrc-editor.md     LRC 编辑器
-docs/topics/snapshot.md       歌词快照与备份
-docs/topics/audio.md          音频引擎
-docs/topics/vocals-jobs.md    人声与 job
-docs/topics/library.md        曲库、歌单、导入
-docs/topics/http-api.md       本机 HTTP API
-docs/topics/development.md    开发与测试
-docs/topics/packaging.md      打包
+docs/reference/nhlrc.md          歌词文件格式
+docs/reference/cache.md          缓存与持久化
+docs/reference/fingerprint.md    音频指纹
+docs/reference/lyrics-matching.md 歌词匹配
+docs/reference/player-state.md   播放器状态
+docs/reference/lrc-editor.md     LRC 编辑器
+docs/reference/snapshot.md       歌词快照与备份
+docs/reference/audio.md          音频引擎
+docs/reference/vocals-jobs.md    人声与 job
+docs/reference/library.md        曲库、歌单、导入
+docs/reference/http-api.md       本机 HTTP API
+docs/reference/development.md    开发与测试
+docs/reference/packaging.md      打包
 CHANGELOG.md                    版本记录
 THIRD_PARTY_NOTICES.md          第三方许可证
-docs/topics/歌词数据模型.md     单一行模型
-docs/项目整理/代码架构审计-2026-11-29.md  代码/架构审计
+docs/reference/歌词数据模型.md     单一行模型
+docs/historical/audits/代码架构审计-2026-11-29.md  代码/架构审计
 docs/TODO.md                    长期优化方向
 ```

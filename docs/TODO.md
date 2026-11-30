@@ -113,8 +113,8 @@
 
 - 状态：✅ 已完成（`refactor/v2-only`）
 - 优先级：高
-- 计划：[V2-only 迁移计划](项目整理/V2-only迁移计划-2026-11-30.md)
-- 审计：[V2-only 删除审计](项目整理/V2-only删除审计-2026-11-30.md)
+- 计划：[V2-only 迁移计划](historical/audits/V2-only迁移计划-2026-11-30.md)
+- 审计：[V2-only 删除审计](historical/audits/V2-only删除审计-2026-11-30.md)
 - 现状：
   - V2 rows
   - compact lines
@@ -139,7 +139,7 @@
 ### 2. 前端模块边界
 
 - 状态：✅ 已完成（v1.5.0）
-- 计划/记录：[前端模块化实施记录](项目整理/前端模块化实施记录.md)
+- 计划/记录：[前端模块化实施记录](implementation/前端模块化实施记录.md)
 - 当前：
   - 唯一 ESM 入口 `app.js`
   - 功能 owner + workflows + platform ports

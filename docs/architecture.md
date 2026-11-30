@@ -614,21 +614,21 @@ check_js.py
 本文只保留边界。字段、流程和实现细节看各专题：
 
 ```text
-topics/歌词数据模型.md     单一行模型设计
-topics/nhlrc.md            歌词文件格式
-topics/nhlrc-token-ids.md  行/token 身份升级
-topics/cache.md            缓存/持久化
-topics/fingerprint.md      音频指纹与 uid
-topics/lyrics-matching.md  歌词搜索/过滤/配对
-topics/player-state.md     查看/播放/编辑状态
-topics/lrc-editor.md       LRC 编辑与保存
-topics/snapshot.md         歌词快照与备份
-topics/audio.md            Swift native 播放
-topics/vocals-jobs.md      人声任务与 job
-topics/library.md          曲库/歌单/导入
-topics/http-api.md         本机 HTTP API
-topics/development.md      开发/测试/检查器
-topics/packaging.md        打包
+reference/歌词数据模型.md     单一行模型设计
+reference/nhlrc.md            歌词文件格式
+reference/nhlrc-token-ids.md  行/token 身份升级
+reference/cache.md            缓存/持久化
+reference/fingerprint.md      音频指纹与 uid
+reference/lyrics-matching.md  歌词搜索/过滤/配对
+reference/player-state.md     查看/播放/编辑状态
+reference/lrc-editor.md       LRC 编辑与保存
+reference/snapshot.md         歌词快照与备份
+reference/audio.md            Swift native 播放
+reference/vocals-jobs.md      人声任务与 job
+reference/library.md          曲库/歌单/导入
+reference/http-api.md         本机 HTTP API
+reference/development.md      开发/测试/检查器
+reference/packaging.md        打包
 ```
 
-> 旧架构文档在 `docs/history/`，不作为当前基线。
+> 旧架构文档在 `docs/historical/history/`，不作为当前基线。

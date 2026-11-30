@@ -289,8 +289,8 @@ Swift deprecated API 警告保留（macOS 12 兼容）
 ## 10. 相关文档
 
 ```text
-docs/topics/audio.md
+docs/reference/audio.md
 docs/architecture.md
-docs/项目整理/Swift播放收口审计-2026-11-29.md
-docs/新增功能文档/播放时间收口.md
+docs/historical/audits/Swift播放收口审计-2026-11-29.md
+docs/historical/features/播放时间收口.md
 ```
