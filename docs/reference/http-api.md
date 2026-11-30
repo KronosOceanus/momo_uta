@@ -188,8 +188,9 @@ uid / line / start / reading
 | 成功 | `200`，`{ok:true, uid, idx, lines}`，`lines` 为行数 |
 | 提供的版本与当前文档不一致 | `409`，`{ok:false, conflict:true, version, error}` |
 | 其他业务失败 | `400`，`{ok:false, error}`，有已分类原因时可带 `error_code` |
+| 已进入提交且同步等待到期 | `200`，`{ok:true, pending:true, job_id, stage}`；用 `GET /api/jobs/<job_id>` 读取终态 |
 
-正式页面使用 `pick` job，必须传候选展示时捕获的歌词 `version`。
+正式页面使用 `pick` job，必须传候选展示时捕获的歌词 `version`。旧同步接口在等待到期时可能返回 pending，不能把它当作最终成功。
 
 ### 2.5 `/api/song`
 

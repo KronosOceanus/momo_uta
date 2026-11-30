@@ -375,7 +375,7 @@ POST /api/jobs {kind:rematch, uid, duration}
   → GET /api/jobs/<id> 读取候选
 ```
 
-候选正文和时间轴在 `pick` 阶段校验。同步兼容入口继续使用同一搜索用例。
+候选正文和时间轴在 `pick` 阶段校验。同步兼容入口继续使用同一搜索用例；`pick` 的同步等待进入不可逆提交后返回 `pending:true` 和 job ID。
 
 ### 4.3 应用候选 `pick`
 
@@ -386,7 +386,7 @@ POST /api/jobs {kind:pick, uid, id, version}
   → 提交边界 → 备份并替换 nhlrc → 刷新曲库条目
 ```
 
-新正文与新译文替换原文档。任务冲突结果含当前版本。同步兼容入口保留 HTTP `409`。 [本机 HTTP API](reference/http-api.md)
+新正文与新译文替换原文档。任务冲突结果含当前版本。同步兼容入口保留 HTTP `409`；提交中的同步等待返回 pending，调用方必须查询 job 终态。 [本机 HTTP API](reference/http-api.md)
 
 ### 4.4 LRC 保存
 
@@ -428,7 +428,7 @@ POST /api/play_mode
 
 ### 4.6 共享任务与波形缓存
 
-`core.jobs` 管理生命周期与活动名额，`service.jobs` 接入 VOC 队列、歌词自动匹配、曲库重建和波形执行器。人声 job 已 `running` 时，VOC 仍可能 `queued`。共享任务的多个调用方可持有同一个 ID。 [任务 runtime](reference/jobs.md)
+`core.jobs` 管理生命周期与活动名额，`service.jobs` 接入 VOC 队列、歌词自动匹配、曲库重建和波形执行器。人声 job 已 `running` 时，VOC 仍可能 `queued`。共享任务的多个调用方可持有同一个 ID。同步 `/api/pl` 的 `match`/`library_rebuild` 在进入提交后等待到期会返回 `pending:true`、`job_id` 和 `stage`。 [任务 runtime](reference/jobs.md)
 
 波形 GET 只探测缓存。未命中时页面创建 `waveform` job，等待完成后按结果中的音源和键重读缓存。 [波形接口](reference/http-api.md#15-apiwaveuid)
 

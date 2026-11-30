@@ -73,9 +73,9 @@ def wait(job_id: str, timeout: float, *, committing_ok=False) -> dict | None:
             return None
         if job["state"] in _TERMINAL:
             return _copy(job)
-        if _finished.wait_for(lambda: job["state"] in _TERMINAL, timeout):
-            return _copy(job)
-        if committing_ok and job.get("_committing"):
+        if _finished.wait_for(
+                lambda: job["state"] in _TERMINAL or committing_ok and job.get("_committing"),
+                timeout):
             return _copy(job)
     return None
 

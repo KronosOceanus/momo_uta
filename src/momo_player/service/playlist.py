@@ -84,8 +84,9 @@ def playlists_action(req) -> dict:
         if not item:
             return {"ok": False, "error": "歌曲已不可用，请重新加载", "lists": _lists()}
         result = JOBS.wait_legacy("match", item["uid"])
-        if not result["ok"]:
-            return {**result, "lists": _lists()}
+        if not result["ok"] or result.get("pending"):
+            return {**result, "lists": _lists(),
+                    "missing_count": len(LIB.LAST_MISSING)}
     elif act == "versions":
         return {"ok": True, "versions": IMP.audio_versions(paths),
                 "lists": _lists()}
