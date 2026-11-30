@@ -50,10 +50,11 @@ function bindFacade(){
   NH.library.select = (...a) => NH.selectSongRange?.(...a);
 
   // 初始化由 bootstrap 统一触发；模块顶层不再互相调用。
-  NH.editor.init?.();
+  // 状态 -> 播放 -> 曲库 -> 编辑器 -> 快捷键；顺序错误会让 init 抛错并中断 boot。
   NH.player.init?.();
   NH.playback.init?.();
   NH.library.init?.();
+  NH.editor.init?.();
   NH.shortcuts?.init?.();
 }
 
