@@ -66,34 +66,6 @@ def new_token_ids(count: int) -> list[str]:
     return [_new_tid() for _ in range(max(0, int(count)))]
 
 
-def align_translations(lines: list[dict], old_lines: list[dict],
-                       translations: dict[int, str] | None) -> dict[int, str]:
-    """插入/删除/移动行后，按位置 + 原文内容对齐翻译。"""
-    entries = [(int(i), str(t)) for i, t in (translations or {}).items()
-               if str(t or "").strip()]
-    if not entries:
-        return {}
-    old = {i: (ln.get("text") or "") for i, ln in enumerate(old_lines or [])}
-    new = {i: (ln.get("text") or "") for i, ln in enumerate(lines or [])}
-    out: dict[int, str] = {}
-    used: set[int] = set()
-    for i, text in entries:
-        if i < len(lines) and old.get(i) == new.get(i):
-            out[i] = text
-            used.add(i)
-    rest = [(i, text) for i, text in entries if i not in used]
-    for i, ln in enumerate(lines or []):
-        if i in out:
-            continue
-        want = ln.get("text") or ""
-        for k, (j, text) in enumerate(rest):
-            if old.get(j, None) == want:
-                out[i] = text
-                rest.pop(k)
-                break
-    return out
-
-
 def translations_from_lrc(trans_text: str, lines: list[dict],
                           tol: float = 0.05, loose: float = 0.2) -> dict[int, str]:
     """把 tlyric 一类独立 LRC 翻译配到原文行。
@@ -175,17 +147,8 @@ def tokens_with_spans(seg, tids, text: str) -> list[dict]:
     return out if not text[cp:].strip() else []
 
 
-def parse(text: str) -> list[dict]:
-    """按文件顺序读取编辑行，保留还未打时间戳的非空文本。
-
-    标准： [mm:ss.xx]文本
-    JSON： {"t":毫秒,"c":[{"tx":"作词: "},{"tx":"Ayase"}]}
-    """
-    return _parse_document(text)[0]
-
-
 def parse_timed(text: str) -> list[dict]:
-    """只要"打了时间戳且有文本"的行，按时间排序（缓存/匹配用）。"""
+    """只要“打了时间戳且有文本”的行，按时间排序（缓存/匹配用）。"""
     out = []
     for raw in (text or "").splitlines():
         m = LINE.match(raw.strip())
@@ -199,68 +162,11 @@ def parse_timed(text: str) -> list[dict]:
     return out
 
 
-def _parse_rows(text: str) -> tuple[list[dict], list[dict], list[dict]]:
-    """一次扫描产出 compact lines / metadata / 编辑器 body_rows。
-
-    - compact lines：只保留非空歌词行，供播放和 annotation 使用
-    - metadata：保留原始 metadata 行和 before 位置
-    - body_rows：编辑器行，保留空行，不包含 metadata
-    """
-    lines: list[dict] = []
-    metadata: list[dict] = []
-    body_rows: list[dict] = []
-
-    for i, raw in enumerate((text or "").splitlines()):
-        line = (raw.lstrip("\ufeff") if i == 0 else raw).strip()
-        if not line:
-            body_rows.append({"t": None, "text": ""})
-            continue
-        if METADATA.fullmatch(line):
-            metadata.append({"before": len(lines), "text": raw})
-            continue
-
-        parsed = None
-        m = LINE.match(line)
-        if m:
-            parsed = {"t": round(int(m.group(1)) * 60 + float(m.group(2)), 2),
-                      "text": m.group(3).strip()}
-        elif line.startswith("{") and '"t"' in line:
-            try:
-                obj = json.loads(line)
-                t = float(obj.get("t", 0)) / 1000.0
-                body = "".join((c or {}).get("tx", "") for c in (obj.get("c") or []))
-                parsed = {"t": round(t, 2), "text": body.strip()}
-            except (AttributeError, TypeError, ValueError):
-                parsed = None
-
-        if parsed is None:
-            parsed = {"t": None, "text": raw}
-        # 编辑器保留这一行；空正文（即使带时间戳）不进入 compact lines。
-        body_rows.append(dict(parsed))
-        text = str(parsed.get("text") or "")
-        if text.strip() and not is_metadata_text(text):
-            lines.append(parsed)
-
-    return lines, metadata, body_rows
-
-
-def _parse_document(text: str) -> tuple[list[dict], list[dict]]:
-    lines, metadata, _body_rows = _parse_rows(text)
-    return lines, metadata
-
-
 def fmt(t: float | None) -> str:
     if t is None:
         return ""
     m = int(t // 60)
     s = t - m * 60
     return f"[{m:02d}:{s:05.2f}]"
-
-
-def render(lines: list[dict], metadata: list[dict] | None = None) -> str:
-    rows = [f"{fmt(ln.get('t'))}{ln.get('text') or ''}" for ln in lines]
-    for tag in reversed(metadata or ()):
-        rows.insert(min(tag["before"], len(lines)), tag["text"])
-    return "\n".join(rows) + "\n"
 
 

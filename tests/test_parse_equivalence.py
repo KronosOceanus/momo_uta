@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from momo_player.core import lrc_files as LRF
+from tests import _rows as H
 
 
 def playable(doc):
@@ -32,12 +33,12 @@ class TestParseEquivalence(unittest.TestCase):
                 path = LRF.store_path(audio)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text, encoding="utf-8")
-                plain = LRF.load(audio)
+                plain = H.load(LRF, audio)
                 self.assertEqual(plain["kind"], "lrc")
 
                 saved = LRF.import_text(audio, text)
                 self.assertTrue(saved["ok"])
-                v2 = LRF.load(audio)
+                v2 = H.load(LRF, audio)
                 self.assertEqual(v2["kind"], "nhlrc")
 
         self.assertEqual(playable(plain), playable(v2))

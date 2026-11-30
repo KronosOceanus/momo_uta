@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from momo_player.core import lrc_files as LRF
 from momo_player.core import lyric_rows as R
+from tests import _rows as H
 
 
 class TestImportValidation(unittest.TestCase):
@@ -45,7 +46,7 @@ class TestImportValidation(unittest.TestCase):
             text = "[00:01.00]君\n[00:02.00]の\n[00:03.00]名前\n"
             r = LRF.import_text(audio, text)
             self.assertTrue(r["ok"])
-            self.assertEqual(LRF.load(audio)["lines"][0]["text"], "君")
+            self.assertEqual(H.load(LRF, audio)["lines"][0]["text"], "君")
         self._with_store(run)
 
 
@@ -54,7 +55,7 @@ class TestImportValidation(unittest.TestCase):
             text = "[00:01.00]君\n[00:02.00]の\n[00:03.00]名前\n\n#NHLRC 1\n{\"v\":1}\n"
             r = LRF.import_text(audio, text)
             self.assertTrue(r["ok"])
-            loaded = LRF.load(audio)
+            loaded = H.load(LRF, audio)
             self.assertEqual(loaded["kind"], "nhlrc")
             self.assertEqual([x["text"] for x in loaded["lines"]], ["君", "の", "名前"])
         self._with_store(run)

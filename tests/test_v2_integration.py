@@ -12,6 +12,7 @@ from momo_player.core import lyrics_cache as LC
 from momo_player.core.library import CACHE
 from momo_player.service import lrc as SVC_LRC
 from momo_player.service import song as SONG
+from tests import _rows as H
 
 
 def _item(audio):
@@ -44,7 +45,7 @@ class TestV2Integration(unittest.TestCase):
                 raw = LRF.store_path(audio).read_text(encoding="utf-8")
                 self.assertIn("#NHLRC 2", raw)
                 doc = LRF.load_rows(audio)
-                self.assertEqual(doc["model"], 2)
+                self.assertEqual(doc["kind"], "nhlrc")
                 self.assertEqual(doc["rows"][0]["kind"], "lyric")
                 self.assertTrue(doc["rows"][0]["lid"].startswith("l_"))
 
@@ -68,7 +69,7 @@ class TestV2Integration(unittest.TestCase):
                 saved = LRF.save_rows(audio, rows)
                 self.assertTrue(saved["ok"], saved)
                 load = SVC_LRC.lrc_action({"action": "load", "uid": item["uid"]})
-                self.assertEqual(load["model"], 2)
+                self.assertEqual(load["kind"], "nhlrc")
                 self.assertEqual([r["kind"] for r in load["rows"]],
                                  ["metadata", "lyric", "blank", "lyric"])
                 out = SVC_LRC.lrc_action({
@@ -222,7 +223,7 @@ class TestV2ResetAndLanguage(unittest.TestCase):
             ]
             with patch.object(LRF, "LYRICS", root / "lyrics"):
                 self.assertTrue(LRF.save_rows(audio, rows)["ok"])
-                out = SONG.save_lyrics(item, None, "reset")
+                out = H.save_lyrics(SONG, LRF, item, None, "reset")
                 self.assertTrue(out["ok"], out)
                 got = LRF.load_rows(audio)["rows"]
                 self.assertEqual([r["kind"] for r in got],
@@ -239,7 +240,7 @@ class TestV2ResetAndLanguage(unittest.TestCase):
                                  "lid": "l_a", "tokens": [], "trans": "you"}],
                                trans_lang="en")
             with patch.object(LRF, "LYRICS", root / "lyrics"):
-                out = SONG.save_lyrics(item, mode="replace", text=v2)
+                out = H.save_lyrics(SONG, LRF, item, mode="replace", text=v2)
                 self.assertTrue(out["ok"], out)
                 self.assertEqual(LRF.load_rows(audio)["trans_lang"], "en")
 
@@ -449,22 +450,6 @@ class TestV2DisabledPlayback(unittest.TestCase):
                 self.assertEqual(played["lines"], [])
 
 
-class TestV2LegacyExportRows(unittest.TestCase):
-    def test_added_body_rows_survive_rows_from_legacy(self):
-        from momo_player.core import lrc_files as LRF
-
-        doc = {
-            "text": "[00:01.00]a\n[00:02.00]b\n",
-            "body_rows": [{"t": 1.0, "text": "a"}, {"t": 2.0, "text": "b"}],
-        }
-        lines = [{"t": 1.0, "text": "a"}, {"t": 2.0, "text": "b"},
-                 {"t": 3.0, "text": "c"}]
-        rows = LRF.rows_from_legacy(doc, lines)
-        self.assertEqual([r["text"] for r in rows], ["a", "b", "c"])
-        self.assertEqual(rows[2]["kind"], "lyric")
-        self.assertTrue(rows[2]["lid"])
-
-
 class TestV2LegacySaveTransLang(unittest.TestCase):
     def test_old_save_inherits_existing_trans_lang(self):
         import tempfile
@@ -478,39 +463,13 @@ class TestV2LegacySaveTransLang(unittest.TestCase):
             audio.touch()
             with patch.object(LRF, "LYRICS", root / "lyrics"):
                 line = [{"t": 1.0, "text": "君"}]
-                self.assertTrue(LRF.save(audio, line, translations={0: "you"},
+                self.assertTrue(H.save(LRF, audio, line, translations={0: "you"},
                                           trans_lang="en")["ok"])
-                self.assertTrue(LRF.save(audio, line, translations={0: "you"})["ok"])
+                self.assertTrue(H.save(LRF, audio, line, translations={0: "you"})["ok"])
                 self.assertEqual(LRF.load_rows(audio)["trans_lang"], "en")
 
 
-class TestV2ExportRows(unittest.TestCase):
-    def test_export_rows_prefers_explicit_rows(self):
-        from momo_player.core import lrc_files as LRF
-
-        doc = {"text": "[00:01.00]a\n", "body_rows": [{"t": 1.0, "text": "a"}]}
-        rows = [{"kind": "lyric", "text": "x", "t": 1.0, "lid": "l_x", "tokens": []}]
-        self.assertEqual(LRF.export_rows(doc, rows=rows), rows)
-
-    def test_export_rows_accepts_kind_rows_in_lines(self):
-        from momo_player.core import lrc_files as LRF
-
-        doc = {"text": "", "body_rows": []}
-        rows = [{"kind": "lyric", "text": "x", "t": 1.0, "lid": "l_x", "tokens": []}]
-        self.assertEqual(LRF.export_rows(doc, lines=rows), rows)
-
-
-class TestV2LegacyExportDeletion(unittest.TestCase):
-    def test_deleted_body_rows_are_removed(self):
-        from momo_player.core import lrc_files as LRF
-
-        doc = {"text": "[00:01.00]a\n[00:02.00]b\n[00:03.00]c\n",
-               "body_rows": [{"t": 1.0, "text": "a"}, {"t": 2.0, "text": "b"},
-                             {"t": 3.0, "text": "c"}]}
-        rows = LRF.rows_from_legacy(doc, [{"t": 1.0, "text": "a"},
-                                          {"t": 2.0, "text": "b"}])
-        self.assertEqual([r["text"] for r in rows], ["a", "b"])
-
+class TestV2EmptySave(unittest.TestCase):
     def test_empty_save_lines_rejected(self):
         import tempfile
         from pathlib import Path
@@ -522,16 +481,7 @@ class TestV2LegacyExportDeletion(unittest.TestCase):
             audio = root / "曲.mp3"
             audio.touch()
             with patch.object(LRF, "LYRICS", root / "lyrics"):
-                self.assertFalse(LRF.save(audio, [])["ok"])
-
-    def test_doc_from_rows_keeps_trans_lang(self):
-        from momo_player.core import lrc_files as LRF
-
-        doc = LRF.doc_from_rows(
-            [{"kind": "lyric", "text": "a", "t": 1.0, "lid": "l_x",
-              "tokens": [], "trans": "x"}], trans_lang="en")
-        self.assertEqual(doc["trans_lang"], "en")
-
+                self.assertFalse(H.save(LRF, audio, [])["ok"])
 
 class TestV2SaveRowIds(unittest.TestCase):
     def test_save_rows_returns_server_generated_ids(self):

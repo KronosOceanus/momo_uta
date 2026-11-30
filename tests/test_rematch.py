@@ -10,6 +10,7 @@ from momo_player.core import lyrics as LY
 from momo_player.core import lyrics_cache as LC
 from momo_player.core.library import CACHE
 from momo_player.service import song as SONG
+from tests import _rows as H
 
 
 def item(audio):
@@ -59,11 +60,11 @@ class TestRematch(unittest.TestCase):
                  patch.object(LIB, "refresh", return_value=1), \
                  patch.object(LY, "fetch_lyrics_by_id",
                               return_value={"lrc": new, "tlyric": "[00:05.00]新翻译\n"}):
-                LRF.save(audio, [{"t": 1.0, "text": "旧歌词"}],
+                H.save(LRF, audio, [{"t": 1.0, "text": "旧歌词"}],
                          {0: [["旧歌词", "ふるうた", "A"]]})
                 res = SONG.pick(it["uid"], 123)
                 raw = LRF.store_path(audio).read_text(encoding="utf-8")
-                doc = LRF.load(audio)
+                doc = H.load(LRF, audio)
             self.assertTrue(res["ok"])
             self.assertIn("新しい歌詞", raw)
             self.assertNotIn("旧歌词", raw)
@@ -82,7 +83,7 @@ class TestRematch(unittest.TestCase):
                  patch.object(LC, "CACHE", root / "cache"), \
                  patch.object(LRF.LY, "audio_duration", return_value=60), \
                  patch.object(LY, "fetch_lyrics_by_id", return_value={"lrc": "作词 : X\nあの日\n今も\n空を", "tlyric": ""}):
-                LRF.save(audio, [{"t": 1.0, "text": "旧歌词"}], {})
+                H.save(LRF, audio, [{"t": 1.0, "text": "旧歌词"}], {})
                 before = LRF.store_path(audio).read_text(encoding="utf-8")
                 res = SONG.pick(it["uid"], 123)
                 after = LRF.store_path(audio).read_text(encoding="utf-8")

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from momo_player.core import fingerprint as FP
 from momo_player.core import lrc_files as LRF
+from tests import _rows as H
 
 
 def make_wav(path: Path, freq: float = 440.0, seconds: float = 1.0) -> None:
@@ -83,7 +84,7 @@ class TestStoreUsesFingerprint(unittest.TestCase):
             with patch.object(FP, "INDEX", root / "fp.json"), \
                  patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LRF.LY, "audio_duration", return_value=1.0):
-                LRF.save(audio, [{"t": 1.0, "text": "君"}], ann)
+                H.save(LRF, audio, [{"t": 1.0, "text": "君"}], ann)
                 fp = LRF.uid_of(audio)
                 store = LRF.store_path(audio)
                 self.assertIn(fp, store.name)
@@ -91,7 +92,7 @@ class TestStoreUsesFingerprint(unittest.TestCase):
                 moved.parent.mkdir()
                 shutil.move(str(audio), moved)
                 self.assertEqual(LRF.store_path(moved), store)
-                self.assertEqual(LRF.load(moved)["annotations"], ann)
+                self.assertEqual(H.load(LRF, moved)["annotations"], ann)
 
 
 if __name__ == "__main__":

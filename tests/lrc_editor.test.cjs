@@ -102,7 +102,7 @@ test('leaving LRC mode saves before fetching the ordinary lyrics', async () => {
   p.edit('changed');
   const leaving = p.run("document.getElementById('lrcedit').onclick({})");
   assert.equal(p.calls[0]?.path, '/api/lrc');
-  assert.equal(p.calls[0].body.lines[0].text, 'changed');
+  assert.equal(p.calls[0].body.rows[0].text, 'changed');
   assert.equal(p.run('VIEW_MODE===\'lrc\''), true);
   p.requests[0].resolve({ok: true});
   await nextTurn();
@@ -141,7 +141,7 @@ test('saving serializes writes and leaves edits made in flight dirty', async () 
   p.requests[0].resolve({ok: true});
   await first;
   assert.equal(p.run('EDIRTY'), true);
-  assert.equal(p.calls[1].body.lines[0].text, 'second');
+  assert.equal(p.calls[1].body.rows[0].text, 'second');
   p.requests[1].resolve({ok: true});
   await second;
   assert.equal(p.run('EDIRTY'), false);
@@ -156,7 +156,7 @@ test('switching commits the focused timestamp before locking editing and fetches
   const leaving = p.run("load('u1')");
   assert.equal(p.document.getElementById('lyr').inert, true);
   assert.equal(p.document.getElementById('lrcrow2').inert, true);
-  assert.equal(p.calls[0].body.lines[0].t, 4.5);
+  assert.equal(p.calls[0].body.rows[0].t, 4.5);
   p.requests[0].resolve({ok: true});
   await nextTurn();
   p.document.getElementById('lrcadd').onclick();
@@ -212,7 +212,7 @@ test('editor classifies credit text and exports metadata timestamps', () => {
   const p = player();
   assert.equal(p.run("rowKind('作詞: X')"), 'metadata');
   assert.equal(p.run("rowKind('作詞の歌を歌う')"), 'lyric');
-  p.run("ROWS_MODE=true; EROWS=[{kind:'metadata',t:0,text:'作詞: X'},{kind:'lyric',t:1,text:'君'}]");
+  p.run("EROWS=[{kind:'metadata',t:0,text:'作詞: X'},{kind:'lyric',t:1,text:'君'}]");
   assert.equal(p.run('lrcText()'), '[00:00.00]作詞: X\n[00:01.00]君\n');
 });
 
@@ -288,7 +288,7 @@ test('entering LRC mode starts vocals for the viewed song', async () => {
   const p = player();
   p.run("S={uid:'u0',version:'v'}; VIEW_MODE='normal'; globalThis.vstarted=null; startVocals=async uid=>{globalThis.vstarted=uid;}; measureCanvas=()=>{}; syncWaveLabels=()=>{}; syncFollow=()=>{}; loadWave=()=>{};");
   const opening = p.run('openLrcEditor(true)');
-  p.requests[0].resolve({ok:true, lines:[]});
+  p.requests[0].resolve({ok:true, rows:[]});
   await opening;
   await nextTurn();
   assert.equal(p.run('globalThis.vstarted'), 'u0');
@@ -298,28 +298,32 @@ test('opening the editor keeps untimed file rows absent from playback', async ()
   const p = player();
   p.run(`LINES=[{t:1,text:'timed'}]`);
   const opening = p.run('openLrcEditor()');
-  const rows = [{t: null, text: 'draft', trans: ''}, {t: 1, text: 'timed', trans: ''}];
-  p.requests[0].resolve({ok: true, exists: true, lines: rows});
+  const rows = [{kind:'blank', t: null, text: 'draft', trans: ''}, {kind:'lyric', t: 1, text: 'timed', trans: ''}];
+  p.requests[0].resolve({ok: true, exists: true, rows});
   await opening;
-  assert.equal(p.run('JSON.stringify(EROWS)'), JSON.stringify(rows));
+  assert.equal(p.run('EROWS.length'), 2);
+  assert.equal(p.run('EROWS[0].text'), 'draft');
+  assert.equal(p.run('EROWS[1].text'), 'timed');
   assert.equal(p.run('lrcText()'), 'draft\n[00:01.00]timed\n');
 });
 
-test('export includes metadata outside the rows sent to save', async () => {
+test('export keeps metadata rows in the editor payload', async () => {
   const p = player();
   const opening = p.run('openLrcEditor()');
-  p.requests[0].resolve({ok: true, lines: [{t: null, text: '[Chorus]'}], metadata: [
-    {before: 0, text: '[ar:歌手]'}, {before: 1, text: ' [offset:500] '}
+  p.requests[0].resolve({ok: true, rows: [
+    {kind: 'metadata', t: null, text: '[ar:歌手]'},
+    {kind: 'metadata', t: null, text: ' [offset:500] '},
+    {kind: 'lyric', t: null, text: '[Chorus]', trans: ''},
   ]});
   await opening;
-  assert.equal(p.run('lrcText()'), '[ar:歌手]\n[Chorus]\n [offset:500] \n');
-  p.edit('new verse');
+  assert.equal(p.run('lrcText()'), '[ar:歌手]\n [offset:500] \n[Chorus]\n');
+  p.run("EROWS.at(-1).text='new verse'; markDirty();");
   const saving = p.run('saveLrc(true)');
-  assert.deepEqual(p.calls[1].body.lines, [{t: null, text: 'new verse', trans: ''}]);
+  assert.equal(p.calls[1].body.action, 'save_rows');
+  assert.equal(p.calls[1].body.rows.at(-1).text, 'new verse');
   p.requests[1].resolve({ok: true});
   await saving;
 });
-
 
 test('replacing lyrics waits for a sent save and blocks song transitions', async () => {
   const p = player();
@@ -336,7 +340,7 @@ test('replacing lyrics waits for a sent save and blocks song transitions', async
   p.requests[1].resolve({ok: true});
   await nextTurn();
   assert.equal(p.calls[2].body.action, 'load');
-  p.requests[2].resolve({ok: true, lines: [{t: 1, text: 'restored'}]});
+  p.requests[2].resolve({ok: true, rows: [{kind:'lyric', t: 1, text: 'restored'}]});
   await replacing;
   assert.equal(p.run('EROWS[0].text'), 'restored');
   assert.equal(p.document.getElementById('lyr').inert, false);
@@ -600,7 +604,6 @@ test('v2 rows mode loads, serializes and saves rows', async () => {
     {id:'r4', kind:'lyric', text:'花', t:3, lid:'l_bbb', tokens:[], trans:''},
   ]});
   await opening;
-  assert.equal(p.run('ROWS_MODE'), true);
   assert.equal(p.run('EROWS.length'), 4);
   assert.equal(p.run('lrcText()'), '[ar:X]\n[00:01.00]君\n\n[00:03.00]花\n');
   const saving = p.run('saveLrc(true, true)');
@@ -772,7 +775,7 @@ test('replace does not overwrite when draft save fails', async () => {
   const replacing = p.run(`replaceLrc({action:'import_lrc',uid:'u1',text:'[00:02.00]new'},'导入中…',
                     ()=>'ok')`);
   assert.equal(p.calls[0]?.path, '/api/lrc');
-  assert.equal(p.calls[0].body.action, 'save');
+  assert.equal(p.calls[0].body.action, 'save_rows');
   p.requests[0].resolve({ok:false,error:'disk'});
   await replacing;
   assert.equal(p.calls.length, 1);          // 没有发起 import
@@ -784,7 +787,7 @@ test('openLrcEditor keeps draft when pre-open save fails', async () => {
   p.run(`VIEW_MODE='lrc'; S={idx:'0',uid:'u1',title:'X',version:'v',lines:[]};
          EROWS=[{t:1,text:'draft',trans:''}]; EDIRTY=true; LRC_VERSION='v';`);
   const opening = p.run('openLrcEditor(true)');
-  assert.equal(p.calls[0].body.action, 'save');
+  assert.equal(p.calls[0].body.action, 'save_rows');
   p.requests[0].resolve({ok:false,error:'disk'});
   await opening;
   assert.equal(p.calls.length, 1);
@@ -827,7 +830,7 @@ test('conflict overwrite loads new version then saves local rows', async () => {
   assert.equal(p.run('LRC_VERSION'), 'v3');
   assert.equal(p.run('EDIRTY'), false);
   assert.equal(p.run('EROWS[0].text'), 'local');
-  assert.deepEqual(p.calls.map(call => call.body.action), ['load', 'snapshot', 'save']);
+  assert.deepEqual(p.calls.map(call => call.body.action), ['load', 'snapshot', 'save_rows']);
 });
 
 test('openLrcEditor keeps edits made while its request is in flight', async () => {
@@ -836,7 +839,7 @@ test('openLrcEditor keeps edits made while its request is in flight', async () =
          EROWS=[{t:1,text:'before',trans:''}]; EDIRTY=false;`);
   const opening = p.run('openLrcEditor(true)');
   p.edit('during');
-  p.requests[0].resolve({ok:true, version:'v2', lines:[{t:1,text:'server',trans:''}]});
+  p.requests[0].resolve({ok:true, version:'v2', rows:[{kind:'lyric',t:1,text:'server',trans:''}]});
   assert.equal(await opening, false);
   assert.equal(p.run('EROWS[0].text'), 'during');
   assert.equal(p.run('EDIRTY'), true);
