@@ -3,6 +3,7 @@
 'use strict';
 const NH = window.NH || (window.NH = {});
 const esc = NH.esc, fmt = NH.fmt, creditHtml = NH.creditHtml;
+const clampStart = NH.clampStart, waveMarker = NH.waveMarker;
 NH.TOKEN = window.__MOMO_TOKEN || '';
 // 播放器 · 界面与逻辑总入口（按加载顺序共享全局作用域）
 // 文件划分（player.html 里按顺序加载）：
@@ -36,13 +37,6 @@ function themeColor(name, fallback){
   }catch(e){ return fallback; }
 }
 if(cv.style) cv.style.height=(UI.wave_height||120)+'px';
-function clampStart(st, span){
-  const dur=(NH.WAVE && NH.WAVE.duration) || 0;
-  return Math.max(0, Math.min(Math.max(0, dur-span), st));
-}
-function waveMarker(idx){
-  const v=NH.WMARK[idx]; return v==null ? 0 : v;
-}
 function waveTime(){
   if(NH.isSelfPlaying()) return NH.playback.currentSongTime();
   const m=NH.WMARK[NH.S && NH.S.uid];
@@ -914,5 +908,5 @@ if(window.__MOMO_CONFIG_WARNING) setTimeout(()=>toast(window.__MOMO_CONFIG_WARNI
 if(window.__MOMO_TOOL_WARNING) setTimeout(()=>toast(window.__MOMO_TOOL_WARNING), 500);
 NH.player = NH.player || {};
 NH.player.init = () => { initPlayerState(); bindPlayer(); bindPlayerGlobals(); };
-Object.assign(NH, {lyr, CFG, UI, clampStart, waveTime, waveMarker, waveStep, setWaveMarker, viewStart, spanText, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, waitJob, loadWave, saveOpen, load, _toastEl, _showToast, _nextToast, toast, clearToast, lock, busy, done, api, reportClientError, themeColor, applyTheme, flash});
+Object.assign(NH, {lyr, CFG, UI, waveTime, waveStep, setWaveMarker, viewStart, spanText, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, waitJob, loadWave, saveOpen, load, _toastEl, _showToast, _nextToast, toast, clearToast, lock, busy, done, api, reportClientError, themeColor, applyTheme, flash});
 })();
