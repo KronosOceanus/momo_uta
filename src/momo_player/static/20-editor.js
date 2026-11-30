@@ -4,7 +4,7 @@
 const NH = window.NH || (window.NH = {});
 const lrcFmt = NH.lrcFmt, lrcParse = NH.lrcParse;
 const newLid = NH.newLid, newRowId = NH.newRowId, rowKind = NH.rowKind, sliceTokens = NH.sliceTokens;
-const ensureLid = NH.ensureLid, splitRow = NH.splitRow, mergeRows = NH.mergeRows, editorRowIndex = NH.editorRowIndex, timeFitsRow = NH.timeFitsRow, timeFitsInsert = NH.timeFitsInsert, rowHtml = NH.rowHtml, lrcText = NH.lrcText, mergeSavedIds = NH.mergeSavedIds, lrcPayload = NH.lrcPayload;
+const ensureLid = NH.ensureLid, splitRow = NH.splitRow, mergeRows = NH.mergeRows, editorRowIndex = NH.editorRowIndex, timeFitsRow = NH.timeFitsRow, timeFitsInsert = NH.timeFitsInsert, renderSide = NH.renderSide, paint2 = NH.paint2, rowHtml = NH.rowHtml, lrcText = NH.lrcText, mergeSavedIds = NH.mergeSavedIds, lrcPayload = NH.lrcPayload;
 // 播放器 · LRC 编辑表格
 
 // ── LRC 编辑表格 ────────────────────────────────
@@ -716,27 +716,7 @@ function applyEdit(d){
 
 
 
-function renderSide(){
-  const col=document.getElementById('rmcol');
-  col.innerHTML=NH.LINES.map((l,n)=>`<div class="ln2" data-n="${n}">
-    <span class="tx">${String(n+1).padStart(2,'0')}</span>${(NH.MODE==='rm'?(l.rmH||l.rm):(l.kyH||l.ky))||''}</div>`).join('');
-  col.querySelectorAll('.ln2').forEach(el=>{
-    const n=+el.dataset.n;
-    el.onclick=e=>{ if(e.detail>1) return; NH.selectLine(n); };
-    el.ondblclick=()=>NH.playLine(n);
-  });
-  if(NH.CUR>=0) paint2(NH.CUR);
-}
-function paint2(n){
-  // 与左侧同一判定：按文本判断 meta，而不是看 payload 里的 meta 字段
-  const meta = !NH.LINES[n] || NH.isMetaLine(NH.LINES[n]);
-  document.querySelectorAll('.ln2').forEach((el,i)=>el.classList.toggle('on', i===n && !meta));
-  if(meta) return;
-  const el2=document.querySelectorAll('.ln2')[n];
-  if(el2)el2.scrollIntoView({block:'center'});
-}
-
-Object.assign(NH, {updateTextRow, updateTransRow, saveBeforeReplace, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow,  undo, redo, openLrcEditor, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit, renderSide, paint2});
+Object.assign(NH, {updateTextRow, updateTransRow, saveBeforeReplace, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow,  undo, redo, openLrcEditor, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit});
 NH.editor = NH.editor || {};
 NH.editor.init = () => { initEditorState(); syncTransBtn(); syncModes(); };
 })();
