@@ -9,8 +9,13 @@ NH.TOKEN = window.__MOMO_TOKEN || '';
 //   20-editor.js  LRC 编辑表格（对齐、增删、粘贴、保存）
 //   30-playback.js 统一时间语义、自绘播放条、波形跟随、键盘
 const _ERR_SEEN = new Map();
-NH.S = null; NH.LINES = []; NH.CREDITS = []; NH.CUR = -1; NH.loop = false;
-NH.KEY = 0; NH.RATE = 1; NH.MODE = 'rm'; NH.PLAYING_UID = null; NH.VIEW_MODE = 'normal'; NH.LRC_VERSION = null; NH.NO_MATCH = new Set(); NH.AUTO_REBUILD = false;
+function initPlayerState(){
+  NH.S = null; NH.LINES = []; NH.CREDITS = []; NH.CUR = -1; NH.loop = false;
+  NH.KEY = 0; NH.RATE = 1; NH.MODE = 'rm'; NH.PLAYING_UID = null; NH.VIEW_MODE = 'normal'; NH.LRC_VERSION = null; NH.NO_MATCH = new Set(); NH.AUTO_REBUILD = false;
+  NH.LIB = []; NH.PLS = []; NH.DRAG = null;
+  NH.SELU = new Set(); NH.SEL_LIST = null; NH.SEL_ANCHOR = null;
+  NH.WMARK = {};
+          }
 NH.isSelfPlaying = () => !!(NH.S && NH.PLAYING_UID !== null && String(NH.PLAYING_UID) === String(NH.S.uid));
 function esc(v){
   return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({
@@ -21,9 +26,6 @@ const lyr=document.getElementById('lyr');
 function creditHtml(credits){
   return (credits||[]).map(c=>`<div class="lmeta">${esc(c.text||'')}</div>`).join('');
 }
-NH.LIB = []; NH.PLS = []; NH.DRAG = null;
-NH.SELU = new Set(); NH.SEL_LIST = null; NH.SEL_ANCHOR = null;
-NH.WMARK = {};   // 查看歌曲的波形播放头（静止时用）
 
 // ── 波形与整体偏移 ────────────────────────────────
 const CFG=(window.__CFG)||{};
@@ -920,6 +922,6 @@ NH.prepareShutdown=prepareShutdown;
 if(window.__MOMO_CONFIG_WARNING) setTimeout(()=>toast(window.__MOMO_CONFIG_WARNING), 300);
 if(window.__MOMO_TOOL_WARNING) setTimeout(()=>toast(window.__MOMO_TOOL_WARNING), 500);
 NH.player = NH.player || {};
-NH.player.init = () => { bindPlayer(); bindPlayerGlobals(); };
+NH.player.init = () => { initPlayerState(); bindPlayer(); bindPlayerGlobals(); };
 Object.assign(NH, {lyr, creditHtml, CFG, UI, clampStart, waveTime, waveMarker, waveStep, setWaveMarker, viewStart, spanText, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, fmt, waitJob, loadWave, saveOpen, load, _toastEl, _showToast, _nextToast, toast, clearToast, lock, busy, done, api, reportClientError, themeColor, applyTheme, flash, esc});
 })();
