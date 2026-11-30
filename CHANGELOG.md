@@ -14,6 +14,7 @@
 - 修正 bootstrap 初始化顺序：先 player 状态，再 editor/快捷键。
 - 新增 `99-boot.js`，确保所有模块加载完成后再执行 boot。
 - 播放按钮/空格/全局媒体键在无播放源时从当前查看歌曲开始播放。
+- NativeAudioEngine 在 helper 成功响应后显式进入 playing，修复显示与实际状态不一致。
 
 ## [1.4.0] - 2026-11-30
 
