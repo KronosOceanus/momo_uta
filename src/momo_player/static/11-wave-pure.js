@@ -9,5 +9,6 @@ function clampStart(st, span){
 function waveMarker(idx){
   const v=NH.WMARK[idx]; return v==null ? 0 : v;
 }
-Object.assign(NH, {clampStart, waveMarker});
+function spanText(v){ return (Math.round(v*10)/10).toString().replace(/\.0$/,'')+'s'; }
+Object.assign(NH, {clampStart, waveMarker, spanText});
 })();

@@ -14,7 +14,7 @@
 - 拆出 `09-app-pure.js`（HTML 转义/时间格式/creditHtml）。
 - 拆出 `editorRowIndex` / 时间顺序判断到编辑器纯函数。
 - 拆出 `29-playback-pure.js`（速度档位/标签/调性标签）。
-- 拆出 `11-wave-pure.js`（波形起始/标记）。
+- 拆出 `11-wave-pure.js`（波形起始/标记/窗口文本）。
 - 修复 player 状态初始化缺失 VIEW/OFFSET/FOLLOW/OPEN/TOAST/BUSY。
 - 拆出编辑器 split/merge/ensureLid 纯函数。
 - 查看/曲库/波形/UI 状态默认值移入 `NH.player.init`。

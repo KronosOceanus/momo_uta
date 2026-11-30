@@ -3,7 +3,7 @@
 'use strict';
 const NH = window.NH || (window.NH = {});
 const esc = NH.esc, fmt = NH.fmt, creditHtml = NH.creditHtml;
-const clampStart = NH.clampStart, waveMarker = NH.waveMarker;
+const clampStart = NH.clampStart, waveMarker = NH.waveMarker, spanText = NH.spanText;
 NH.TOKEN = window.__MOMO_TOKEN || '';
 // 播放器 · 界面与逻辑总入口（按加载顺序共享全局作用域）
 // 文件划分（player.html 里按顺序加载）：
@@ -105,7 +105,7 @@ function viewStart(){
 
 // ── 缩放 / 跳转 / 数值输入 ──────────────────────
 const SPAN_LO=SPAN_MIN, SPAN_HI=SPAN_MAX;
-function spanText(v){ return (Math.round(v*10)/10).toString().replace(/\.0$/,'')+'s'; }
+
 function updateWaveHint(){
   const h=document.getElementById('wavehint');
   if(!h) return;
@@ -908,5 +908,5 @@ if(window.__MOMO_CONFIG_WARNING) setTimeout(()=>toast(window.__MOMO_CONFIG_WARNI
 if(window.__MOMO_TOOL_WARNING) setTimeout(()=>toast(window.__MOMO_TOOL_WARNING), 500);
 NH.player = NH.player || {};
 NH.player.init = () => { initPlayerState(); bindPlayer(); bindPlayerGlobals(); };
-Object.assign(NH, {lyr, CFG, UI, waveTime, waveStep, setWaveMarker, viewStart, spanText, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, waitJob, loadWave, saveOpen, load, _toastEl, _showToast, _nextToast, toast, clearToast, lock, busy, done, api, reportClientError, themeColor, applyTheme, flash});
+Object.assign(NH, {lyr, CFG, UI, waveTime, waveStep, setWaveMarker, viewStart, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, waitJob, loadWave, saveOpen, load, _toastEl, _showToast, _nextToast, toast, clearToast, lock, busy, done, api, reportClientError, themeColor, applyTheme, flash});
 })();
