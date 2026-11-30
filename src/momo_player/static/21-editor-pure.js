@@ -90,5 +90,21 @@ function editorRowIndex(line, rows){
   }
   return 0;
 }
-Object.assign(NH, {lrcFmt, lrcParse, newLid, newRowId, rowKind, sliceTokens, ensureLid, splitRow, mergeRows, editorRowIndex});
+
+function timeFitsRow(i, t){
+  if(t===null || t===undefined) return true;
+  let prev=null, next=null;
+  for(let k=i-1;k>=0;k--){ if(NH.EROWS[k] && NH.EROWS[k].t!=null){ prev=NH.EROWS[k].t; break; } }
+  for(let k=i+1;k<NH.EROWS.length;k++){ if(NH.EROWS[k] && NH.EROWS[k].t!=null){ next=NH.EROWS[k].t; break; } }
+  return (prev===null || prev<=t) && (next===null || t<=next);
+}
+function timeFitsInsert(at, rows){
+  let prev=null, next=null;
+  for(let k=at-1;k>=0;k--){ if(NH.EROWS[k] && NH.EROWS[k].t!=null){ prev=NH.EROWS[k].t; break; } }
+  for(let k=at;k<NH.EROWS.length;k++){ if(NH.EROWS[k] && NH.EROWS[k].t!=null){ next=NH.EROWS[k].t; break; } }
+  const timed=(rows||[]).map(r=>r.t).filter(t=>t!=null).sort((a,b)=>a-b);
+  if(timed.length && ((prev!=null && timed[0]<prev) || (next!=null && timed[timed.length-1]>next))) return false;
+  return true;
+}
+Object.assign(NH, {lrcFmt, timeFitsRow, timeFitsInsert, lrcParse, newLid, newRowId, rowKind, sliceTokens, ensureLid, splitRow, mergeRows, editorRowIndex});
 })();
