@@ -22,10 +22,9 @@ from . import fsio as FS
 from . import fingerprint as FP
 from . import lyrics as LY
 from .lyric_rows import parse_rows as parse_v2_rows, render_rows as render_v2_rows
-from .lrc_doc import (NHLRC_MARK, GEN, _parse_document, _parse_rows,
-                      _split_nhlrc, parse, new_line_id, new_token_ids,
-                      tokens_with_spans, translations_from_lrc,
-                      is_metadata_text)
+from .lrc_doc import (NHLRC_MARK, GEN, _split_nhlrc,
+                      new_token_ids, tokens_with_spans,
+                      translations_from_lrc)
 
 # 同一首歌的"读-改-写"串行化（HTTP 是多线程的）
 LOCK = threading.RLock()
@@ -210,7 +209,12 @@ def _has_lyric_text(full: str, body: str, tail: dict | None) -> bool:
                        for row in parse_v2_rows(full))
         except Exception:
             return False
-    return any((r.get("text") or "").strip() for r in _parse_rows(body)[0])
+    try:
+        rows = parse_v2_rows(body)
+    except Exception:
+        return False
+    return any(row.get("kind") == "lyric" and (row.get("text") or "").strip()
+               for row in rows)
 
 
 def store_index(uids=None) -> dict[str, bool]:
@@ -256,143 +260,6 @@ def store_index(uids=None) -> dict[str, bool]:
     return out
 
 
-def usable_doc(doc: dict) -> bool:
-    """统一的“有没有可用歌词”判断。"""
-    if doc.get("disabled"):
-        return False
-    lines = doc.get("lines") or []
-    if not any((ln.get("text") or "").strip() for ln in lines):
-        return False
-    return doc.get("kind") == "nhlrc" or LY.has_timed(doc.get("text") or "")
-
-
-def _doc_from_v2_rows(rows: list[dict], path: Path, version: str,
-                      source: str = "nhlrc", trans_lang: str = "zh") -> dict:
-    """把 v2 rows 投影成旧 reader 需要的字段，供保存/兼容路径使用。"""
-    body_rows, lines, metadata = [], [], []
-    annotations, line_ids, token_ids, translations = {}, {}, {}, {}
-    for row in rows:
-        kind = row.get("kind")
-        if kind == "metadata":
-            metadata.append({"before": len(lines),
-                             "text": row.get("text") or "",
-                             "t": row.get("t")})
-            continue
-        text = row.get("text") or ""
-        body_rows.append({"t": row.get("t"), "text": text})
-        if kind != "lyric" or not text.strip():
-            continue
-        li = len(lines)
-        lines.append({"t": row.get("t"), "text": text})
-        if row.get("lid"):
-            line_ids[li] = row["lid"]
-        toks = row.get("tokens") or []
-        if toks:
-            annotations[li] = [[t.get("base", ""), t.get("ruby"), t.get("level")]
-                               for t in toks]
-            token_ids[li] = [t.get("tid") for t in toks]
-        if row.get("trans"):
-            translations[li] = row["trans"]
-    return {"ok": True, "exists": True, "from_cache": False,
-            "path": str(path), "kind": "nhlrc", "source": source,
-            "rows": rows, "model": 2,
-            "text": body_text_of(rows), "lines": lines,
-            "body_rows": body_rows, "metadata": metadata,
-            "annotations": annotations, "line_ids": line_ids,
-            "token_ids": token_ids, "translations": translations,
-            "trans_lang": trans_lang, "nhlrc": True, "disabled": False,
-            "version": version}
-
-
-def body_text_of(rows: list[dict]) -> str:
-    from .lyric_rows import body_text
-    return body_text(rows)
-
-
-def doc_from_rows(rows: list[dict], version: str = VERSION_NONE,
-                  path: str = "", source: str = "nhlrc",
-                  trans_lang: str = "zh") -> dict:
-    return _doc_from_v2_rows(rows, Path(path), version, source, trans_lang)
-
-
-def load(audio: str | Path, uid: str | None = None,
-         title: str | None = None, artist: str | None = None,
-         network: bool = False) -> dict:
-    """读本地 V2 nhlrc；空文件/坏文件回退网络缓存，disabled 直接返回。"""
-    audio = Path(audio)
-    u = uid or uid_of(audio)
-    sp = store_path(audio, u, title, artist)
-    from_cache = False
-    full = ""
-    body = ""
-    hit = {}
-    tail = None
-    disabled = False
-    version = VERSION_NONE
-    path: Path = sp
-    kind = "cache"
-    source = ""
-
-    if sp.is_file():
-        full = sp.read_text(encoding="utf-8", errors="ignore")
-        if full.strip():
-            body, tail = _split_nhlrc(full)
-            disabled = bool(tail and tail.get("v") == 2 and tail.get("disabled"))
-            version = _version(full)
-            # 本地文件只有两种：有效 V2，或按普通 LRC 读取的“其他”。
-            path, kind, source = sp, "lrc", "local"
-        else:
-            full = ""
-
-    if tail and tail.get("v") == 2 and not disabled:
-        try:
-            rows = parse_v2_rows(full)
-            return _doc_from_v2_rows(rows, path, version, source,
-                                     (tail.get("trans_lang") or "zh"))
-        except Exception as e:
-            # 坏 V2 不阻塞播放：按没有本地 nhlrc 处理，回退缓存。
-            diag.log("lrc", f"nhlrc 解析失败，回退缓存：{sp}：{e}")
-            full = ""
-            body = ""
-            tail = None
-            version = VERSION_NONE
-            kind, source = "cache", ""
-
-    if not full.strip():
-        artist, title = LY.split_name(audio.stem)
-        hit = LY.get_lrc(title, artist, network=network) or {}
-        full = hit.get("lrc") or ""
-        source = hit.get("source") or ""
-        tail = None
-        body = full
-        path, kind = sp, "cache"
-        from_cache = bool(full)
-
-    if disabled:
-        return {"ok": True, "exists": True, "from_cache": False,
-                "path": str(path), "kind": "nhlrc", "source": "disabled",
-                "rows": [], "model": 0,
-                "text": "", "lines": [], "body_rows": [], "metadata": [],
-                "annotations": {}, "line_ids": {}, "token_ids": {},
-                "translations": {}, "trans_lang": "zh",
-                "nhlrc": True, "disabled": True, "version": version}
-
-    lines, metadata, body_rows = _parse_rows(body)
-    translations = (translations_from_lrc((hit or {}).get("tlyric") or "", lines)
-                    if from_cache else {})
-    rows = plain_lrc_rows(body, annotate=False)
-    if from_cache and (hit or {}).get("tlyric"):
-        attach_translations(rows, (hit or {}).get("tlyric") or "")
-    return {"ok": True, "exists": kind != "cache", "from_cache": from_cache,
-            "path": str(path), "kind": kind, "source": source, "text": body,
-            "rows": rows, "model": 2,
-            "lines": lines, "body_rows": body_rows, "metadata": metadata,
-            "annotations": {}, "line_ids": {}, "token_ids": {},
-            "translations": translations,
-            "trans_lang": "zh",
-            "nhlrc": kind == "nhlrc", "disabled": False, "version": version}
-
-
 def _split_v2_tail(text: str) -> tuple[str, dict | None]:
     lines = (text or "").splitlines()
     for i, line in enumerate(lines):
@@ -402,71 +269,6 @@ def _split_v2_tail(text: str) -> tuple[str, dict | None]:
             except Exception:
                 return "\n".join(lines[:i]), None
     return text, None
-
-
-def rows_from_legacy(doc: dict, lines: list[dict] | None = None) -> list[dict]:
-    """旧/缓存文档保留正文里的 metadata 顺序，构造导出用 rows。"""
-    skeleton = parse_v2_rows(doc.get("text") or "")
-    body = lines if lines is not None else (doc.get("body_rows") or doc.get("lines") or [])
-    ann = doc.get("annotations") or {}
-    tids = doc.get("token_ids") or {}
-    lids = doc.get("line_ids") or {}
-    trans = doc.get("translations") or {}
-    bi = lyric = 0
-    out = []
-    for row in skeleton:
-        if row.get("kind") == "metadata":
-            out.append(row)
-            continue
-        if bi >= len(body):
-            continue                      # 编辑器删掉的行：旧骨架不再保留
-        ln = body[bi]
-        text = str(ln.get("text") or "")
-        row["t"] = ln.get("t")
-        row["text"] = text
-        row["kind"] = "lyric" if text.strip() else "blank"
-        if row["kind"] == "lyric":
-            if lids.get(lyric):
-                row["lid"] = lids[lyric]
-            seg = ann.get(lyric) or []
-            row["tokens"] = tokens_with_spans(seg, tids.get(lyric) or [],
-                                              text) if seg else []
-            row["trans"] = str(ln.get("trans") or trans.get(lyric) or "")
-            lyric += 1
-        else:
-            row["lid"] = None
-            row["tokens"] = []
-            row["trans"] = ""
-        out.append(row)
-        bi += 1
-    # 编辑器可能比旧正文多出行：追加到末尾，不能因为骨架短就静默丢弃。
-    while bi < len(body):
-        ln = body[bi]
-        text = str(ln.get("text") or "")
-        if not text.strip():
-            out.append({"kind": "blank", "text": "", "t": ln.get("t")})
-        else:
-            lid = lids.get(lyric) or new_line_id()
-            seg = ann.get(lyric) or []
-            ids = tids.get(lyric) or new_token_ids(len(seg))
-            out.append({
-                "kind": "lyric", "text": text, "t": ln.get("t"), "lid": lid,
-                "tokens": tokens_with_spans(seg, ids, text) if seg else [],
-                "trans": str(ln.get("trans") or trans.get(lyric) or "")})
-            lyric += 1
-        bi += 1
-    return out
-
-
-def export_rows(doc: dict, lines: list[dict] | None = None,
-                rows: list[dict] | None = None) -> list[dict]:
-    """统一导出入口：调用方给 rows 就用 rows，否则从旧正文/body 构造。"""
-    if rows is None and lines and any("kind" in x for x in lines):
-        rows, lines = lines, None
-    if rows is not None:
-        return rows
-    body = lines if lines is not None else (doc.get("body_rows") or doc.get("lines") or [])
-    return rows_from_legacy(doc, body)
 
 
 def load_rows(audio: str | Path, uid: str | None = None,
@@ -482,7 +284,7 @@ def load_rows(audio: str | Path, uid: str | None = None,
     if full.strip():
         body, tail = _split_nhlrc(full)
         if tail and tail.get("v") == 2 and tail.get("disabled"):
-            return {"ok": True, "rows": [], "model": 0, "exists": True,
+            return {"ok": True, "rows": [], "exists": True,
                     "kind": "nhlrc", "source": "disabled", "disabled": True,
                     "version": version, "trans_lang": "zh"}
         if tail and tail.get("v") == 2:
@@ -492,13 +294,13 @@ def load_rows(audio: str | Path, uid: str | None = None,
                 # 坏 V2 不阻塞播放：按没有本地文档处理，回退缓存。
                 diag.log("lrc", f"nhlrc 解析失败，回退缓存：{sp}：{e}")
             else:
-                return {"ok": True, "rows": rows, "model": 2,
+                return {"ok": True, "rows": rows,
                         "exists": True, "kind": "nhlrc", "source": "local",
                         "disabled": False, "version": version,
                         "trans_lang": (tail or {}).get("trans_lang") or "zh"}
         else:
             rows = plain_lrc_rows(body, annotate=False)
-            return {"ok": True, "rows": rows, "model": 2,
+            return {"ok": True, "rows": rows,
                     "exists": True, "kind": "lrc", "source": "local",
                     "disabled": False, "version": version,
                     "trans_lang": "zh"}
@@ -510,7 +312,7 @@ def load_rows(audio: str | Path, uid: str | None = None,
     rows = plain_lrc_rows(text, annotate=False)
     if hit.get("tlyric"):
         attach_translations(rows, hit.get("tlyric") or "")
-    return {"ok": True, "rows": rows, "model": 2 if rows else 0,
+    return {"ok": True, "rows": rows,
             "exists": False, "kind": "cache",
             "source": hit.get("source") or "", "disabled": False,
             "version": VERSION_NONE, "trans_lang": "zh"}
@@ -591,7 +393,12 @@ def _backup_lines(text: str) -> int:
         rows = parse_v2_rows(text)
     except Exception:
         body, _tail = _split_nhlrc(text)
-        return len(parse(body))
+        try:
+            rows = plain_lrc_rows(body, annotate=False)
+        except Exception:
+            return 0
+        return sum(1 for r in rows
+                   if r.get("kind") == "lyric" and (r.get("text") or "").strip())
     return sum(1 for r in rows
                if r.get("kind") == "lyric" and (r.get("text") or "").strip())
 
@@ -611,36 +418,6 @@ def backup_status(audio: str | Path, uid: str | None = None,
             "mtime": b.stat().st_mtime, "size": b.stat().st_size}
 
 
-def _annotate_missing_tokens(rows: list[dict]) -> None:
-    """普通 LRC 没有读音尾部；导入时按正文生成一次 token。"""
-    from .annotation import annotate_line_with_notes, segs_of
-    for row in rows:
-        if row.get("kind") != "lyric" or row.get("tokens"):
-            continue
-        text = row.get("text") or ""
-        try:
-            result = annotate_line_with_notes(text)
-            segs = segs_of(result)
-            row["tokens"] = tokens_with_spans(segs, new_token_ids(len(segs)), text)
-        except Exception:
-            continue
-
-
-def _body_to_lyric(lines) -> dict[int, int]:
-    """body 行下标 → compact 歌词下标；metadata / 空行不占歌词下标。"""
-    out = {}
-    lyric = 0
-    for bi, ln in enumerate(lines or []):
-        text = (ln.get("text") or "").strip()
-        if not text:
-            continue
-        if ln.get("kind") == "metadata" or is_metadata_text(text):
-            continue
-        out[bi] = lyric
-        lyric += 1
-    return out
-
-
 def attach_translations(rows: list[dict], trans_text: str) -> None:
     """把 tlyric 按时间对齐到 rows；metadata / blank 不占下标。"""
     lyric_rows = [row for row in rows
@@ -655,6 +432,21 @@ def attach_translations(rows: list[dict], trans_text: str) -> None:
     for li, text in trans.items():
         if 0 <= li < len(lyric_rows):
             lyric_rows[li]["trans"] = text
+
+
+def _annotate_missing_tokens(rows: list[dict]) -> None:
+    """普通 LRC 没有读音尾部；导入时按正文生成一次 token。"""
+    from .annotation import annotate_line_with_notes, segs_of
+    for row in rows:
+        if row.get("kind") != "lyric" or row.get("tokens"):
+            continue
+        text = row.get("text") or ""
+        try:
+            result = annotate_line_with_notes(text)
+            segs = segs_of(result)
+            row["tokens"] = tokens_with_spans(segs, new_token_ids(len(segs)), text)
+        except Exception:
+            continue
 
 
 def plain_lrc_rows(text: str, annotate: bool = True) -> list[dict]:
@@ -797,114 +589,3 @@ def import_text(audio: str | Path, text: str, uid: str | None = None,
                 "backed_up": backed, "version": _version(out)}
 
 
-def _metadata_for_body(metadata, body_to_lyric, body_len):
-    """把 compact 行前的 metadata 位置映射到 body 行前。"""
-    tags = list(metadata or ())
-    if not tags:
-        return []
-    by_lyric = {int(li): int(bi) for bi, li in (body_to_lyric or {}).items()}
-    lyric_count = len(by_lyric)
-    out = []
-    for tag in tags:
-        try:
-            before = int(tag.get("before", 0))
-        except (TypeError, ValueError):
-            before = 0
-        if before <= 0:
-            body_before = 0
-        elif before >= lyric_count:
-            body_before = body_len
-        else:
-            body_before = by_lyric.get(before, body_len)
-        out.append({"before": body_before, "text": tag.get("text", ""),
-                    "t": tag.get("t")})
-    return out
-
-
-def _rows_from_body(lines, metadata, annotations, translations,
-                    line_ids, token_ids) -> list[dict]:
-    """旧 body/compact 入参 → v2 rows；供旧保存入口一次性转换。"""
-    by_before = {}
-    meta_counts = {}
-    for tag in metadata or []:
-        try:
-            before = int(tag.get("before", 0))
-        except (TypeError, ValueError):
-            before = 0
-        by_before.setdefault(before, []).append(tag)
-        key = (before, str(tag.get("text") or "").strip())
-        meta_counts[key] = meta_counts.get(key, 0) + 1
-    rows = []
-    for bi, ln in enumerate(lines or []):
-        for tag in by_before.pop(bi, []):
-            rows.append({"kind": "metadata", "text": tag.get("text", ""),
-                         "t": tag.get("t")})
-        text = str(ln.get("text") or "")
-        if not text.strip():
-            rows.append({"kind": "blank", "text": "", "t": ln.get("t")})
-            continue
-        if is_metadata_text(text):
-            # 只有同一 body 位置、同一文本才算重复；不同位置同名标签保留。
-            key = (bi, text.strip())
-            if meta_counts.get(key, 0) > 0:
-                meta_counts[key] -= 1
-                continue
-            rows.append({"kind": "metadata", "text": text, "t": ln.get("t")})
-            continue
-        lid = (line_ids or {}).get(bi) or new_line_id()
-        seg = (annotations or {}).get(bi) or []
-        tids = (token_ids or {}).get(bi) or new_token_ids(len(seg))
-        tokens = tokens_with_spans(seg, tids, text)
-        rows.append({"kind": "lyric", "text": text, "t": ln.get("t"),
-                     "lid": lid, "tokens": tokens,
-                     "trans": (translations or {}).get(bi) or ""})
-    for before in sorted(by_before):
-        for tag in by_before[before]:
-            rows.append({"kind": "metadata", "text": tag.get("text", ""),
-                         "t": tag.get("t")})
-    return rows
-
-
-def save(audio: str | Path, lines: list[dict],
-         annotations: dict[int, list] | None = None,
-         translations: dict[int, str] | None = None,
-         uid: str | None = None,
-         title: str | None = None, artist: str | None = None,
-         expected_version: str | None = None, trans_lang: str | None = None,
-         line_ids: dict[int, str] | None = None,
-         token_ids: dict[int, list[str]] | None = None,
-         metadata: list[dict] | None = None) -> dict:
-    """旧 lines 兼容写入入口。
-
-    锁内校验版本、备份并原子替换。新字段/新保存语义只能加到
-    save_rows()；不要把这里继续扩展成第二套写入模型。
-    """
-    if not lines and not metadata:
-        return {"ok": False, "error": "没有歌词行"}
-    if not any((ln.get("text") or "").strip() for ln in (lines or [])) and not metadata:
-        return {"ok": True, "skipped": True, "rows": 0, "ids": [],
-                "backed_up": False}
-    audio = Path(audio)
-    u = uid or uid_of(audio)
-    sp = store_path(audio, u, title, artist)
-    bak = store_backup(audio, u, title, artist)
-    with LOCK, FS.locked(lock_path()):
-        original, exists = _read_original(sp)
-        _, conflict = _version_conflict(original, exists, expected_version)
-        if conflict:
-            return conflict
-        body, _tail = _split_nhlrc(original)
-        if trans_lang is None:
-            trans_lang = (_tail or {}).get("trans_lang") or "zh"
-        if metadata is None:
-            _, metadata = _parse_document(body)
-        if annotations is None:
-            annotations = {}
-        if translations is None:
-            translations = {}
-        body_meta = _metadata_for_body(metadata, _body_to_lyric(lines), len(lines))
-        rows = _rows_from_body(lines, body_meta, annotations, translations,
-                               line_ids, token_ids)
-        text, backed = _write_v2(sp, bak, rows, trans_lang)
-        return {"ok": True, "path": str(sp), "lines": len(lines),
-                "backed_up": backed, "version": _version(text)}

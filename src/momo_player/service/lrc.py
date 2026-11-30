@@ -22,9 +22,9 @@ def lrc_action(req):
         if not doc.get("ok"):
             return doc
         rows = doc.get("rows") or []
-        # 编辑器只认 rows；lines/body_rows 仅作为旧调用方的别名。
-        out = {**doc, "rows": rows, "model": 2, "lines": rows,
-               "body_rows": rows, "pending": not has_lines and not doc.get("disabled")}
+        # 编辑器只认 rows；lines 仅作为旧调用方的别名。
+        out = {**doc, "rows": rows,
+               "pending": not has_lines and not doc.get("disabled")}
         return out
     if act in WRITE_ACTIONS and not req.get("version"):
         current = LRC.current_version(item["file"], uid, title, artist)

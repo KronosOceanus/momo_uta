@@ -29,7 +29,7 @@ class TestLrcTranslationAlignment(unittest.TestCase):
              patch.object(SVC_LRC.LD, "load_rows", return_value={"ok": False}), \
              patch.object(SVC_LRC, "load_lyrics", return_value=(doc, True)):
             res = SVC_LRC.lrc_action({"action": "load", "uid": "u0"})
-        rows = res["lines"]
+        rows = res["rows"]
         self.assertEqual(rows[0].get("trans", ""), "")
         self.assertEqual(rows[1].get("trans", ""), "")
         self.assertEqual(rows[2]["trans"], "唤醒")

@@ -12,6 +12,7 @@ from momo_player.core import lyrics as LY
 from momo_player.core import lyrics_cache as LC
 from momo_player.core.library import CACHE
 from momo_player.service import song as SONG
+from tests import _rows as H
 
 
 def rows():
@@ -56,10 +57,10 @@ class TestAuthority(unittest.TestCase):
                  patch.object(LC, "CACHE", root / "cache"), \
                  patch.object(LRF.LY, "audio_duration", return_value=60):
                 seed_cache("[00:01.00]君の名前\n[00:05.00]呼んでくれた\n[00:09.00]また会おう\n")
-                LRF.save(audio, rows(), {})
+                H.save(LRF, audio, rows(), {})
                 res = LRF.delete_store(audio)
                 self.assertTrue(res["ok"])
-                doc = LRF.load(audio)
+                doc = H.load(LRF, audio)
                 self.assertTrue(doc["disabled"])
                 self.assertEqual(doc["lines"], [])
                 d = SONG.song_payload(it["uid"])
@@ -67,8 +68,8 @@ class TestAuthority(unittest.TestCase):
                 self.assertFalse(d["pending"])
 
                 # 保存新歌词可重新启用
-                LRF.save(audio, rows(), {})
-                self.assertFalse(LRF.load(audio)["disabled"])
+                H.save(LRF, audio, rows(), {})
+                self.assertFalse(H.load(LRF, audio)["disabled"])
 
     def test_expected_version_blocks_stale_draft(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -76,11 +77,11 @@ class TestAuthority(unittest.TestCase):
             audio, _ = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LRF.LY, "audio_duration", return_value=60):
-                first = LRF.save(audio, rows(), {})
+                first = H.save(LRF, audio, rows(), {})
                 old = first["version"]
-                second = LRF.save(audio, [{"t": 2.0, "text": "新版"}], {})
+                second = H.save(LRF, audio, [{"t": 2.0, "text": "新版"}], {})
                 self.assertNotEqual(second["version"], old)
-                stale = LRF.save(audio, rows(), {}, expected_version=old)
+                stale = H.save(LRF, audio, rows(), {}, expected_version=old)
                 self.assertFalse(stale["ok"])
                 self.assertTrue(stale["conflict"])
 
@@ -91,7 +92,7 @@ class TestAuthority(unittest.TestCase):
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
                  patch.object(LRF.LY, "audio_duration", return_value=60):
-                LRF.save(audio, rows(), {})
+                H.save(LRF, audio, rows(), {})
                 self.assertFalse((root / "cache").exists())
 
     def test_save_is_atomic_and_leaves_no_temp(self):
@@ -100,7 +101,7 @@ class TestAuthority(unittest.TestCase):
             audio, _ = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LRF.LY, "audio_duration", return_value=60):
-                LRF.save(audio, rows(), {})
+                H.save(LRF, audio, rows(), {})
                 self.assertTrue(LRF.store_path(audio).is_file())
                 self.assertEqual(list((root / "lyrics").glob(".*tmp*")), [])
 
@@ -110,11 +111,11 @@ class TestAuthority(unittest.TestCase):
             audio, _ = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LRF.LY, "audio_duration", return_value=60):
-                LRF.save(audio, rows(), {})
+                H.save(LRF, audio, rows(), {})
                 self.assertTrue(LRF.delete_store(audio)["ok"])
-                self.assertTrue(LRF.load(audio)["disabled"])
+                self.assertTrue(H.load(LRF, audio)["disabled"])
                 self.assertTrue(LRF.restore_backup(audio)["ok"])
-                doc = LRF.load(audio)
+                doc = H.load(LRF, audio)
                 self.assertFalse(doc["disabled"])
                 self.assertEqual(len(doc["lines"]), 2)
 
@@ -136,13 +137,13 @@ class TestAuthority(unittest.TestCase):
             audio, _ = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LRF.LY, "audio_duration", return_value=60):
-                old = LRF.load(audio)["version"]
+                old = H.load(LRF, audio)["version"]
                 self.assertEqual(old, "none")
                 self.assertTrue(LRF.delete_store(audio, expected_version=old)["ok"])
-                stale = LRF.save(audio, rows(), {}, expected_version=old)
+                stale = H.save(LRF, audio, rows(), {}, expected_version=old)
                 self.assertFalse(stale["ok"])
                 self.assertTrue(stale["conflict"])
-                self.assertTrue(LRF.load(audio)["disabled"])
+                self.assertTrue(H.load(LRF, audio)["disabled"])
 
     def test_disabled_is_not_a_restorable_backup(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -151,23 +152,11 @@ class TestAuthority(unittest.TestCase):
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LRF.LY, "audio_duration", return_value=60):
                 LRF.delete_store(audio)                 # 无旧歌词，写 disabled
-                self.assertTrue(LRF.save(audio, rows(), {})["ok"])
+                self.assertTrue(H.save(LRF, audio, rows(), {})["ok"])
                 self.assertFalse(LRF.store_backup(audio).exists())
                 r = LRF.restore_backup(audio)
                 self.assertFalse(r["ok"])
                 self.assertFalse(r["ok"])
-
-    def test_refresh_failure_is_not_save_failure(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            audio, it = self._env(root)
-            with patch.object(LRF, "LYRICS", root / "lyrics"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60), \
-                 patch.object(LIB, "refresh", side_effect=RuntimeError("index down")):
-                res = SONG.save_lyrics(it, rows(), "annotated", {0: [["君", "きみ", "A"]]})
-                self.assertTrue(res["ok"])
-                self.assertFalse(res["refresh_ok"])
-                self.assertTrue(LRF.store_path(audio).is_file())
 
     def test_import_writes_nhlrc_not_cache(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -182,7 +171,7 @@ class TestAuthority(unittest.TestCase):
                                        with_lrc=True)
                 self.assertEqual(len(res["added"]), 1)
                 self.assertTrue(LRF.store_path(audio).is_file())
-                self.assertEqual(LRF.load(audio)["lines"][0]["text"], "君の名前")
+                self.assertEqual(H.load(LRF, audio)["lines"][0]["text"], "君の名前")
                 self.assertFalse(LC.cache_path("曲", "歌手").exists())
 
 

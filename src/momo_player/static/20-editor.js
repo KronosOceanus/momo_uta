@@ -9,7 +9,7 @@ NH.VIEW_MODE = 'normal';
 NH.EROWS = []; NH.ESEL = -1; NH.SEL = new Set(); NH.MARK = null; NH.EDIRTY = false; NH.UNDO = []; NH.REDO = [];
 NH.TEXT_EDIT_ROW = null;
 NH.TRANS_EDIT = true;
-NH.LRC_METADATA = []; NH.LRC_LOCKED = false; NH.LRC_REPLACING = false; NH.LRC_FLUSHING = false; NH.LRC_CONFLICT = false; NH.ROWS_MODE = false;
+NH.LRC_LOCKED = false; NH.LRC_REPLACING = false; NH.LRC_FLUSHING = false; NH.LRC_CONFLICT = false;
 
 function setLrcLocked(locked){
   if(locked===NH.LRC_LOCKED) return;
@@ -181,24 +181,15 @@ function mergeSavedIds(ids){
   }
 }
 function lrcPayload(){
-  if(NH.ROWS_MODE){
-    return NH.EROWS.map(x=>{
-      const row={id:x.id||newRowId(), kind:x.kind||rowKind(x.text), t:x.t, text:x.text||'',
-                 trans:x.trans||''};
-      if(x.lid) row.lid=x.lid;
-      if(Array.isArray(x.tokens) && x.tokens.length) row.tokens=x.tokens.map(t=>({...t}));
-      return row;
-    });
-  }
   return NH.EROWS.map(x=>{
-    const row={t:x.t, text:x.text, trans:x.trans||''};
+    const row={id:x.id||newRowId(), kind:x.kind||rowKind(x.text), t:x.t, text:x.text||'',
+               trans:x.trans||''};
     if(x.lid) row.lid=x.lid;
-    if(Array.isArray(x.tokens) && x.tokens.length){
-      row.tokens=x.tokens.map(t=>({tid:t.tid, start:t.start, end:t.end, base:t.base}));
-    }
+    if(Array.isArray(x.tokens) && x.tokens.length) row.tokens=x.tokens.map(t=>({...t}));
     return row;
   });
 }
+
 function syncTransBtn(){
   const b=document.getElementById('lrctrans'); if(!b) return;
   b.textContent='翻译：'+(NH.TRANS_EDIT?'开':'关');
@@ -258,8 +249,8 @@ async function saveLrc(silent, force){
   const h=document.getElementById('savehint');
   NH.SAVE_PENDING=(async()=>{
     try{
-      const body={action:NH.ROWS_MODE?'save_rows':'save', uid:song.uid, version:NH.LRC_VERSION};
-      if(NH.ROWS_MODE) body.rows=lrcPayload(); else body.lines=lrcPayload();
+      const body={action:'save_rows', uid:song.uid, version:NH.LRC_VERSION,
+                  rows:lrcPayload()};
       const r=await NH.api('/api/lrc',body);
       if(r && r.conflict){
         NH.LRC_CONFLICT=true;
@@ -366,22 +357,10 @@ function lrcParse(v){
   return Math.round((+m[1]*60 + +m[2])*100)/100;
 }
 function lrcText(){
-  if(NH.ROWS_MODE){
-    return NH.EROWS.map(r=>{
-      const stamp=lrcFmt(r.t);
-      if((r.kind||rowKind(r.text))==='metadata')
-        return `${stamp ? `[${stamp}]` : ''}${r.text||''}`;
-      return `${stamp ? `[${stamp}]` : ''}${r.text||''}`;
-    }).join('\n')+'\n';
-  }
-  const rows=NH.EROWS.map(r=>{
+  return NH.EROWS.map(r=>{
     const stamp=lrcFmt(r.t);
     return `${stamp ? `[${stamp}]` : ''}${r.text||''}`;
-  });
-  for(const tag of NH.LRC_METADATA.slice().reverse()){
-    rows.splice(Math.min(tag.before, NH.EROWS.length), 0, tag.text);
-  }
-  return rows.join('\n')+'\n';
+  }).join('\n')+'\n';
 }
 
 function editorRowIndex(line, rows){
@@ -424,28 +403,13 @@ async function openLrcEditor(entering=false, opts={}){
   }
   // 编辑器保留文件顺序及未打点的行，播放视图只展示有时间戳的行。
   NH.LRC_VERSION=d.version||null;
-  NH.ROWS_MODE=Array.isArray(d.rows);
-  if(NH.ROWS_MODE){
-    NH.LRC_METADATA=[];
-    NH.EROWS=d.rows.map(x=>{
-      const row={id:x.id||newRowId(), kind:x.kind||rowKind(x.text), t:x.t,
-                 text:x.text||'', trans:x.trans||''};
-      if(x.lid) row.lid=x.lid;
-      if(Array.isArray(x.tokens) && x.tokens.length) row.tokens=x.tokens;
-      return row;
-    });
-  }else{
-    NH.LRC_METADATA=d.metadata||[];
-    const lids=d.line_ids||{};
-    NH.EROWS=(d.lines||[]).map((x,i)=>{
-      const row={t:x.t, text:x.text, trans:x.trans||''};
-      const lid=x.lid||lids[i];
-      if(lid) row.lid=lid;
-      const tokens=x.tokens||[];
-      if(tokens.length) row.tokens=tokens;
-      return row;
-    });
-  }
+  NH.EROWS=(d.rows||[]).map(x=>{
+    const row={id:x.id||newRowId(), kind:x.kind||rowKind(x.text), t:x.t,
+               text:x.text||'', trans:x.trans||''};
+    if(x.lid) row.lid=x.lid;
+    if(Array.isArray(x.tokens) && x.tokens.length) row.tokens=x.tokens;
+    return row;
+  });
   NH.TRANS_EDIT=true; syncTransBtn();
   if(!NH.EROWS.length) NH.EROWS=[{id:newRowId(),kind:'blank',t:null,text:'',trans:''}];
   const targetLine = entering && NH.CUR >= 0 ? NH.LINES[NH.CUR] : null;
@@ -755,8 +719,7 @@ document.getElementById('lrcsaveas').onclick=async()=>{
   const name=(NH.S&&NH.S.title?NH.S.title:'lyrics')+'.nhlrc';
   if(window.pywebview && window.pywebview.api && window.pywebview.api.save_text){
     let ex={ok:false};
-    const body={action:'export', uid:NH.S.uid};
-    if(NH.ROWS_MODE) body.rows=lrcPayload(); else body.lines=lrcPayload();
+    const body={action:'export', uid:NH.S.uid, rows:lrcPayload()};
     try{ ex=await NH.api('/api/lrc',body); }catch(e){}
     if(!ex.ok){ NH.done('导出失败：'+(ex.error||'未知错误')); return; }
     const p=await window.pywebview.api.save_text(name, ex.nhlrc, ex.lrc);

@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from momo_player.core import importing, lrc_files as LRF, lyrics_cache, lyric_rows as R
+from tests import _rows as H
 
 
 class TestImportPreferNhlrc(unittest.TestCase):
@@ -33,7 +34,7 @@ class TestImportPreferNhlrc(unittest.TestCase):
                  patch.object(LRF.LY, "audio_duration", return_value=60):
                 res = importing.import_paths([str(audio)], with_lrc=True)
                 self.assertEqual(len(res["added"]), 1)
-                doc = LRF.load(audio)            # 只读缓存，没有本地 .lrc/.nhlrc 冲突
+                doc = H.load(LRF, audio)            # 只读缓存，没有本地 .lrc/.nhlrc 冲突
                 self.assertEqual([r["text"] for r in doc["lines"]][0], "新歌词")
                 # 导入 nhlrc 时标注一并进缓存（不丢读音）
                 self.assertEqual(doc["annotations"],
@@ -110,7 +111,7 @@ class TestImportPreferNhlrc(unittest.TestCase):
                 res = LRF.import_text(audio, text)
                 self.assertTrue(res["ok"])
                 raw = LRF.store_path(audio).read_text(encoding="utf-8")
-                doc = LRF.load(audio)
+                doc = H.load(LRF, audio)
             self.assertIn("#NHLRC", raw)                 # 读音一起导入
             self.assertIn("[00:01.00]君", raw)
             self.assertEqual(doc["annotations"], {0: [["君", "きみ", "A"]]})
@@ -230,7 +231,7 @@ class TestExplicitPriority(unittest.TestCase):
             (root / "歌手 - 曲.nhlrc").write_text(R.render_rows(rows), encoding="utf-8")
             with patch.object(LRF, "LYRICS", root / "lyrics"):
                 res = importing.import_paths([str(audio), str(lrc)], with_lrc=True)
-                doc = LRF.load(audio)
+                doc = H.load(LRF, audio)
             self.assertTrue(res["added"])
             self.assertEqual(doc["lines"][0]["text"], "显式LRC")
 
@@ -244,7 +245,7 @@ class TestExplicitPriority(unittest.TestCase):
             (root / "歌手 - 曲.nhlrc").write_text("", encoding="utf-8")
             with patch.object(LRF, "LYRICS", root / "lyrics"):
                 res = importing.import_paths([str(audio)], with_lrc=True)
-                doc = LRF.load(audio)
+                doc = H.load(LRF, audio)
             self.assertTrue(res["added"])
             self.assertEqual(doc["lines"][0]["text"], "自动LRC")
 

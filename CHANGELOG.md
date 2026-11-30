@@ -9,6 +9,8 @@
 - 缓存落盘、导入、pick、改读音、重置读音改走 V2 写入。
 - 删除 `/api/lrc` 的旧 save action；编辑器只走 save_rows。
 - 读取入口统一为 `load_rows`；plain LRC 的 metadata/blank 顺序保持。
+- 删除 `save_lyrics` / `LRC.save` / `LRC.load` / `body_rows` 兼容层；编辑器和 API 只走 rows。
+- 删除 `/api/lrc save` 与前端 ROWS_MODE/旧 lines 分支。
 
 ## [1.3.5] - 2026-11-29
 

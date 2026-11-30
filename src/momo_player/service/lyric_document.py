@@ -19,7 +19,7 @@ def load_rows(ref) -> dict:
         return {**doc, "uid": item.get("uid")}
     return {"ok": True, "uid": item.get("uid"), "rows": doc.get("rows") or [],
             "version": doc.get("version"), "exists": bool(doc.get("exists")),
-            "model": doc.get("model") or 0,
+            "kind": doc.get("kind") or "",
             "trans_lang": doc.get("trans_lang") or "zh",
             "disabled": bool(doc.get("disabled"))}
 

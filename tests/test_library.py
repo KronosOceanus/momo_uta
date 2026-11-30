@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from momo_player.core import library as LIB  # noqa: E402
 from momo_player.core import lrc_files as LRF  # noqa: E402
+from tests import _rows as H
 
 
 class TestLibrary(unittest.TestCase):
@@ -44,7 +45,7 @@ class TestLibrary(unittest.TestCase):
         audio = self.dir / "歌手A - 曲A.mp3"
         with patch.object(LRF, "LYRICS", self.dir / "lyrics"), \
              patch.object(LRF.LY, "audio_duration", return_value=60):
-            LRF.save(audio, [{"t": 1.0, "text": "あの日"},
+            H.save(LRF, audio, [{"t": 1.0, "text": "あの日"},
                              {"t": 2.0, "text": "今も"},
                              {"t": 3.0, "text": "空を"}], {})
             rows = [r for r in LIB.scan_library(self.dir) if r["stem"].endswith("曲A")]
@@ -64,7 +65,7 @@ class TestLibrary(unittest.TestCase):
         with patch.object(LRF, "LYRICS", self.dir / "lyrics"), \
              patch.object(LRF.LY, "audio_duration", return_value=60), \
              patch.object(LIB.LY, "get_lrc", side_effect=fake):
-            LRF.save(audio, [{"t": 1.0, "text": "あの日"},
+            H.save(LRF, audio, [{"t": 1.0, "text": "あの日"},
                              {"t": 2.0, "text": "今も"},
                              {"t": 3.0, "text": "空を"}], {})
             rows = [r for r in LIB.scan_library(self.dir) if r["stem"].endswith("曲A")]
@@ -77,7 +78,7 @@ class TestLibrary(unittest.TestCase):
         audio = self.dir / "歌手A - 曲A.mp3"
         with patch.object(LRF, "LYRICS", self.dir / "lyrics"), \
              patch.object(LRF.LY, "audio_duration", return_value=60):
-            LRF.save(audio, [{"t": 1.0, "text": "あの日"},
+            H.save(LRF, audio, [{"t": 1.0, "text": "あの日"},
                              {"t": 2.0, "text": "今も"},
                              {"t": 3.0, "text": "空を"}], {})
             rows = [r for r in LIB.scan_library(self.dir) if r["stem"].endswith("曲A")]
@@ -215,7 +216,7 @@ class TestEmptyNhlrcFallback(unittest.TestCase):
                 sp = LRF.store_path(audio, uid, title, artist)
                 sp.parent.mkdir(parents=True, exist_ok=True)
                 sp.write_text("", encoding="utf-8")
-                doc = LRF.load(audio, uid, title, artist)
+                doc = H.load(LRF, audio, uid, title, artist)
                 self.assertEqual(doc["kind"], "cache")
                 self.assertTrue(doc["lines"])
             finally:

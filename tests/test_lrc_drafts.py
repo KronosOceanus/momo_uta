@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from momo_player.core import lrc_files as lrcio, library, lyrics_cache
+from tests import _rows as H
 
 
 class TestLrcDrafts(unittest.TestCase):
@@ -22,22 +23,11 @@ class TestLrcDrafts(unittest.TestCase):
                  patch.object(lrcio, "LYRICS", Path(tmp) / "lyrics"), \
                  patch.object(lrcio.LY, "audio_duration", return_value=60), \
                  patch.object(library, "load_imports", return_value=[]):
-                self.assertTrue(lrcio.save(audio, rows)["ok"])
-                self.assertEqual(lrcio.load(audio)["lines"], rows)
+                self.assertTrue(H.save(lrcio, audio, rows)["ok"])
+                self.assertEqual(H.load(lrcio, audio)["lines"], rows)
                 entries = library.scan_library(root)
                 self.assertEqual(len(entries), 1)
                 self.assertTrue(entries[0]["has_lyric"])
-
-    def test_netease_formats_and_credit_are_classified(self):
-        rows = lrcio.parse(
-            '[00:00.00-1] 作詞 : X\n'
-            '{"t":1234,"c":[{"tx":"あの日"}]}\n'
-        )
-        # 作詞 是 metadata，不进入播放 compact lines；JSON 歌词保留时间。
-        self.assertEqual(rows, [
-            {"t": 1.23, "text": "あの日"},
-        ])
-
 
     def test_timed_credit_is_saved_as_metadata_with_timestamp(self):
         rows = [
@@ -50,10 +40,10 @@ class TestLrcDrafts(unittest.TestCase):
             audio.touch()
             with patch.object(lrcio, "LYRICS", root / "lyrics"), \
                  patch.object(lrcio.LY, "audio_duration", return_value=60):
-                self.assertTrue(lrcio.save(audio, rows)["ok"])
+                self.assertTrue(H.save(lrcio, audio, rows)["ok"])
                 raw = lrcio.store_path(audio).read_text(encoding="utf-8")
                 self.assertIn("[00:00.00]作詞: X", raw)
-                doc = lrcio.load(audio)
+                doc = H.load(lrcio, audio)
                 self.assertEqual([x["text"] for x in doc["lines"]], ["君"])
                 self.assertEqual([x["text"] for x in doc["metadata"]], ["作詞: X"])
                 self.assertEqual(doc["metadata"][0]["t"], 0.0)
@@ -81,13 +71,11 @@ class TestLrcDrafts(unittest.TestCase):
         self.assertEqual(save.call_args.kwargs["uid"], "u0")
 
         nhlrc = {**cache, "kind": "nhlrc", "version": "v1"}
-        with patch.object(SVC, "load_lyrics", return_value=(nhlrc, True)), \
-             patch.object(SVC, "save_lyrics") as save:
+        with patch.object(SVC, "load_lyrics", return_value=(nhlrc, True)):
             res = SVC.persist_cache(item)
         self.assertTrue(res["ok"])
         self.assertTrue(res["already"])
         self.assertEqual(res["version"], "v1")
-        save.assert_not_called()
 
     def test_persist_cache_rejects_empty_lyrics(self):
         from unittest.mock import patch
@@ -128,7 +116,7 @@ class TestLrcDrafts(unittest.TestCase):
                 self.assertFalse(res["already"])
                 path = lrcio.store_path(audio, "u0", "曲", "歌手")
                 self.assertTrue(path.is_file())
-                doc = lrcio.load(audio, "u0", "曲", "歌手")
+                doc = H.load(lrcio, audio, "u0", "曲", "歌手")
                 self.assertEqual(doc["kind"], "nhlrc")
                 self.assertEqual([x["text"] for x in doc["lines"]], ["君", "花"])
                 self.assertEqual(doc["translations"], {0: "你", 1: "花"})
@@ -142,13 +130,13 @@ class TestLrcDrafts(unittest.TestCase):
                 store = lrcio.store_path(audio)
                 store.parent.mkdir(parents=True, exist_ok=True)
                 store.write_text(raw, encoding="utf-8")
-                draft = lrcio.load(audio)
+                draft = H.load(lrcio, audio)
                 self.assertEqual([row["text"] for row in draft["lines"]],
                                  ["[Chorus]", "あの日", "[Note: keep singing]"])
                 self.assertEqual([tag["before"] for tag in draft["metadata"]], [0, 1])
                 draft["lines"][1]["text"] = "次の日"
-                self.assertTrue(lrcio.save(audio, draft["lines"])["ok"])
-                doc = lrcio.load(audio)
+                self.assertTrue(H.save(lrcio, audio, draft["lines"])["ok"])
+                doc = H.load(lrcio, audio)
                 self.assertEqual([r["text"] for r in doc["lines"]],
                                  ["[Chorus]", "次の日", "[Note: keep singing]"])
                 self.assertTrue(lrcio.store_path(audio).is_file())
@@ -163,10 +151,11 @@ class TestLrcDrafts(unittest.TestCase):
              patch.object(lrcio.LY, "get_lrc", return_value={"lrc": raw}), \
              patch.object(lrcio.LY, "audio_duration", return_value=60):
             audio = Path(tmp) / "歌手 - 曲.mp3"
-            draft = lrcio.load(audio)
-            self.assertTrue(draft["from_cache"])
-            self.assertTrue(lrcio.save(audio, draft["lines"])["ok"])
-            doc = lrcio.load(audio)
+            draft = H.load(lrcio, audio)
+            self.assertEqual(draft["kind"], "cache")
+            self.assertFalse(draft["exists"])
+            self.assertTrue(H.save(lrcio, audio, draft["lines"])["ok"])
+            doc = H.load(lrcio, audio)
             self.assertEqual([r["text"] for r in doc["lines"]], ["あの日"])
             self.assertTrue(lrcio.store_path(audio).is_file())
             self.assertFalse((Path(tmp) / "歌手 - 曲.lrc").exists())
