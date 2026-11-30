@@ -12,6 +12,7 @@
 - 播放模式/KEY/PLAY_ITEM/shuffle 状态默认值移入 `NH.playback.init`。
 - Python 热键/退出/提示改走 `NH.app` facade。
 - 修正 bootstrap 初始化顺序：先 player 状态，再 editor/快捷键。
+- 新增 `99-boot.js`，确保所有模块加载完成后再执行 boot。
 
 ## [1.4.0] - 2026-11-30
 
