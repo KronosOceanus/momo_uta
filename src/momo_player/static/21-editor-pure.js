@@ -117,5 +117,11 @@ function rowHtml(r,i){
     <span class="del" data-i="${i}" title="删除这一行">✕</span>
   </div>`;
 }
-Object.assign(NH, {rowHtml, lrcFmt, timeFitsRow, timeFitsInsert, lrcParse, newLid, newRowId, rowKind, sliceTokens, ensureLid, splitRow, mergeRows, editorRowIndex});
+function lrcText(){
+  return NH.EROWS.map(r=>{
+    const stamp=lrcFmt(r.t);
+    return `${stamp ? `[${stamp}]` : ''}${r.text||''}`;
+  }).join('\n')+'\n';
+}
+Object.assign(NH, {lrcText, rowHtml, lrcFmt, timeFitsRow, timeFitsInsert, lrcParse, newLid, newRowId, rowKind, sliceTokens, ensureLid, splitRow, mergeRows, editorRowIndex});
 })();
