@@ -13,7 +13,7 @@
 - 拆出 `21-editor-pure.js`（时间格式化/解析、行/ token 纯函数）。
 - 拆出 `09-app-pure.js`（HTML 转义/时间格式/creditHtml/themeColor/authHeaders）。
 - 拆出 `editorRowIndex` / 时间顺序判断 / rowHtml / lrcText / lrcPayload / mergeSavedIds 到编辑器纯函数。
-- 拆出 `29-playback-pure.js`（速度档位/标签/调性标签）。
+- 拆出 `29-playback-pure.js`（速度档位/标签/调性标签/播放模式元数据）。
 - 拆出 `11-wave-pure.js`（波形起始/标记/窗口文本）。
 - 修正脚本顺序：11-wave-pure 必须在 10-app 前加载。
 - 新增 `NH.ui` 稳定入口。

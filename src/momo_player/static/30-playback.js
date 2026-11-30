@@ -551,8 +551,7 @@ async function toggleLineLoop(){
 }
 
 // ── 播放模式：列表循环 / 单曲循环 / 随机播放 ──────────
-const PLAY_MODE_ORDER = ['list', 'one', 'shuffle'];
-const PLAY_MODE_LABEL = {list: '列表循环', one: '单曲循环', shuffle: '随机播放'};
+const PLAY_MODE_ORDER = NH.PLAY_MODE_ORDER, PLAY_MODE_LABEL = NH.PLAY_MODE_LABEL;
 const initialPlayMode = (CFG.player && CFG.player.ui && CFG.player.ui.play_mode);
 const songLoopBtn = document.getElementById('songloop');
 function initPlaybackState(){
