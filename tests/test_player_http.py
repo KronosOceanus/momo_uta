@@ -323,6 +323,57 @@ class TestPlayerHttp(unittest.TestCase):
         self.assertIn("ka", d["rm"])
         self.assertTrue(d.get("version"))
 
+    def test_edit_line_creates_nhlrc_from_cached_lyrics(self):
+        uid = CACHE_ITEM["uid"]
+        path = f"/api/song/{uid}"
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(LRF, "LYRICS", Path(tmp)), \
+             patch.object(LIB, "refresh"):
+            first = json.load(self.get(path))
+            self.assertFalse(first["nhlrc"])
+            self.assertEqual(list(Path(tmp).glob("*.nhlrc")), [])
+            lids = [row["lid"] for row in first["lines"]]
+            edited = json.load(self.post("/api/line", {
+                "uid": uid, "line": 0, "lid": lids[0], "start": 2,
+                "reading": "か", "version": first["version"],
+            }))
+            self.assertTrue(edited["ok"], edited)
+            self.assertEqual(edited["lid"], lids[0])
+            self.assertIn("<rt>か</rt>", edited["ruby"])
+            self.assertEqual(len(list(Path(tmp).glob("*.nhlrc"))), 1)
+            reopened = json.load(self.get(path))
+            self.assertTrue(reopened["nhlrc"])
+            self.assertEqual(reopened["version"], edited["version"])
+            self.assertEqual([row["lid"] for row in reopened["lines"]], lids)
+            self.assertIn("<rt>か</rt>", reopened["lines"][0]["ruby"])
+
+            # The same lid is now on disk, but another first-save request must
+            # not be allowed to overwrite it with the old version.
+            with self.assertRaises(urllib.error.HTTPError) as cm:
+                self.post("/api/line", {
+                    "uid": uid, "line": 0, "lid": lids[0], "start": 2,
+                    "reading": "ひ", "version": first["version"],
+                })
+            self.assertEqual(cm.exception.code, 409)
+            self.assertEqual(json.load(cm.exception)["version"], edited["version"])
+            self.assertEqual(json.load(self.get(path))["lines"], reopened["lines"])
+
+    def test_edit_line_rejects_stale_id_after_cached_lyrics_change(self):
+        uid = CACHE_ITEM["uid"]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(LRF, "LYRICS", Path(tmp)):
+            first = json.load(self.get(f"/api/song/{uid}"))
+            self.assertFalse(first["nhlrc"])
+            # Keep the target text and playback index, but change another line.
+            changed = FAKE_LRC.replace("砂の上に刻んだ言葉", "新しい歌詞")
+            with patch.object(LY, "get_lrc", return_value={"lrc": changed}):
+                edited = json.load(self.post("/api/line", {
+                    "uid": uid, "line": 0, "lid": first["lines"][0]["lid"],
+                    "start": 2, "reading": "か", "version": first["version"],
+                }))
+            self.assertFalse(edited["ok"], edited)
+            self.assertIn("请重新加载", edited["error"])
+            self.assertEqual(list(Path(tmp).glob("*.nhlrc")), [])
+
     def test_lrc_version_conflict_is_409(self):
         with tempfile.TemporaryDirectory() as tmp:
             with patch.object(LRF, "LYRICS", Path(tmp) / "lyrics"):

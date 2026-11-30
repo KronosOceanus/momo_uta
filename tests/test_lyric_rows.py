@@ -17,6 +17,14 @@ class TestLyricRows(unittest.TestCase):
         self.assertEqual(rows[3]["t"], 2.0)
         self.assertEqual((rows[4]["text"], rows[4]["t"]), ("花", 3.0))
 
+    def test_unstored_line_ids_are_stable_for_the_same_body_and_unique_per_row(self):
+        text = "[00:01.00]君\n[00:01.00]君\n[00:02.00]花\n"
+        lids = [row["lid"] for row in R.parse_rows(text)]
+        self.assertEqual(lids, [row["lid"] for row in R.parse_rows(text)])
+        self.assertEqual(len(set(lids)), 3)
+        changed = R.parse_rows(text.replace("花", "空"))
+        self.assertTrue(set(lids).isdisjoint(row["lid"] for row in changed))
+
     def test_v2_roundtrip_keeps_order_translation_and_lid(self):
         rows = [
             {"kind": "metadata", "text": "[ar:X]", "t": None},
