@@ -2,6 +2,7 @@
 (function(){
 'use strict';
 const NH = window.NH || (window.NH = {});
+const lrcFmt = NH.lrcFmt, lrcParse = NH.lrcParse;
 // 播放器 · LRC 编辑表格
 
 // ── LRC 编辑表格 ────────────────────────────────
@@ -361,13 +362,6 @@ function redo(){
   NH.SEL.clear(); markDirty(); renderLrcTable();
 }
 
-function lrcFmt(t){ if(t===null||t===undefined) return '';
-  const m=Math.floor(t/60), s=(t-m*60);
-  return `${String(m).padStart(2,'0')}:${s.toFixed(2).padStart(5,'0')}`; }
-function lrcParse(v){
-  const m=/^(\d+):(\d+(?:\.\d+)?)$/.exec((v||'').trim()); if(!m) return null;
-  return Math.round((+m[1]*60 + +m[2])*100)/100;
-}
 function lrcText(){
   return NH.EROWS.map(r=>{
     const stamp=lrcFmt(r.t);
@@ -1021,7 +1015,7 @@ function paint2(n){
   if(el2)el2.scrollIntoView({block:'center'});
 }
 
-Object.assign(NH, {persistCurrentLyrics, rowKind, editorRowIndex, timeFitsRow, timeFitsInsert, updateTextRow, updateTransRow, saveBeforeReplace, resolveLrcConflict, reloadLrcFromServer, overwriteLrc, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow, newLid, ensureLid, sliceTokens, splitRow, mergeRows, mergeSavedIds, lrcPayload, saveLrc, flushLrc, undo, redo, lrcFmt, lrcParse, lrcText, openLrcEditor, rowHtml, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit, renderSide, paint2});
+Object.assign(NH, {persistCurrentLyrics, rowKind, editorRowIndex, timeFitsRow, timeFitsInsert, updateTextRow, updateTransRow, saveBeforeReplace, resolveLrcConflict, reloadLrcFromServer, overwriteLrc, setLrcLocked, snapshot, markDirty, beginTextEdit, retokenizeRow, newLid, ensureLid, sliceTokens, splitRow, mergeRows, mergeSavedIds, lrcPayload, saveLrc, flushLrc, undo, redo, lrcText, openLrcEditor, rowHtml, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows, selectAll, bindMark, replaceLrc, syncModes, openPicker, doEdit, flashAt, applyEdit, renderSide, paint2});
 NH.editor = NH.editor || {};
 NH.editor.init = () => { initEditorState(); syncTransBtn(); syncModes(); };
 })();
