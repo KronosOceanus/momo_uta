@@ -11,6 +11,7 @@
 - 查看/曲库/波形/UI 状态默认值移入 `NH.player.init`。
 - 播放模式/KEY/PLAY_ITEM/shuffle 状态默认值移入 `NH.playback.init`。
 - Python 热键/退出/提示改走 `NH.app` facade。
+- 修正 bootstrap 初始化顺序：先 player 状态，再 editor/快捷键。
 
 ## [1.4.0] - 2026-11-30
 
