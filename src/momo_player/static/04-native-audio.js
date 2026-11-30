@@ -298,30 +298,14 @@ class NativeAudioEngine {
   async play(){
     const playSeq=++this._playSeq;
     const seq=this._srcSeq, url=this._url;
-    try { await this.preload(); }
-    catch(e){
-      NH.reportClientError?.('native_play', 'preload: ' + (e && e.message || e), e && e.stack || '');
-      throw e;
-    }
+    await this.preload();
     const current=()=>playSeq===this._playSeq && seq===this._srcSeq && url===this._url;
-    if(!current() || this._ready<1){
-      NH.reportClientError?.('native_play', 'not ready: ready=' + this._ready +
-        ' current=' + current() + ' failed=' + this._failed + ' error=' + (this.lastError || ''), '');
-      return;
-    }
+    if(!current() || this._ready<1) return;
     const d=await this._queue(()=>{
       if(!current()) return null;
       return this._call('play',{},current);
     });
-    if(!d || !current()){
-      NH.reportClientError?.('native_play', 'no response: d=' + !!d +
-        ' current=' + current() + ' error=' + (this.lastError || ''), '');
-      return;
-    }
-    // helper 的成功响应不一定带 state；播放成功就是 playing。
-    this._playing = true;
-    this._ended = false;
-    this._clockAt = this._now();
+    if(!d || !current()) return;
     this._emit('play'); this._emit('playing');
     this._startPoll();
   }
