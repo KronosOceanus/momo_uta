@@ -3,6 +3,7 @@
 'use strict';
 const NH = window.NH || (window.NH = {});
 const esc = NH.esc, fmt = NH.fmt, creditHtml = NH.creditHtml, themeColor = NH.themeColor;
+const _toastEl = NH._toastEl, _showToast = NH._showToast, _nextToast = NH._nextToast, toast = NH.toast, clearToast = NH.clearToast, lock = NH.lock, busy = NH.busy, done = NH.done, flash = NH.flash;
 const clampStart = NH.clampStart, waveMarker = NH.waveMarker, spanText = NH.spanText;
 NH.TOKEN = window.__MOMO_TOKEN || '';
 // 播放器 · 界面与逻辑总入口（按加载顺序共享全局作用域）
@@ -522,54 +523,6 @@ async function load(ref, autoplay, nextMode){
 }
 
 NH.TOAST_T = null; NH.TOAST_Q = []; NH.TOAST_BUSY = false; NH.TOAST_SHOWN = false;
-function _toastEl(){
-  let t=document.getElementById('toast');
-  if(!t){ t=document.createElement('div'); t.id='toast'; document.body.appendChild(t); }
-  return t;
-}
-function _showToast(msg, ms){
-  const t=_toastEl();
-  t.textContent=msg; t.classList.add('on'); NH.TOAST_SHOWN=true;
-  clearTimeout(NH.TOAST_T);
-  NH.TOAST_BUSY = ms===0;
-  if(ms>0) NH.TOAST_T=setTimeout(()=>{
-    t.classList.remove('on'); NH.TOAST_SHOWN=false; NH.TOAST_BUSY=false; _nextToast();
-  }, ms);
-}
-function _nextToast(){
-  if(NH.TOAST_BUSY || !NH.TOAST_Q.length) return;
-  const [msg, ms]=NH.TOAST_Q.shift();
-  _showToast(msg, ms);
-}
-function toast(msg, ms=(UI.toast_ms||4200)){
-  if(ms===0){ NH.TOAST_Q=[]; _showToast(msg, 0); return; }   // busy：清队列、立即显示
-  if(NH.TOAST_BUSY){ _showToast(msg, ms); return; }          // 用结果替换"进行中"
-  if(!NH.TOAST_SHOWN){ _showToast(msg, ms); return; }
-  if(NH.TOAST_Q.length>=2) NH.TOAST_Q.shift();                  // 最多排两条
-  NH.TOAST_Q.push([msg, ms]);
-}
-function clearToast(){
-  NH.TOAST_Q=[]; clearTimeout(NH.TOAST_T); NH.TOAST_BUSY=false; NH.TOAST_SHOWN=false;
-  const t=document.getElementById('toast');
-  if(t) t.classList.remove('on');
-}
-NH.BUSY = false;
-function lock(btn, on){
-  NH.BUSY=on;
-  document.querySelectorAll('#rem').forEach(b=>{ if(!b) return;
-    b.style.pointerEvents = on ? 'none' : '';
-    b.style.opacity = on ? '.45' : '';
-  });
-  if(btn){ btn.disabled=on; }
-}
-
-// 进行中：常驻，等 done() 或新的 toast() 覆盖
-function busy(msg){ toast(msg, 0); }
-// 一次性结果：几秒后自动消失
-function done(msg){ toast(msg, UI.toast_ms||4200); }
-// 瞬时确认：只停留约 2 秒
-function flash(msg){ toast(msg, 2000); }
-
 function authHeaders(extra){
   const h = Object.assign({}, extra || {});
   if(NH.TOKEN) h['X-Momo-Token'] = NH.TOKEN;
@@ -902,5 +855,5 @@ if(window.__MOMO_CONFIG_WARNING) setTimeout(()=>toast(window.__MOMO_CONFIG_WARNI
 if(window.__MOMO_TOOL_WARNING) setTimeout(()=>toast(window.__MOMO_TOOL_WARNING), 500);
 NH.player = NH.player || {};
 NH.player.init = () => { initPlayerState(); bindPlayer(); bindPlayerGlobals(); };
-Object.assign(NH, {lyr, CFG, UI, waveTime, waveStep, setWaveMarker, viewStart, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, waitJob, loadWave, saveOpen, load, _toastEl, _showToast, _nextToast, toast, clearToast, lock, busy, done, api, reportClientError, applyTheme, flash});
+Object.assign(NH, {lyr, CFG, UI, waveTime, waveStep, setWaveMarker, viewStart, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, waitJob, loadWave, saveOpen, load, api, reportClientError, applyTheme});
 })();
