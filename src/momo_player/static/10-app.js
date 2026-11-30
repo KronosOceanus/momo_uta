@@ -4,7 +4,7 @@
 const NH = window.NH || (window.NH = {});
 const esc = NH.esc, fmt = NH.fmt, creditHtml = NH.creditHtml, themeColor = NH.themeColor, authHeaders = NH.authHeaders;
 const _toastEl = NH._toastEl, _showToast = NH._showToast, _nextToast = NH._nextToast, toast = NH.toast, clearToast = NH.clearToast, lock = NH.lock, busy = NH.busy, done = NH.done, flash = NH.flash;
-const clampStart = NH.clampStart, waveMarker = NH.waveMarker, spanText = NH.spanText;
+const clampStart = NH.clampStart, waveMarker = NH.waveMarker, spanText = NH.spanText, waveStep = NH.waveStep, viewStart = NH.viewStart;
 NH.TOKEN = window.__MOMO_TOKEN || '';
 // 播放器 · 界面与逻辑总入口（按加载顺序共享全局作用域）
 // 文件划分（player.html 里按顺序加载）：
@@ -60,44 +60,6 @@ function setWaveMarker(t, select){
   }
   drawWave();
 }
-function waveStep(delta){
-  if(!NH.S) return;
-  const self=NH.isSelfPlaying();
-  const base=self ? NH.playback.currentSongTime() : waveMarker(NH.S.uid);
-  const dur=self ? NH.playback.duration() : ((NH.WAVE&&NH.WAVE.duration)||NH.S.duration||0);
-  const t=Math.max(0, dur ? Math.min(dur, base+delta) : base+delta);
-  NH.WMARK[NH.S.uid]=t; NH.MARK=t;
-  if(self) NH.playback.seekSong(t);
-  else {
-    const i=nearestWaveRow(t);
-    if(i>=0){
-      if(NH.VIEW_MODE==='lrc'){ NH.ESEL=i; NH.paintSelection(); }
-      else NH.highlight(i);
-    }
-  }
-  drawWave();
-  const el=document.getElementById('mark');
-  if(el){ el.textContent='标记：'+NH.lrcFmt(t); el.classList.add('set'); }
-}
-function nearestWaveRow(t){
-  const ls=NH.viewLines(); let n=-1, best=1e9;
-  ls.forEach((l,i)=>{
-    if(!l || NH.isMetaLine(l) || NH.lineT(l)===null) return;
-    const d=Math.abs(NH.lineT(l)-t);
-    if(d<best){ best=d; n=i; }
-  });
-  return n;
-}
-function viewStart(){
-  const view=NH.VIEW||(NH.VIEW={span:UI.wave_span||5});
-  const dur=(NH.WAVE && NH.WAVE.duration) || 0;
-  const span=Math.min(view.span, dur||view.span);
-  if(!NH.FOLLOW) return {start:clampStart(NH.PAN_START, span), span};
-  let s0=waveTime() - span/2;
-  s0=Math.max(0, Math.min((dur||0)-span, s0));
-  return {start:s0, span};
-}
-
 // ── 缩放 / 跳转 / 数值输入 ──────────────────────
 const SPAN_LO=SPAN_MIN, SPAN_HI=SPAN_MAX;
 
@@ -850,5 +812,5 @@ if(window.__MOMO_CONFIG_WARNING) setTimeout(()=>toast(window.__MOMO_CONFIG_WARNI
 if(window.__MOMO_TOOL_WARNING) setTimeout(()=>toast(window.__MOMO_TOOL_WARNING), 500);
 NH.player = NH.player || {};
 NH.player.init = () => { initPlayerState(); bindPlayer(); bindPlayerGlobals(); };
-Object.assign(NH, {lyr, CFG, UI, waveTime, waveStep, setWaveMarker, viewStart, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, waitJob, loadWave, saveOpen, load, api, reportClientError, applyTheme});
+Object.assign(NH, {lyr, CFG, UI, waveTime, setWaveMarker, updateWaveHint, syncWaveLabels, syncFollow, setWaveSpan, inlineEdit, measureCanvas, fitCanvas, drawWave, drawWaveFrame, waitJob, loadWave, saveOpen, load, api, reportClientError, applyTheme});
 })();
