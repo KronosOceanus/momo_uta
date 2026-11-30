@@ -238,7 +238,7 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
                         def flush():
                             try:
                                 w.evaluate_js(
-                                    "NH.prepareBackgroundFlush && NH.prepareBackgroundFlush()")
+                                    "NH.app && NH.app.prepareBackgroundFlush && NH.app.prepareBackgroundFlush()")
                             except Exception:
                                 pass
                         threading.Thread(target=flush, daemon=True,
@@ -267,9 +267,9 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
         DEMO.install(window, auto=demo_auto)
 
     hotkey_q: "queue.Queue[str]" = queue.Queue()
-    hotkey_js = {"prev": "NH.mediaPrev && NH.mediaPrev()",
-                 "next": "NH.mediaNext && NH.mediaNext()",
-                 "toggle": "NH.mediaToggle && NH.mediaToggle()"}
+    hotkey_js = {"prev": "NH.app && NH.app.mediaPrev && NH.app.mediaPrev()",
+                 "next": "NH.app && NH.app.mediaNext && NH.app.mediaNext()",
+                 "toggle": "NH.app && NH.app.mediaToggle && NH.app.mediaToggle()"}
 
     def hotkey_worker():
         while True:
@@ -321,12 +321,12 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
         except Exception:
             pass
         try:
-            window.evaluate_js(f"NH.done && NH.done({message!r})")
+            window.evaluate_js(f"NH.app && NH.app.done && NH.app.done({message!r})")
         except Exception:
             pass
         if quit_failures["value"] >= 3:
             try:
-                window.evaluate_js("NH.done && NH.done('连续保存失败，强制退出')")
+                window.evaluate_js("NH.app && NH.app.done && NH.app.done('连续保存失败，强制退出')")
             except Exception:
                 pass
             force_quit()
@@ -345,7 +345,7 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
 
         def run():
             try:
-                window.evaluate_js("NH.prepareShutdown && NH.prepareShutdown()")
+                window.evaluate_js("NH.app && NH.app.prepareShutdown && NH.app.prepareShutdown()")
             except Exception:
                 pass
             if not shutdown_done.wait(5):
