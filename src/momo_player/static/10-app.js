@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 const NH = window.NH || (window.NH = {});
-const esc = NH.esc, fmt = NH.fmt, creditHtml = NH.creditHtml, themeColor = NH.themeColor;
+const esc = NH.esc, fmt = NH.fmt, creditHtml = NH.creditHtml, themeColor = NH.themeColor, authHeaders = NH.authHeaders;
 const _toastEl = NH._toastEl, _showToast = NH._showToast, _nextToast = NH._nextToast, toast = NH.toast, clearToast = NH.clearToast, lock = NH.lock, busy = NH.busy, done = NH.done, flash = NH.flash;
 const clampStart = NH.clampStart, waveMarker = NH.waveMarker, spanText = NH.spanText;
 NH.TOKEN = window.__MOMO_TOKEN || '';
@@ -523,11 +523,6 @@ async function load(ref, autoplay, nextMode){
 }
 
 NH.TOAST_T = null; NH.TOAST_Q = []; NH.TOAST_BUSY = false; NH.TOAST_SHOWN = false;
-function authHeaders(extra){
-  const h = Object.assign({}, extra || {});
-  if(NH.TOKEN) h['X-Momo-Token'] = NH.TOKEN;
-  return h;
-}
 const SLOW_MS=300;
 function perfNow(){
   return (typeof performance!=='undefined' && performance.now)
