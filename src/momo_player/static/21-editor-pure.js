@@ -72,5 +72,23 @@ function mergeRows(prev, cur){
     ...t, start:t.start+offset, end:t.end+offset
   }))];
 }
-Object.assign(NH, {lrcFmt, lrcParse, newLid, newRowId, rowKind, sliceTokens, ensureLid, splitRow, mergeRows});
+
+function editorRowIndex(line, rows){
+  if(!line || !Array.isArray(rows) || !rows.length) return 0;
+  if(line.lid){
+    const byLid=rows.findIndex(r=>r && r.lid===line.lid);
+    if(byLid>=0) return byLid;
+  }
+  if(line.t!==null && line.t!==undefined){
+    let best=-1, dist=Infinity;
+    rows.forEach((r,i)=>{
+      if(!r || r.t===null || r.t===undefined) return;
+      const d=Math.abs(+r.t - +line.t);
+      if(d<dist){ dist=d; best=i; }
+    });
+    if(best>=0) return best;
+  }
+  return 0;
+}
+Object.assign(NH, {lrcFmt, lrcParse, newLid, newRowId, rowKind, sliceTokens, ensureLid, splitRow, mergeRows, editorRowIndex});
 })();

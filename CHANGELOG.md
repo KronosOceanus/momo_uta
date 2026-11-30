@@ -12,6 +12,7 @@
 - 异步会话 token 统一到 `NH.session`。
 - 拆出 `21-editor-pure.js`（时间格式化/解析、行/ token 纯函数）。
 - 拆出 `09-app-pure.js`（HTML 转义/时间格式/creditHtml）。
+- 拆出 `editorRowIndex` 到编辑器纯函数。
 - 修复 player 状态初始化缺失 VIEW/OFFSET/FOLLOW/OPEN/TOAST/BUSY。
 - 拆出编辑器 split/merge/ensureLid 纯函数。
 - 查看/曲库/波形/UI 状态默认值移入 `NH.player.init`。
