@@ -10,7 +10,19 @@ function initEditorState(){
   NH.TEXT_EDIT_ROW = null;
   NH.TRANS_EDIT = true;
   NH.LRC_LOCKED = false; NH.LRC_REPLACING = false; NH.LRC_FLUSHING = false; NH.LRC_CONFLICT = false;
-  }
+  NH.SAVE_T = null; NH.SAVE_PENDING = null; NH.EDIT_REVISION = 0;
+}
+function setDirty(v){ NH.EDIRTY = !!v; }
+function setSavePending(v){ NH.SAVE_PENDING = v; }
+function setConflict(v){ NH.LRC_CONFLICT = !!v; }
+function setReplacing(v){ NH.LRC_REPLACING = !!v; }
+function setFlushing(v){ NH.LRC_FLUSHING = !!v; }
+NH.editor = NH.editor || {};
+NH.editor.setDirty = setDirty;
+NH.editor.setSavePending = setSavePending;
+NH.editor.setConflict = setConflict;
+NH.editor.setReplacing = setReplacing;
+NH.editor.setFlushing = setFlushing;
 
 function setLrcLocked(locked){
   if(locked===NH.LRC_LOCKED) return;
@@ -30,10 +42,9 @@ function snapshot(){
   NH.REDO=[]; markDirty();
 }
 
-NH.SAVE_T = null; NH.SAVE_PENDING = null; NH.EDIT_REVISION = 0;
 function markDirty(){
   NH.EDIT_REVISION++;
-  NH.EDIRTY=true;
+  setDirty(true);
   const h=document.getElementById('savehint');
   if(h){ h.textContent='未保存…'; h.className='savehint dirty'; }
   clearTimeout(NH.SAVE_T);
@@ -248,13 +259,13 @@ async function saveLrc(silent, force){
   clearTimeout(NH.SAVE_T);
   const revision=NH.EDIT_REVISION;
   const h=document.getElementById('savehint');
-  NH.SAVE_PENDING=(async()=>{
+  setSavePending((async()=>{
     try{
       const body={action:'save_rows', uid:song.uid, version:NH.LRC_VERSION,
                   rows:lrcPayload()};
       const r=await NH.api('/api/lrc',body);
       if(r && r.conflict){
-        NH.LRC_CONFLICT=true;
+        setConflict(true);
         if(h){ h.textContent='服务端歌词已更新'; h.className='savehint dirty'; }
         return false;
       }
@@ -264,11 +275,11 @@ async function saveLrc(silent, force){
         if(!silent) NH.done('没有歌词内容，未写入；要禁用请用“删除歌词”');
         return false;
       }
-      NH.LRC_CONFLICT=false;
+      setConflict(false);
       if(r.version) NH.LRC_VERSION=r.version;
       if(NH.EDIT_REVISION===revision){
         mergeSavedIds(r.ids);
-        NH.EDIRTY=false;
+        setDirty(false);
         if(h){ h.textContent=r.refresh_ok===false
           ? '已保存，但曲库刷新失败；重启后仍以磁盘为准'
           : `已保存 ${new Date().toLocaleTimeString().slice(0,8)}`;
@@ -280,15 +291,15 @@ async function saveLrc(silent, force){
       if(!silent) NH.done('保存失败：'+e.message);
       return false;
     }
-  })();
+  })());
   try{ return await NH.SAVE_PENDING; }
-  finally{ NH.SAVE_PENDING=null; }
+  finally{ setSavePending(null); }
 }
 
 async function reloadLrcFromServer(refresh){
   clearTimeout(NH.SAVE_T);
-  NH.EDIRTY=false;
-  NH.LRC_CONFLICT=false;
+  setDirty(false);
+  setConflict(false);
   if(refresh && NH.VIEW_MODE==='lrc'){
     try{ return await openLrcEditor(true,{discardDraft:true}); }
     catch(e){ NH.done('重新加载歌词失败：'+e.message); return false; }
@@ -306,8 +317,8 @@ async function overwriteLrc(){
   if(!snap.ok){ NH.done('无法创建快照，已取消覆盖'); return false; }
   if(NH.S!==song) return false;
   NH.LRC_VERSION=d.version||null;
-  NH.LRC_CONFLICT=false;
-  NH.EDIRTY=true;
+  setConflict(false);
+  setDirty(true);
   const ok=await saveLrc(true,true);
   if(ok && !NH.EDIRTY) return true;
   NH.done('用本地覆盖失败，草稿仍保留');
@@ -415,7 +426,7 @@ async function openLrcEditor(entering=false, opts={}){
   if(!NH.EROWS.length) NH.EROWS=[{id:newRowId(),kind:'blank',t:null,text:'',trans:''}];
   const targetLine = entering && NH.CUR >= 0 ? NH.LINES[NH.CUR] : null;
   NH.ESEL=entering ? editorRowIndex(targetLine, NH.EROWS) : 0;
-  NH.SEL.clear(); NH.EDIRTY=false; NH.LRC_CONFLICT=false; NH.MARK=null;
+  NH.SEL.clear(); setDirty(false); setConflict(false); NH.MARK=null;
   NH.TEXT_EDIT_ROW=null;
   NH.UNDO=[]; NH.REDO=[];
   document.getElementById('savehint').textContent='';
@@ -551,7 +562,7 @@ function renderLrcTable(){
         const right=splitRow(NH.EROWS[i], pos);
         NH.EROWS.splice(i+1, 0, right);
         NH.TEXT_EDIT_ROW=null;
-        NH.ESEL=i+1; NH.SEL.clear(); NH.EDIRTY=true;
+        NH.ESEL=i+1; NH.SEL.clear(); setDirty(true);
         renderLrcTable();
         const nx=document.querySelector(`.lerow[data-i="${i+1}"] input.tx`);
         if(nx){ nx.focus(); nx.setSelectionRange(0,0); }
@@ -740,8 +751,8 @@ async function saveBeforeReplace(){
 async function replaceLrc(req, pending, success){
   const song=NH.S;
   if(!song) return;
-  NH.LRC_REPLACING=true;
-  NH.LRC_FLUSHING=true;          // 允许本次覆盖前的 flush，同时阻止切歌
+  setReplacing(true);
+  setFlushing(true);          // 允许本次覆盖前的 flush，同时阻止切歌
   setLrcLocked(true);
   NH.busy(pending);
   try{
@@ -757,8 +768,8 @@ async function replaceLrc(req, pending, success){
   }catch(err){
     NH.done('歌词替换失败：'+err.message);
   }finally{
-    NH.LRC_FLUSHING=false;
-    NH.LRC_REPLACING=false;
+    setFlushing(false);
+    setReplacing(false);
     setLrcLocked(false);
   }
 }
@@ -780,8 +791,8 @@ document.getElementById('lrcfiledel').onclick=async()=>{
   const song=NH.S;
   if(!await NH.uiConfirm('删除这首歌的歌词文件？',
       '歌词将被禁用，备份会保留。\n这首歌仍可播放，但不会自动匹配歌词。\n以后可以通过重新匹配或保存新歌词重新启用。', true)) return;
-  NH.LRC_REPLACING=true;
-  NH.LRC_FLUSHING=true;                           // 允许删除前的 flush，同时阻止切歌
+  setReplacing(true);
+  setFlushing(true);                           // 允许删除前的 flush，同时阻止切歌
   setLrcLocked(true);                             // 和导入/恢复共用切歌锁
   try{
     if(!await saveBeforeReplace()) return;
@@ -789,9 +800,9 @@ document.getElementById('lrcfiledel').onclick=async()=>{
     const r=await NH.api('/api/lrc',{action:'delete', uid:song.uid, version:NH.LRC_VERSION});
     if(!r.ok) throw new Error(r.error||'删除失败');
     if(NH.S!==song || NH.VIEW_MODE!=='lrc') return;  // 迟到响应不碰新会话
-    NH.EDIRTY=false;
-    NH.LRC_FLUSHING=false;
-    NH.LRC_REPLACING=false;
+    setDirty(false);
+    setFlushing(false);
+    setReplacing(false);
     setLrcLocked(false);
     await NH.load(song.uid,false,'normal');     // 退出 LRC，回到普通页
     NH.flash('已禁用这首歌的歌词');
@@ -799,8 +810,8 @@ document.getElementById('lrcfiledel').onclick=async()=>{
     if(NH.S===song && NH.EDIRTY) markDirty();    // 删除失败：草稿仍算未保存
     NH.done('删除失败：'+err.message);
   }finally{
-    NH.LRC_FLUSHING=false;
-    NH.LRC_REPLACING=false;
+    setFlushing(false);
+    setReplacing(false);
     setLrcLocked(false);
   }
 };

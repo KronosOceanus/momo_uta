@@ -8,6 +8,7 @@
 - `10-app` / `20-editor` / `12-library` / `30-playback` / `40-shortcuts` 的初始化收口到各自 `init()`。
 - 拆出 `31-playback-events.js`，承接音频事件、速率、菜单、上下句、歌曲模式、rematch 与 loop 绑定。
 - LRC 编辑状态默认值移入 `NH.editor.init`。
+- 收口 editor 保存状态写入，新增 `NH.editor.setDirty` 等命令和单写入守卫测试。
 - 查看/曲库/波形/UI 状态默认值移入 `NH.player.init`。
 - 播放模式/KEY/PLAY_ITEM/shuffle 状态默认值移入 `NH.playback.init`。
 - Python 热键/退出/提示改走 `NH.app` facade。
