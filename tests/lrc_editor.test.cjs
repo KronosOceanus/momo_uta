@@ -5,7 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const staticDir = process.env.MOMO_TEST_STATIC || join(__dirname, '../src/momo_player/static');
-const scripts = ['04-native-audio', '05-audio', '06-state', '07-playback', '10-app', '11-vocals', '12-library', '20-editor', '30-playback', '40-shortcuts'].map(name =>
+const scripts = ['00-bootstrap', '04-native-audio', '05-audio', '06-state', '07-playback', '10-app', '11-vocals', '12-library', '20-editor', '30-playback', '40-shortcuts'].map(name =>
   readFileSync(join(staticDir, name + '.js'), 'utf8')
 );
 
@@ -76,6 +76,7 @@ function player() {
   }`);
   run(`done=msg=>messages.push(msg); loadWave=()=>{};
        S={idx:'0',uid:'u0'}; VIEW_MODE='lrc'; EROWS=[{t:1,text:'original'}];`);
+  run('window.NH.boot && window.NH.boot()');
   const edit = text => run(`EROWS[0].text=${JSON.stringify(text)}; markDirty()`);
   const dispatch = (type, event) => handlers.get(type).forEach(handler => handler(event));
   return {calls, requests, run, edit, dispatch, document};
@@ -83,6 +84,18 @@ function player() {
 
 const nextTurn = () => new Promise(resolve => setImmediate(resolve));
 const song = idx => ({idx, uid: 'u' + idx, lines: [], title: 'Test song', version: 'v' + idx});
+
+test('bootstrap exposes a narrow facade and is idempotent', () => {
+  const p = player();
+  assert.equal(typeof p.run('window.NH.app.done'), 'function');
+  assert.equal(typeof p.run('window.NH.app.mediaToggle'), 'function');
+  assert.equal(typeof p.run('window.NH.player.setViewMode'), 'function');
+  assert.equal(typeof p.run('window.NH.editor.open'), 'function');
+  assert.equal(typeof p.run('window.NH.playback.toggle'), 'function');
+  assert.equal(typeof p.run('window.NH.library.refresh'), 'function');
+  p.run('window.NH.boot()');
+  assert.equal(p.run('window.NH.__booted'), true);
+});
 
 test('meta lines do not become the playback current line', () => {
   const p = player();

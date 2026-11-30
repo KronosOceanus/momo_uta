@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### 前端
+
+- 新增 `00-bootstrap.js` 和 `NH.app/player/editor/playback/library/ui` facade；初始化改由 bootstrap 触发。
+
 ## [1.4.0] - 2026-11-30
 
 ### V2 收口

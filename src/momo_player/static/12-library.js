@@ -565,8 +565,13 @@ NH.moveSongs=moveSongs;
 NH.nextVisibleUid=nextVisibleUid;
 NH.focusAfterListChange=focusAfterListChange;
 NH.doImport=doImport;
-loadLib().catch(async()=>{
-  await new Promise(r=>setTimeout(r,600));
-  loadLib().catch(e=>{ NH.toast('加载歌单失败：'+e.message); NH.reportClientError('load_lib', e.message, e.stack); });
-});
+NH.loadLib=loadLib;
+function initLibrary(){
+  loadLib().catch(async()=>{
+    await new Promise(r=>setTimeout(r,600));
+    loadLib().catch(e=>{ NH.toast('加载歌单失败：'+e.message); NH.reportClientError('load_lib', e.message, e.stack); });
+  });
+}
+NH.library = NH.library || {};
+NH.library.init = initLibrary;
 })();

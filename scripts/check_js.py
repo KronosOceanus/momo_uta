@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "src" / "momo_player" / "static"
 DEMO = ROOT / "src" / "momo_uta_app"
-ORDER = ["04-native-audio.js", "05-audio.js", "06-state.js", "07-playback.js",
+ORDER = ["00-bootstrap.js", "04-native-audio.js", "05-audio.js", "06-state.js", "07-playback.js",
          "10-app.js", "11-vocals.js", "12-library.js", "20-editor.js",
          "30-playback.js", "40-shortcuts.js"]
 
