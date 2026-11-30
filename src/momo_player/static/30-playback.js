@@ -293,7 +293,7 @@ function initRate(){
   el.value=v; if(typeof el.dispatchEvent==='function') el.dispatchEvent(new Event('input'));
 }
 NH.playback = NH.playback || {};
-NH.playback.init = () => { bindTransport(); initRate(); };
+NH.playback.init = () => { bindTransport(); initRate(); initMediaKeys(); };
 let TOGGLE_AT=0;
 function togglePlayPause(){
   const now=performance.now();
@@ -748,9 +748,11 @@ NH.au.addEventListener('ended', () => {
 });
 
 
-NH.mediaPrev = () => stepSong(-1);
-NH.mediaNext = () => stepSong(1);
-NH.mediaToggle = () => togglePlayPause();
+function initMediaKeys(){
+  NH.mediaPrev = () => stepSong(-1);
+  NH.mediaNext = () => stepSong(1);
+  NH.mediaToggle = () => togglePlayPause();
+}
 Object.assign(NH, {markPlaying, markViewing, applySpeed, applyKey, setKeyUI, setSpeedUI,
   SPEED_VALUES, normalizeSpeed, speedLabel,
   openKeyPicker, openSpeedPicker, closeValueMenu, commitAudio, playTarget, syncBackPlaying, stepSong, togglePlayPause, viewLines, lineT, isMetaLine, idxAt, seekIdx, selectLine, playLine, nextIdx, highlight, fmtTime, paintTransport, paintTicks, seekToClientX, setPlayMode, cyclePlayMode, syncPlayMode, takeShuffleUid, resetShufflePool, markShufflePlayed, currentPlayUid, syncNativeLoop});
