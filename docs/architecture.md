@@ -254,6 +254,8 @@ llm            可选 LLM 消歧
 其它     waveform / fsio / diag / user_config
 ```
 
+曲库的 `resolve()` / `snapshot()` 返回条目副本；调用方不修改已发布条目，匹配状态走 `set_match_status()`。全量扫描在曲库锁外收集文件，提交时在锁内合并扫描期间的增量导入和定向刷新，再裁剪索引并发布。歌曲 GET 从歌词文档派生载荷，不回写曲库标记。
+
 ### service
 
 ```text
@@ -297,9 +299,11 @@ hotkeys    macOS 全局快捷键
   Cmd+Q
   → 前端 prepareShutdown()
   → LRC flush
-  → 成功后退出
-  → 取消 jobs / vocals
-  → shutdown server
+  → 保存成功后退出 webview
+  → 停止 HTTP 服务并关闭任务接纳
+  → 请求取消尚未提交的任务，给清理留出 5 秒等待预算
+  → 等待已进入不可逆提交的任务完成
+  → flush 曲库索引，释放单实例锁
 
 窗口关闭按钮：
   隐藏窗口，继续播放
@@ -331,7 +335,9 @@ editor/
 playback/
   native-audio.js      Swift helper 协议适配
   controller.js        音频时间 / seek / loop / 帧
-  player.js            音源 / 模式 / 变速 / 变调
+  player.js            播放状态与命令，不直接访问 DOM
+  player-view.js       播放条 / 刻度 / 控件 / 歌词高亮 / 交互几何
+  player-values.js     播放视图与 owner 共用的纯格式化与取值规则
   transport-events.js  传输栏与音频事件
 platform/
   http.js              fetch / 认证 / 诊断
