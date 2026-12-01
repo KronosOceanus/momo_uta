@@ -27,6 +27,7 @@ async function makeNativeEngine(fetchImpl, timers = {}) {
         ok: true, ipc: {v: 1, epoch: 'e1', seq, load_id: loadId},
         state: body.action === 'play' ? 'playing' : 'paused',
         current: body.action === 'seek' ? body.seconds : 0,
+        ...(body.action === 'transform' ? {rate: body.rate, pitch: body.key*100} : {}),
         duration: 10, ended: false
       })};
     }),
@@ -304,7 +305,27 @@ test('native audio delayed current event does not move the visible head backward
   assert.equal(engine._reduceState({event:'current',current:10.2},12,'event','current'),true);
   assert.equal(engine.currentTime,10.5);
   advanceClock(100);
-  assert.equal(engine.currentTime,10.6);
+  assert.equal(engine.currentTime,10.5,'a delayed sample does not become a new lead');
+  advanceClock(250);
+  assert.ok(Math.abs(engine.currentTime-10.55)<1e-9,'the clock catches up from the native sample');
+});
+
+test('native audio follows confirmed source time at slow and fast rates', async () => {
+  const {engine,advanceClock}=await makeNativeEngine();
+  engine._reduceState({state:'playing',current:10,rate:0.5,duration:100},1,'reply');
+  let position=10, seq=1;
+  for(const rate of [0.5,1.25]){
+    engine._reduceState({current:position,rate},++seq,'reply','transform');
+    for(let i=0;i<4;i++){
+      advanceClock(250);
+      position+=0.25*rate;
+      assert.equal(engine.currentTime,position);
+      engine._reduceState({event:'current',current:position,rate},++seq,'event');
+    }
+  }
+  engine._reduceState({current:2},++seq,'reply','seek');
+  advanceClock(200);
+  assert.equal(engine.currentTime,2.25,'seek resets the display floor at the confirmed rate');
 });
 
 test('native audio permits backward time at an actual loop wrap', async () => {
