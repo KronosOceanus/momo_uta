@@ -1,33 +1,19 @@
 import * as timeline from "../lyrics/timeline.js";
+import {SPEED_VALUES, normalizeSpeed, speedLabel, keyLabel, fmtTime} from './player-values.js';
 
-/* 播放纯函数：速度档位与标签 */
-export const SPEED_VALUES = Object.freeze([1.25, 1.2, 1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5]);
-export function normalizeSpeed(speed){
-  speed = Math.max(0.5, Math.min(1.25, +speed || 1));
-  return SPEED_VALUES.reduce((best, v) =>
-    Math.abs(v - speed) < Math.abs(best - speed) ? v : best, SPEED_VALUES[0]);
-}
-export function speedLabel(speed){
-  const text=(+speed || 1).toFixed(2).replace(/0$/, '');
-  return text + '×';
-}
-export function keyLabel(key){
-  return key ? (key > 0 ? '+' + key : String(key)) : '原调';
-}
+export {SPEED_VALUES, normalizeSpeed, speedLabel, keyLabel};
 const PLAY_MODE_ORDER = ['list', 'one', 'shuffle'];
-const PLAY_MODE_LABEL = {list: '列表循环', one: '单曲循环', shuffle: '随机播放'};
 const KEY_MIN = -6, KEY_MAX = 6;
 const TOGGLE_DEBOUNCE_MS = 320;
 
 // Viewed-song identity is stable for one document; line and library ports are read-only.
 // The owner creates its own playing state unless a standalone fixture supplies one.
+// The optional view port can be omitted for DOM-free playback.
 export function createPlayer({
   audio, controller, session, viewedSong, readerLines, viewMode, lyricOffset, setCurrentLine,
-  editorRows, editorHasSelection, selectEditorRow, setWavePosition, paintReaderLine,
+  editorRows, selectEditorRow, setWavePosition, view = {},
   songOrder, findSong, markLibraryPlaying, loadSong, api, done, flash, reportClientError,
-  playerConfig = {}, playing = {}, document = globalThis.document,
-  now = () => performance.now(),
-  viewport = () => ({width: innerWidth, height: innerHeight}),
+  playerConfig = {}, playing = {}, now = () => performance.now(),
 }) {
 let txBusy = false;
 let txToken = 0;
@@ -35,27 +21,10 @@ let txWantSpeed = null;
 let txWantKey = null;
 
 /* 播放模式：列表/单曲/随机 */
-function playModeIcon(mode){
-  const a='fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
-  if(mode === 'shuffle'){
-    return `<svg class="pm-icon" viewBox="0 0 24 24" aria-hidden="true"><g ${a}><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.8-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></g></svg>`;
-  }
-  if(mode === 'one'){
-    return `<svg class="pm-icon" viewBox="0 0 24 24" aria-hidden="true"><g ${a}><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/><path d="M11 10h1v4"/></g></svg>`;
-  }
-  return `<svg class="pm-icon" viewBox="0 0 24 24" aria-hidden="true"><g ${a}><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></g></svg>`;
-}
-function syncPlayMode(){
-  const button = document.getElementById('songloop');
-  if(!button) return;
-  const label = PLAY_MODE_LABEL[playing.mode] || PLAY_MODE_LABEL.list;
-  button.innerHTML = `<span class="pm-label">${label}</span>${playModeIcon(playing.mode)}`;
-  button.classList.add('on');
-}
+function syncPlayMode(){ view.syncPlayMode?.(playing.mode); }
 // The composition root binds this static control once per page.
 function bindPlayMode(){
-  const button = document.getElementById('songloop');
-  if(button) button.onclick = () => cyclePlayMode();
+  view.bindPlayMode?.(cyclePlayMode);
   syncPlayMode();
 }
 let modeSaveSeq=0;
@@ -96,18 +65,8 @@ function isSelfPlaying(){
   return !!(viewed && playing.uid !== null && String(playing.uid) === String(viewed.uid));
 }
 // 播放器 · 统一播放层与播放条
-function syncPlayControls(){
-  const on = playing.uid !== null && playing.uid !== undefined;
-  ['prev','next','loop','play2','back10','fwd10'].forEach(id=>{
-    const el=document.getElementById(id); if(el) el.disabled=!on;
-  });
-  const seek=document.getElementById('seek'); if(seek) seek.classList.toggle('off', !on);
-}
-function syncLoopBtn(){
-  const b=document.getElementById('loop'); if(!b) return;
-  b.textContent = '单句循环：' + (playing.loop ? '开' : '关');
-  b.classList.toggle('on', playing.loop);
-}
+function syncPlayControls(){ view.syncPlayControls?.(playing.uid != null); }
+function syncLoopBtn(){ view.syncLoopBtn?.(playing.loop); }
 function syncNativeLoop(){
   if(!audio || !audio.isNative || !controller) return;
   if(!playing.loop){ controller.clearLoop?.().catch(()=>{}); return; }
@@ -143,7 +102,7 @@ function loadSource(song){
   audio.src = song.audio || ('/audio/'+encodeURIComponent(song.uid));
   audio.preload().catch(()=>{});
   paintTicks();
-  document.getElementById('ttl').textContent = '▶ ' + song.title + (song.artist?' · '+song.artist:'');
+  view.paintTitle?.(song.title, song.artist);
   syncPlayBtn(); syncPlayControls();
   syncBackPlaying();
 }
@@ -162,12 +121,10 @@ function playTarget(uid){
 }
 
 function syncBackPlaying(){
-  const b=document.getElementById('backplaying');
-  if(!b) return;
   const song = viewedSong();
   const diff = playing.uid != null && playing.item && song
     && String(playing.uid) !== String(song.uid);
-  b.hidden = !diff;
+  view.syncBackPlaying?.(!!diff);
 }
 
 // ── 统一播放层
@@ -224,60 +181,25 @@ function nextIdx(dir){
   return items[Math.max(at-1, 0)].i;
 }
 function highlight(i){
-  const lines=viewLines();
+  const mode=viewMode();
+  const line=mode==='lrc' ? null : readerLines()[i];
   setCurrentLine(i);
-  if(viewMode()==='lrc'){
-    document.querySelectorAll('.lerow').forEach(el=>
-      el.classList.toggle('cur', +el.dataset.i===i));
-    // 播放中不自动滚动表格，避免换行时画面卡顿。
-    if(!editorHasSelection() && audio.paused)
-      document.querySelector(`.lerow[data-i="${i}"]`)?.scrollIntoView({block:'nearest'});
-    return;
-  }
-  const elements=document.querySelectorAll('.ln');
-  elements.forEach((el,k)=>el.classList.toggle('on', k===i && !isMetaLine(lines[k])));
-  if(!isMetaLine(lines[i])) elements[i]?.scrollIntoView({block:'center'});
-  paintReaderLine(i);
+  view.highlight?.(i, {editing:mode==='lrc', paused:audio.paused, metadata:!!isMetaLine(line)});
 }
-
 
 // ── 自绘播放条 ────────────────────────────────
-function fmtTime(t){
-  if(!isFinite(t)||t<0) t=0;
-  const m=Math.floor(t/60), s=Math.floor(t%60);
-  return `${m}:${String(s).padStart(2,'0')}`;
-}
 function paintTransport(){
-  const snap=controller.snapshot();
-  const dur=snap.duration;
-  const cur=snap.songTime;
-  document.getElementById('tcur').textContent=fmtTime(cur);
-  document.getElementById('tdur').textContent=fmtTime(dur);
-  const pct=dur?Math.min(100, cur/dur*100):0;
-  document.getElementById('fill').style.width=pct+'%';
-  document.getElementById('thumb').style.left=pct+'%';
-  document.getElementById('play2ico').textContent = audio.paused ? '▶' : '⏸';
-  document.getElementById('mute').textContent = audio.muted||audio.volume===0 ? '🔇' : '🔊';
+  view.paintTransport?.(controller.snapshot(), audio.paused, audio.muted || audio.volume===0);
 }
 function paintTicks(){
-  const box=document.getElementById('ticks'); box.innerHTML='';
   // 只有正在查看的歌就是正在播放的歌，竖线才有意义。
-  if(playing.uid===undefined || !isSelfPlaying()) return;
-  const dur=controller.duration(); if(!dur) return;
-  // LRC 模式下 EROWS 才是正在编辑的歌词；普通模式读播放行。
-  const frag=document.createDocumentFragment();
-  for (const {t: at} of navItems()) {
-    const i=document.createElement('i');
-    const pct=at/dur*100;
-    i.style.left=Math.max(0, Math.min(100, pct))+'%';
-    frag.appendChild(i);
-  }
-  box.appendChild(frag);
+  const duration=playing.uid!==undefined && isSelfPlaying() ? controller.duration() : 0;
+  view.paintTicks?.(duration ? navItems() : [], duration);
 }
 function seekToClientX(x){
   if(playing.uid===null) return;
-  const r=document.getElementById('seek').getBoundingClientRect();
-  const ratio=Math.max(0,Math.min(1,(x-r.left)/r.width));
+  const ratio=view.seekRatioAt?.(x);
+  if(ratio == null) return;
   const dur=controller.duration();
   if(dur) controller.seekSong(ratio*dur);
   paintTransport();
@@ -294,7 +216,7 @@ function togglePlayPause(){
   }
   controller.toggle();
 }
-function syncPlayBtn(){ const ico=document.getElementById('play2ico'); if(ico) ico.textContent = audio.paused ? '▶' : '⏸'; }
+function syncPlayBtn(){ view.syncPlayBtn?.(audio.paused); }
 function playFromStart(song){
   song = song || viewedSong();
   if(!song) return;
@@ -317,95 +239,38 @@ function speedTarget(){
 }
 function resetSpeedTo1(){
   setSpeedUI(1, false);
-  const resetRate=document.getElementById('rate');
-  if(resetRate) resetRate.value='1';
+  view.resetRateInput?.();
   playing.rate=1; playing.key=0;
   setKeyUI(0, false);
   if(controller) controller.setTransform(1, 0).catch(()=>{});
 }
 function currentTransformSpeed(){
-  const el=document.getElementById('rate');
-  return normalizeSpeed(+(el && el.value) || 1);
+  // The range may hold a not-yet-applied value (e.g. during a keyboard change).
+  return normalizeSpeed(view.readRateInput?.() ?? playing.rate);
 }
 function setSpeedUI(speed, busy){
-  speed = normalizeSpeed(speed);
-  const rate=document.getElementById('rate');
-  if(rate) rate.value=speed.toFixed(2);
-  const rv=document.getElementById('rv');
-  if(rv) rv.textContent=speedLabel(speed);
-  const sp=document.getElementById('speedpick');
-  if(sp) sp.textContent=speedLabel(speed);
-  if(sp) sp.disabled=!!busy || !speedTarget();
+  view.paintSpeed?.(normalizeSpeed(speed), !!busy || !speedTarget());
 }
 function setKeyUI(key, busy){
   key = Math.max(KEY_MIN, Math.min(KEY_MAX, parseInt(key, 10) || 0));
   playing.key = key;
-  const kp=document.getElementById('keypick');
-  if(kp) kp.textContent=keyLabel(key);
-  if(kp) kp.disabled=!!busy || !speedTarget();
+  view.paintKey?.(key, !!busy || !speedTarget());
 }
 function setTransformBusy(busy){
   if(busy) closeValueMenu();
-  const rate=document.getElementById('rate');
-  if(rate) rate.disabled=!!busy;
+  view.setRateDisabled?.(!!busy);
   setKeyUI(playing.key || 0, !!busy);
-  const sp=document.getElementById('speedpick');
-  if(sp){ sp.textContent=speedLabel(currentTransformSpeed());
-    sp.disabled=!!busy || !speedTarget(); }
+  view.paintSpeedPicker?.(currentTransformSpeed(), !!busy || !speedTarget());
 }
 
-let valueMenu = null;
-function closeValueMenu(){
-  if(valueMenu){ valueMenu.remove(); valueMenu=null; }
-}
-function openValueMenu(anchor, values, current, pick, label){
-  closeValueMenu();
-  if(!anchor || anchor.disabled) return;
-  const menu=document.createElement('div');
-  menu.className='valmenu';
-  let selected=null;
-  values.forEach(v=>{
-    const b=document.createElement('button');
-    b.type='button';
-    b.textContent=label(v);
-    if(String(v)===String(current)){ b.classList.add('on'); selected=b; }
-    b.onclick=ev=>{
-      ev.stopPropagation();
-      closeValueMenu();
-      pick(v);
-    };
-    menu.appendChild(b);
-  });
-  document.body.appendChild(menu);
-  valueMenu=menu;
-  const r=anchor.getBoundingClientRect();
-  const w=r.width;
-  const h=menu.offsetHeight || 220;
-  menu.style.width=Math.round(w)+'px';
-  const {width, height} = viewport();
-  let top=r.top-h-6;
-  if(top<8) top=Math.min(height-h-8, r.bottom+6);
-  let left=Math.min(r.left, width-w-8);
-  left=Math.max(8, left);
-  menu.style.left=left+'px';
-  menu.style.top=Math.max(8, top)+'px';
-  // 当前项垂直居中；列表顶部/底部自然贴边。
-  if(selected){
-    const offset=selected.offsetTop - (menu.clientHeight - selected.offsetHeight) / 2;
-    menu.scrollTop=Math.max(0, Math.min(menu.scrollHeight - menu.clientHeight, offset));
-  }
-}
+function closeValueMenu(){ view.closeValueMenu?.(); }
 function openKeyPicker(){
   if(txBusy) return;
-  openValueMenu(document.getElementById('keypick'),
-    [6,5,4,3,2,1,0,-1,-2,-3,-4,-5,-6], playing.key || 0,
-    v=>applyKey(v), keyLabel);
+  view.openKeyPicker?.([6,5,4,3,2,1,0,-1,-2,-3,-4,-5,-6], playing.key || 0, applyKey);
 }
 function openSpeedPicker(){
   if(txBusy) return;
-  openValueMenu(document.getElementById('speedpick'),
-    SPEED_VALUES, currentTransformSpeed(),
-    v=>{ setSpeedUI(v, false); applySpeed(v); }, v=>speedLabel(v));
+  view.openSpeedPicker?.(SPEED_VALUES, currentTransformSpeed(), v=>{ setSpeedUI(v, false); applySpeed(v); });
 }
 
 
