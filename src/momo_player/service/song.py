@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from time import monotonic
 
@@ -19,6 +20,7 @@ from ..core import lrc_files as LRC
 from ..core import lrc_doc as DOC
 from ..core import diag
 from ..core import lyrics as LY
+from ..core import lyrics_qq as QQ
 from ..core import song_meta as META
 from ..core import vocals as VOC
 from ..core.annotation import annotate_line_with_notes, segs_of
@@ -253,8 +255,45 @@ ManualSearchNetworkError = LY.ManualSearchNetworkError
 ManualSearchTimeout = LY.ManualSearchTimeout
 
 
+def _manual_rows(cands, source, title, artist, duration, *, deadline, cancel_event):
+    seen, rows = set(), []
+    for c in cands:
+        LY.check_search_budget(deadline, cancel_event)
+        if not c or not c.get("id") or c["id"] in seen:
+            continue
+        comparison = c
+        if source == "qq":
+            if LY.is_excluded(c["name"]):
+                continue
+            comparison = {**c, "name": QQ.matching_title(title, artist, c)}
+        if not LY.accept_candidate(comparison, title, artist, duration):
+            continue
+        delta = (round(c["duration"] - duration, 1)
+                 if c.get("duration") and duration else None)
+        seen.add(c["id"])
+        rows.append({"id": c["id"], "name": c.get("name", ""), "artist": c.get("artist", ""),
+                     "duration": c.get("duration") or 0, "delta": delta, "source": source,
+                     "score": LY.score_candidate(comparison, title, artist, duration)})
+    rows.sort(key=lambda r: -r["score"])
+    return rows[:int(LY.CFG["manual_limit"])]
+
+
+def _search_source(source, search, title, artist, duration, *, deadline, cancel_event):
+    try:
+        cands = search(title, artist, deadline=deadline, cancel_event=cancel_event)
+        rows = _manual_rows(cands, source, title, artist, duration,
+                            deadline=deadline, cancel_event=cancel_event)
+        return rows, "ok" if rows else "no_match"
+    except (LY.ManualSearchTimeout, LY.LyricsRequestTimeout):
+        return [], "timeout"
+    except QQ.BadResponse:
+        return [], "bad_response"
+    except LY.LyricsNetworkError:
+        return [], "network_error"
+
+
 def search_manual_candidates(item: dict, duration: float | None, *, deadline: float,
-                             cancel_event: Event | None,
+                             cancel_event: Event | None, multi_source: bool = False,
                              on_stage: Callable[[str], None] | None = None) -> dict:
     """搜索并筛选元数据。歌词正文由 pick 抓取和校验。"""
     def check():
@@ -275,34 +314,41 @@ def search_manual_candidates(item: dict, duration: float | None, *, deadline: fl
         check()
 
     stage("searching")
-    cands = LY.search_candidates(title, artist, deadline=deadline, cancel_event=cancel_event)
-    stage("filtering")
-
-    seen, rows = set(), []
-    for c in cands:
+    if not multi_source:
+        cands = LY.search_candidates(title, artist, deadline=deadline, cancel_event=cancel_event)
+        stage("filtering")
+        rows = _manual_rows(cands, "netease", title, artist, duration,
+                            deadline=deadline, cancel_event=cancel_event)
+        status = LY.MATCH_OK if rows else (LY.MATCH_NO_LYRICS if cands else LY.MATCH_NO_MATCH)
         check()
-        if not c or not c.get("id") or c["id"] in seen:
-            continue
-        if not LY.accept_candidate(c, title, artist, duration):
-            continue
-        delta = (round(c["duration"] - duration, 1)
-                 if c.get("duration") and duration else None)
-        seen.add(c["id"])
-        rows.append({"id": c["id"], "name": c.get("name", ""), "artist": c.get("artist", ""),
-                     "duration": c.get("duration") or 0, "delta": delta, "source": "netease",
-                     "score": LY.score_candidate(c, title, artist, duration)})
+        return {"stem": item["stem"], "candidates": rows, "status": status}
 
-    check()
-    rows.sort(key=lambda r: -r["score"])
+    providers = (("netease", LY.search_candidates), ("qq", QQ.search))
+    # Each transfer shares the cancellation signal and absolute deadline. Join
+    # both workers before releasing the parent job's active slot.
+    with ThreadPoolExecutor(max_workers=len(providers), thread_name_prefix="lyric-search") as pool:
+        futures = [pool.submit(_search_source, name, search, title, artist, duration,
+                               deadline=deadline, cancel_event=cancel_event)
+                   for name, search in providers]
+        outcomes = [future.result() for future in futures]
+    if cancel_event is not None and cancel_event.is_set():
+        raise ManualSearchCanceled("歌词搜索已取消")
+
+    sources = [{"name": name, "status": status}
+               for (name, _), (_, status) in zip(providers, outcomes)]
+    rows = [row for batch, _ in outcomes for row in batch]
+    statuses = [source["status"] for source in sources]
+    result = {"stem": item["stem"], "candidates": rows, "sources": sources}
     if rows:
-        status = LY.MATCH_OK
-    elif cands:
-        status = LY.MATCH_NO_LYRICS
+        result["status"] = LY.MATCH_OK
+    elif all(status == LY.MATCH_NO_MATCH for status in statuses):
+        result["status"] = LY.MATCH_NO_MATCH
+    elif LY.MATCH_NO_MATCH in statuses:
+        result["status"] = "partial"
+    elif all(status == "timeout" for status in statuses):
+        raise JOBS.JobError("timeout", "歌词搜索超时", result=result)
     else:
-        status = LY.MATCH_NO_MATCH
-    result = {"stem": item["stem"], "candidates": rows[:int(LY.CFG["manual_limit"])],
-              "status": status}
-    check()
+        raise JOBS.JobError("network_error", "歌词来源请求失败", result=result)
     return result
 
 
@@ -318,18 +364,34 @@ def rematch(ref, duration):
         return {"stem": item["stem"], "candidates": [], "status": LY.MATCH_NETWORK}
 
 
-def pick(uid, song_id, expected_version=None, *, deadline=None, cancel_event=None,
+def valid_candidate_id(source, candidate_id) -> bool:
+    if source == "qq":
+        return QQ.valid_id(candidate_id)
+    return source == "netease" and (
+        (type(candidate_id) is int and 0 < candidate_id < 10**20) or
+        (isinstance(candidate_id, str) and 0 < len(candidate_id) <= 20
+         and candidate_id.isascii() and candidate_id.isdecimal() and int(candidate_id) > 0))
+
+
+def pick(uid, song_id, expected_version=None, *, source="netease", deadline=None, cancel_event=None,
          on_stage=None, begin_commit=None) -> dict:
     """用户选定候选：用网络歌词替换当前歌词（重写 data/lyrics，读音全部重来）。"""
     item = LIB.resolve(uid)
-    if not item or not song_id:
-        return {"ok": False, "error": "缺少歌曲或候选 id"}
+    if not item or not valid_candidate_id(source, song_id):
+        return {"ok": False, "error": "缺少歌曲或无效的候选 id"}
     if deadline is None:
         deadline = monotonic() + JOB["pick_timeout_s"]
     if on_stage:
         on_stage("fetching")
     try:
-        hit = LY.fetch_lyrics_by_id(song_id, deadline=deadline, cancel_event=cancel_event)
+        fetch = QQ.fetch if source == "qq" else LY.fetch_lyrics_by_id
+        hit = fetch(song_id, deadline=deadline, cancel_event=cancel_event)
+    except QQ.BadResponse:
+        return {"ok": False, "error": "QQ 歌词响应异常，请稍后重试", "error_code": "bad_response"}
+    except LY.LyricsRequestTimeout:
+        return {"ok": False, "error": "获取歌词超时", "error_code": "timeout"}
+    except LY.LyricsNetworkError:
+        return {"ok": False, "error": "网络请求失败，请稍后重试", "error_code": "network_error"}
     except ManualSearchTimeout:
         if begin_commit is not None:
             raise
@@ -370,7 +432,7 @@ def pick(uid, song_id, expected_version=None, *, deadline=None, cancel_event=Non
         return {"ok": False, "error": res.get("error") or "写歌词失败"}
     d = song_payload(None, item)   # 用刚保存的同一份条目回读，不再回查 idx
     return {"ok": True, "uid": item.get("uid"), "idx": d.get("idx"),
-            "lines": len(d.get("lines") or [])}
+            "lines": len(d.get("lines") or []), "source": source, "source_id": song_id}
 
 def lazy_match(item: dict, *, deadline=None, cancel_event=None, checkpoint=None,
                on_stage=None, begin_commit=None) -> str:

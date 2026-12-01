@@ -228,7 +228,7 @@ auto_match(title, artist, duration)
 
 ## 8. 重新匹配
 
-页面通过 `rematch` job 搜索和筛选网络候选元数据。歌词缓存和 nhlrc 保持原样。同步 `/api/rematch` 保留兼容响应。 [手动搜索接口](http-api.md#23-apirematch同步兼容)
+页面通过 `rematch` job 并发搜索网易云和 QQ 音乐的候选元数据，保留成功来源的候选并提示失败来源。歌词缓存和 nhlrc 保持原样。自动匹配继续使用网易云。 [手动搜索接口](http-api.md#29-apijobs)
 
 ```text
 候选列表不标“当前正在用的是哪条”。
@@ -241,7 +241,7 @@ id / name / artist / duration / delta / source / score
 ```
 
 ```text
-按分数降序。
+网易云、QQ 音乐按固定顺序分组，各组按分数降序。只按 (source, id) 去重。
 ```
 
 ## 8.1 导入清洗
@@ -271,11 +271,11 @@ metadata
 
 ## 9. 手动 pick
 
-页面提交 `pick` job 时传 `uid`、候选 `id` 和候选展示时捕获的 `version`。单曲写入锁内重查版本，冲突时返回 `failed` / `version_conflict` 和当前版本。同步 `/api/pick` 保留 HTTP `409` 冲突响应。 [应用候选接口](http-api.md)
+页面提交 `pick` job 时传 `uid`、候选 `source` 和 `id`、候选展示时捕获的 `version`。单曲写入锁内重查版本，冲突时返回 `failed` / `version_conflict` 和当前版本。QQ 首期只写同源正文和时间轴；不会补用网易云译文。 [应用候选接口](http-api.md#29-apijobs)
 
 ```text
-fetch_lyrics_by_id
-  → lrc + tlyric 一次显式返回
+按 (source, id) 抓取
+  → lrc + 可选 tlyric
   → valid_lrc
   → translations_from_lrc
   → LRC.import_text()

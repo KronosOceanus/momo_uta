@@ -46,7 +46,8 @@ class TestJobService(unittest.TestCase):
         release = threading.Event()
         events = []
 
-        def search(item, duration, *, deadline, cancel_event, on_stage):
+        def search(item, duration, *, deadline, cancel_event, multi_source, on_stage):
+            self.assertTrue(multi_source)
             self.assertGreater(deadline, time.monotonic())
             self.assertEqual(duration, 123.5)
             events.append(cancel_event)

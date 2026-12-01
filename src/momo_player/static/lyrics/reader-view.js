@@ -84,7 +84,16 @@ export function createReader({
   }
   function lockRematch(on){ lock(get('rem'), on); syncModes(); }
 
-  function showRematchCandidates(candidates, choose, onDismiss){
+  const SOURCE_LABELS = Object.freeze({netease:'网易云', qq:'QQ 音乐'});
+  const SOURCE_ORDER = Object.freeze(['netease', 'qq']);
+  const sourceLabel = source => SOURCE_LABELS[source] || '';
+  const sourceFailure = source => {
+    if(!sourceLabel(source?.name) || !source?.status || source.status==='ok' || source.status==='no_match') return '';
+    if(!['timeout', 'network_error', 'bad_response'].includes(source.status)) return '';
+    const reason = source.status==='timeout' ? '超时' : '搜索失败';
+    return `${sourceLabel(source.name)}${reason}`;
+  };
+  function showRematchCandidates(candidates, choose, onDismiss, sources = []){
     dismissCandidates?.();
     const box = document.createElement('div');
     let closed = false;
@@ -95,31 +104,53 @@ export function createReader({
       box.remove();
     }
     dismissCandidates = () => { close(); onDismiss(); };
-    box.className = 'menu';
-    box.style.maxWidth = '520px';
-    box.innerHTML = '<div style="font-size:12px;color:var(--muted);padding:4px 8px">选一个（分数越高越可能是同一版）· 候选来自网络，不读本地缓存</div>';
-    candidates.forEach(candidate => {
-      const button = document.createElement('button');
-      const mm = Math.floor(candidate.duration / 60);
-      const ss = String(Math.round(candidate.duration % 60)).padStart(2, '0');
-      const delta = candidate.delta == null ? '' : (candidate.delta >= 0 ? '+' : '')+candidate.delta+'s';
-      button.innerHTML = `${escapeHtml(candidate.name)} · ${escapeHtml(candidate.artist)} · ${mm}:${ss} ${escapeHtml(delta)} · ${escapeHtml(candidate.score)}`;
-      if(!candidate.id) button.style.opacity = '.6';
-      button.onclick = event => {
-        event.stopPropagation();
-        if(closed) return;
-        close();
-        return choose(candidate);
-      };
-      box.appendChild(button);
+    box.className = 'menu rematch-menu';
+    box.innerHTML = '<div class="rematch-hint">选一个（分数越高越可能是同一版）· 候选来自网络，不读本地缓存</div>';
+    const knownCandidates = SOURCE_ORDER.flatMap(source => {
+      const rows = candidates.filter(candidate => candidate.source===source);
+      return rows.length ? [{source, rows}] : [];
+    });
+    knownCandidates.forEach(({source, rows}) => {
+      const heading = document.createElement('div');
+      heading.className = 'rematch-source';
+      heading.textContent = sourceLabel(source);
+      box.appendChild(heading);
+      rows.forEach(candidate => {
+        const button = document.createElement('button');
+        const mm = Math.floor(candidate.duration / 60);
+        const ss = String(Math.round(candidate.duration % 60)).padStart(2, '0');
+        const delta = candidate.delta == null ? '' : (candidate.delta >= 0 ? '+' : '')+candidate.delta+'s';
+        button.innerHTML = `${escapeHtml(candidate.name)} · ${escapeHtml(candidate.artist)} · ${mm}:${ss} ${escapeHtml(delta)} · ${escapeHtml(candidate.score)}`;
+        if(!candidate.id) button.style.opacity = '.6';
+        button.onclick = event => {
+          event.stopPropagation();
+          if(closed) return;
+          close();
+          return choose(candidate);
+        };
+        box.appendChild(button);
+      });
+    });
+    (sources || []).filter(source => sourceFailure(source)).forEach(source => {
+      const notice = document.createElement('div');
+      notice.className = 'rematch-failure';
+      notice.textContent = `${sourceFailure(source)}，结果可能不完整`;
+      box.appendChild(notice);
     });
     document.body.appendChild(box);
     const anchor = get('rem').getBoundingClientRect();
     const {width, height} = viewport();
+    const margin = 12;
     const bw = box.offsetWidth || 420, bh = box.offsetHeight || 200;
-    const left = Math.max(12, Math.min(anchor.left, width-bw-12));
-    let top = anchor.bottom+6;
-    if(top+bh > height-12) top = Math.max(12, anchor.top-bh-6); // 放不下就往上开
+    const left = Math.max(margin, Math.min(anchor.left, width-bw-margin));
+    const below = Math.max(0, height-margin-anchor.bottom-6);
+    const above = Math.max(0, anchor.top-margin-6);
+    const openBelow = below >= above;
+    const space = openBelow ? below : above;
+    const visibleHeight = Math.min(bh, space);
+    box.style.maxHeight = `${space}px`;
+    let top = openBelow ? anchor.bottom+6 : anchor.top-visibleHeight-6;
+    top = Math.max(margin, Math.min(top, height-margin-visibleHeight));
     box.style.left = left+'px';
     box.style.top = top+'px';
     return close;

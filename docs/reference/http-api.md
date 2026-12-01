@@ -291,12 +291,17 @@ Swift helper 协议；只接受 /audio/<uid>，不接受任意本地路径
 
 | `kind` | 请求字段（另需 `kind`） | `done` 时的 `result` |
 |---|---|---|
-| `rematch` | `uid`，可选 `duration`（有限非负秒数，缺省或为 `0` 时后台读取） | `{stem, candidates, status}`，`status` 为 `ok`、`no_match` 或 `no_lyrics` |
-| `pick` | `uid`、候选 `id`（正整数或数字字符串，最多 20 位）、候选展示时捕获的非空 `version` | `{ok:true, uid, idx, lines}` |
+| `rematch` | `uid`，可选 `duration`（有限非负秒数，缺省或为 `0` 时后台读取） | `{stem, candidates, status, sources}`，`status` 为 `ok`、`no_match` 或 `partial` |
+| `pick` | `uid`、候选 `source`、`id`、候选展示时捕获的非空 `version` | `{ok:true, uid, idx, lines, source, source_id}` |
+
 | `waveform` | `uid`，可选 `source`（`mix` 默认，或 `vocals`） | `{uid, key, source}`，用于回读缓存 |
 | `vocals` | `uid` | 人声执行结果与元数据 |
 | `match` | `uid` | `{uid, status}`，业务状态为 `ok`、`no_match`、`no_lyrics` 或 `disabled` |
 | `rebuild` | 无 | `{library, missing, recovered}`，执行重建时另带 `ok:true`，离线时可带 `offline:true` |
+
+`rematch` 的候选按来源分组、组内按分数降序。候选中的 `(source, id)` 是身份。`sources` 逐项返回 `{name, status}`，状态为 `ok`、`no_match`、`timeout`、`network_error` 或 `bad_response`。`partial` 表示没有候选、但至少一家未查完；有候选时 `status` 为 `ok`，仍可通过 `sources` 判断是否有来源失败。两家均失败时任务为 `failed`，`result` 保留来源状态。
+
+`pick` 的 `source` 为 `netease` 或 `qq`。网易云 ID 为正整数或最多 20 位的 ASCII 数字字符串；QQ ID 为最多 32 位的非空 ASCII 字母数字字符串，保留大小写和前导零。
 
 创建成功返回 HTTP `200` 和扁平任务快照，字段为 `id`、`kind`、`key`、`state`、`stage`、`result`、`error`、`error_code`、`since` 和 `updated`。创建或查询返回的扁平快照附带 `ok`，其值在有 `error` 时为 `false`。任务结果以 `state` 为准。
 

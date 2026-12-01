@@ -237,6 +237,58 @@ class TestAsyncJobsHttp(unittest.TestCase):
         self.assertEqual(LIB.LAST_MISSING, [self.uid])
         self.assertEqual(LI.meta(), {})
 
+    def test_qq_rematch_and_pick_replace_document_without_old_translation(self):
+        self.stub_provider()
+        seed = self.api("/api/lrc", {"action": "import_lrc", "uid": self.uid, "text": OLD_LRC})
+        self.assertTrue(seed["ok"], seed)
+        rows = self.api("/api/lrc", {"uid": self.uid})["rows"]
+        rows[0]["trans"] = "旧译文"
+        saved = self.api("/api/lrc", {"action": "save_rows", "uid": self.uid,
+                                      "version": seed["version"], "rows": rows})
+        self.assertTrue(saved["ok"], saved)
+        before = self.api('/api/lrc', {"uid": self.uid})
+        self.assertEqual(before["rows"][0]["trans"], "旧译文")
+        mid = "00QqRecord123"
+
+        def qq(url, **kwargs):
+            self.assertTrue(kwargs["https_only"])
+            self.assertTrue(url.startswith("https://c.y.qq.com/"))
+            if "/client_search_cp?" in url:
+                return json.dumps({"code": 0, "data": {"song": {"list": [{
+                    "songmid": mid, "songname": self.item["title"], "interval": 60,
+                    "singer": [{"name": self.item["artist"]}],
+                }]}}})
+            self.assertIn(f"songmid={mid}&", url)
+            return json.dumps({"retcode": 0, "lyric": NEW_LRC, "trans": TRANSLATION})
+
+        with patch.object(LF, "_get_bounded", side_effect=qq) as get:
+            search = self.wait_terminal(self.start("rematch", uid=self.uid, duration=60))
+            self.assertEqual(search["state"], "done", search)
+            candidates = search["result"]["candidates"]
+            self.assertEqual([(c["source"], c["id"]) for c in candidates],
+                             [("netease", CANDIDATE_ID), ("qq", mid)])
+            candidate = candidates[1]
+            path = self.start("pick", uid=self.uid, id=candidate["id"],
+                              source=candidate["source"], version=before["version"])
+            self.wait_terminal(path)
+            result = self.assert_outcome(path, "done")
+            self.assertEqual((result["source"], result["source_id"]), ("qq", mid))
+            self.assertEqual(get.call_count, 2)
+        after = self.api('/api/lrc', {"uid": self.uid})
+        self.assertNotEqual(after["version"], before["version"])
+        lyrics = [row for row in after["rows"] if row["kind"] == "lyric"]
+        self.assertEqual([row["text"] for row in lyrics], ["新しい歌詞", "白い雲", "青い空"])
+        self.assertTrue(all(not row["trans"] for row in lyrics))
+        self.assertFalse(self.shared_cache_path.exists())
+
+    def test_pick_validates_source_and_provider_specific_id(self):
+        for source, ident in (("mix", 123), ("netease", "00Qq"), ("qq", 123), ("qq", "x/y")):
+            with self.subTest(source=source, ident=ident):
+                status, result = self.api_response("/api/jobs", {"kind": "pick", "uid": self.uid,
+                                                                 "source": source, "id": ident,
+                                                                 "version": "none"})
+                self.assertEqual(status, 400, result)
+
     def test_pick_cancel_before_gate_leaves_lyrics_and_backups_untouched(self):
         fields = self.prepare_pick()
         pause = self.pause_commit()
@@ -252,7 +304,8 @@ class TestAsyncJobsHttp(unittest.TestCase):
             self.assert_pick_unchanged()
             self.cancel_while_paused(path, "saving", after_gate=True)
         self.assertEqual(self.assert_outcome(path, "done"),
-                         {"ok": True, "uid": self.uid, "idx": "0", "lines": 3})
+                         {"ok": True, "uid": self.uid, "idx": "0", "lines": 3,
+                          "source": "netease", "source_id": CANDIDATE_ID})
         loaded = self.api("/api/lrc", {"uid": self.uid})
         self.assertNotEqual(loaded["version"], fields["version"])
         lyrics = [row for row in loaded["rows"] if row["kind"] == "lyric"]

@@ -256,6 +256,21 @@ export function createLyricsDocument({
     if(code==='network_error') return '网络请求失败，请稍后重试';
     return detail ? '匹配失败：'+detail : '匹配失败，请重试';
   }
+  const sourceLabel = source => source==='netease' ? '网易云' : source==='qq' ? 'QQ 音乐' : '';
+  function sourceFailures(sources){
+    return (sources || []).filter(source => sourceLabel(source?.name) &&
+        ['timeout', 'network_error', 'bad_response'].includes(source.status))
+      .map(source => `${sourceLabel(source.name)}${source.status==='timeout' ? '超时' : '搜索失败'}`);
+  }
+  function pickError(state, candidate){
+    const provider = sourceLabel(candidate.source);
+    const code = state.error_code;
+    if(code==='timeout') return `${provider}歌词获取超时，请重试`;
+    if(code==='network_error') return `${provider}网络请求失败，请重试`;
+    if(code==='bad_response') return `${provider}返回异常，请重试`;
+    if(code==='invalid_lyrics') return `${provider}没有带时间轴的可用歌词`;
+    return state.result?.error || state.error || `${provider}换歌词失败`;
+  }
 
   async function openRematchMenu(){
     if(!view.song || rematch?.locked || isLoadTransitioning()) return;
@@ -314,13 +329,15 @@ export function createLyricsDocument({
       if(state.state==='canceled' || state.error_code==='canceled') return;
       if(state.state==='failed'){ done(rematchError(state.error_code, state.error)); return; }
       const result = state.result;
+      const failures = sourceFailures(result?.sources);
       if(!result?.candidates?.length){
-        done(result?.status==='no_lyrics' ? '有搜索结果，但没有符合条件的候选'
+        done(result?.status==='partial'
+          ? `搜索未完整，${failures.join('、') || '部分来源失败'}；没找到候选`
           : '没找到候选，可以试试手动导入 lrc');
         return;
       }
       const version = instance.song.version;
-      flash(`找到 ${result.candidates.length} 个候选`);
+      flash(`找到 ${result.candidates.length} 个候选${failures.length ? `（${failures.join('、')}）` : ''}`);
       instance.closeMenu = showRematchCandidates(result.candidates, async candidate => {
         if(!isRematchCurrent(instance) || instance.locked) return;
         if(!candidate.id){ flash('当前用的就是这条'); return; }
@@ -328,7 +345,7 @@ export function createLyricsDocument({
         instance.clearBusy = busy('换歌词中…');
         let pickJobId = null;
         try{
-          const job = await api('/api/jobs', {kind:'pick', uid, id:candidate.id, version});
+          const job = await api('/api/jobs', {kind:'pick', uid, source:candidate.source, id:candidate.id, version});
           pickJobId = job.id;
           instance.activeJobId = pickJobId;
           instance.activeJobFinished = jobFinished(job.state);
@@ -366,12 +383,12 @@ export function createLyricsDocument({
               done(state.result?.error || state.error || '歌词已被修改，请重新匹配');
               return;
             }
-            done(state.error || '换歌词失败');
+            done(pickError(state, candidate));
             return;
           }
           if(state.state==='canceled') return;
           const picked = state.result;
-          if(!picked?.ok){ done(picked?.error || '换歌词失败'); return; }
+          if(!picked?.ok){ done(picked?.error || pickError(state, candidate)); return; }
           view.noMatch.delete(String(picked.uid || uid));
           finishRematch(instance);
           const refreshing = switchViewedSong(picked.uid || uid);
@@ -383,7 +400,7 @@ export function createLyricsDocument({
           if(!isRematchCurrent(instance)) cancelRematchJob(instance);
           else done('换歌词失败：'+err.message);
         }finally{ finishRematch(instance); }
-      }, () => { if(rematch===instance) abandonRematch(instance); });
+      }, () => { if(rematch===instance) abandonRematch(instance); }, result.sources || []);
       setRematchLock(instance, false);
     }catch(err){
       if(isRematchCurrent(instance)){
