@@ -122,7 +122,7 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
         diag.log("tools", "missing: " + ", ".join(missing))
     bootstrap()
     LIB.load_cache_for_playlists()
-    VOC.cleanup(protected={v.get("uid") for v in LIB.CACHE.values()})
+    VOC.cleanup(protected={v.get("uid") for _, v in LIB.snapshot()})
     CACHE_CLEAN.cleanup_startup()
 
     srv = make_server(0)                     # 随机端口，不占 8766
@@ -381,22 +381,17 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
         except Exception:
             pass
         try:
-            JOBS.cancel_all()
-        except Exception:
-            pass
-        try:
-            VOC.cancel_all()
-        except Exception:
-            pass
+            srv.shutdown()
+            srv.server_close()
+        except Exception as e:
+            diag.log("http", f"shutdown failed: {e}")
+        pending = JOBS.shutdown()
+        if pending:
+            diag.log("job", f"shutdown: {len(pending)} canceling worker(s) did not drain")
         try:
             LIB.flush_indexes()
         except Exception as e:
             diag.log("library", f"shutdown flush failed: {e}")
-        try:
-            srv.shutdown()
-            srv.server_close()
-        except Exception:
-            pass
         try:
             instance_lock.close()
         except Exception:
