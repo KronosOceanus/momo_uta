@@ -39,53 +39,31 @@ class Annotator:
                          "o:0-3" → 第 0 行第 3 个词
         值：平假名读音。
         """
-        r = _engine().annotate({"text": text, "layers": self.layers})
+        req = {"text": text, "layers": self.layers}
         if overrides:
-            self._apply_overrides(r, overrides)
-        return r
+            return _engine().annotate(req, apply_overrides=lambda lines: self._apply_overrides(lines, overrides))
+        return _engine().annotate(req)
 
-    def _apply_overrides(self, r: dict, overrides: dict) -> None:
+    def _apply_overrides(self, lines: list[dict], overrides: dict) -> None:
         by_word = {k[2:]: v for k, v in overrides.items() if k.startswith("w:")}
         by_occ = {k[2:]: v for k, v in overrides.items() if k.startswith("o:")}
-        for li, line in enumerate(r["lines"]):
-            segs = line["segments"]
-            touched = False
-            for seg in segs:
-                want = None
-                if f"{li}-{seg.get('word')}" in by_occ:
-                    want = by_occ[f"{li}-{seg.get('word')}"]
-                elif seg.get("wordbase") in by_word:
-                    want = by_word[seg["wordbase"]]
-                if want:
-                    touched = True
-                    seg["_ov"] = want
-            if not touched:
-                continue
-            # 把整词的读音按片段切开（赤ん坊 → あか / ぼう）
-            for seg in segs:
-                if "_ov" not in seg:
+        for li, line in enumerate(lines):
+            words = {}
+            for seg in line["segments"]:
+                if seg.get("ruby"):
+                    words.setdefault(seg.get("word"), []).append(seg)
+            for word, members in words.items():
+                first = members[0]
+                occurrence = f"{li}-{word}"
+                base = first.get("wordbase") or first["base"]
+                want = by_occ.get(occurrence, by_word.get(first.get("wordbase")))
+                if not want:
                     continue
-            for word in {s.get("word") for s in segs if "_ov" in s}:
-                members = [s for s in segs if s.get("word") == word and s.get("ruby")]
-                if not members:
-                    continue
-                want = members[0]["_ov"]
-                parts = _engine().split_pieces(members[0].get("wordbase") or members[0]["base"], want)
+                # 把整词的读音按片段切开（赤ん坊 → あか / ぼう）
+                parts = _engine().split_pieces(base, want)
                 rubies = [p[1] for p in parts if p and p[1]] if parts else [want]
-                for i, m in enumerate(members):
-                    m["ruby"] = rubies[i] if i < len(rubies) else ""
-            for seg in segs:
-                seg.pop("_ov", None)
-            segs, romaji_line, keys_line = _engine().add_reading_layers(line["text"], segs)
-            line["segments"] = segs
-            if "romaji" in r:
-                r["romaji"]["lines"][li] = romaji_line
-            if "keys" in r:
-                r["keys"]["lines"][li] = keys_line
-        if "romaji" in r:
-            r["romaji"]["text"] = "\n".join(r["romaji"]["lines"])
-        if "keys" in r:
-            r["keys"]["text"] = "\n".join(r["keys"]["lines"])
+                for i, member in enumerate(members):
+                    member["ruby"] = rubies[i] if i < len(rubies) else ""
 
     def annotate_lines(self, text: str) -> list[dict]:
         """只取逐行结果，方便直接遍历。"""

@@ -151,9 +151,13 @@ export function createReader({
     const lineEl = word.closest('.ln');
     if(!lineEl) return;
     const line = +lineEl.dataset.n;
-    return editReading({line, lid:lineEl.dataset.lid, start:+word.dataset.start, reading}, applied => {
+    const start = word.dataset.start;
+    return editReading({line, lid:lineEl.dataset.lid, start:+start, reading}, applied => {
       paintEdit(applied);
-      flashAt(applied.index, word.dataset.base);
+      const updatedLine = get('lyr').querySelectorAll('.ln')[applied.index];
+      const edited = Array.from(updatedLine?.querySelectorAll('[data-word][data-start]') || [])
+        .find(el => el.dataset.start === start);
+      flashAt(applied.index, edited?.dataset.word);
     });
   }
   function flashWord(el){
@@ -161,18 +165,19 @@ export function createReader({
     setTimeout(() => el.classList.remove('flash'), 1400);
   }
   function flashAt(index, word){
+    if(word == null || word === '') return;
     const lineEl = get('lyr').querySelectorAll('.ln')[index];
-    if(lineEl){
-      lineEl.querySelectorAll('[data-base]').forEach(el => { if(el.dataset.base === word) flashWord(el); });
-    }
+    lineEl?.querySelectorAll('[data-word]').forEach(el => {
+      if(el.dataset.word === word) flashWord(el);
+    });
     const sideRow = get('rmcol').querySelectorAll('.ln2')[index];
-    if(sideRow){
-      let hit = false;
-      sideRow.querySelectorAll('.w').forEach(el => {
-        if(el.dataset.base === word){ hit = true; flashWord(el); }
-      });
-      if(!hit) flashWord(sideRow);
-    }
+    sideRow?.querySelectorAll('.w').forEach(el => {
+      let words;
+      try { words = JSON.parse(el.dataset.words || '[]'); } catch { return; }
+      if(Array.isArray(words) && words.some(id => (typeof id === 'number' || typeof id === 'string') && String(id) === word)){
+        flashWord(el);
+      }
+    });
   }
   function paintEdit({index, row}){
     const el = get('lyr').querySelectorAll('.ln')[index];

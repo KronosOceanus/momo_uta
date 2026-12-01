@@ -26,7 +26,9 @@ import json
 import re
 import sys
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from itertools import groupby
 
 from .kana import kata_to_hira
 from .invariants import check_line as check_invariants
@@ -566,145 +568,132 @@ def annotate_line(line: str, options: dict) -> dict:
     return {"text": line, "segments": segs}
 
 
-KANA_RE = re.compile(r"^[\u3041-\u3096\u30a1-\u30fa\u30fc]+$")
-
-
-OPEN_PUNCT = set("「『（(［[【〈《“‘")
-SENTENCE_END = set("。！？!?．.")
-
-
-def _is_kana(x: str) -> bool:
-    return bool(x) and bool(KANA_RE.match(x))
-
-
-def add_reading_layers(line: str, segs: list[dict]) -> tuple[list[dict], str, str]:
-    """给片段补 romaji / keys，并按词拼成整行。
-
-    拼写规则：
-      · 助詞（は/へ/を）按 POS 判：只有 POS 带「助詞」才读 wa/e/o
-      · 助動詞贴前一个谓语（生きてる→ikiteru）；接终止形的不贴（でしょう）
-      · 接頭辞（お/ご）与后面的词连写（お願って→onegatte）
-      · 标点保留：开括号贴后词、闭括号与句末标点贴前词、句末标点后加空格
-    """
-    from .romaji import PARTICLES_WA, keys_pieces, morae, romaji_pieces, to_hira
-
-    STANDALONE = {"でしょう", "だろう", "らしい", "よう", "ようだ", "みたい",
+KANA_RE = re.compile(r"[ぁ-ゖゝゞァ-ヺヽヾー]+")
+STANDALONE_AUX = {"でしょう", "だろう", "らしい", "よう", "ようだ", "みたい",
                   "そう", "そうだ", "かも"}
 
-    # 1) 分组：同 word / 助動詞贴前 / 接頭辞贴后
-    groups: list[list[dict]] = []
-    for seg in segs:
-        base = seg.get("base") or ""
-        pos = seg.get("pos") or ""
-        prev_parts = set((groups[-1][-1].get("pos") or "").split("/")) if groups else set()
-        parts = set(pos.split("/"))
-        is_predicate = bool(prev_parts & {"動詞", "形容詞"})
-        prev_base = groups[-1][-1].get("base") or "" if groups else ""
-        after_n = base in ("だ", "の") and prev_base.endswith("ん")
-        is_aux = (("助動詞" in parts or base in ("て", "で")
-                   or (base == "ん" and is_predicate))
-                  and (is_predicate or after_n) and base not in STANDALONE)
-        # お/ご 常被标成感動詞；后面接汉字时按接頭辞处理（お願い・ご無沙汰）
-        prev_is_prefix = "接頭辞" in prev_parts or (
-            bool(groups) and (groups[-1][-1].get("base") or "") in ("お", "ご")
-            and base and "一" <= base[0] <= "鿿")
-        if groups and (groups[-1][0].get("word") == seg.get("word") or is_aux or prev_is_prefix):
-            groups[-1].append(seg)
-        else:
-            groups.append([seg])
 
-    # 2) 以 っ 结尾的组并进下一组（叠辅音要看下一个假名）
-    def _kana_of(g: list[dict]) -> str:
-        return "".join(x.get("ruby") or (x["base"] if x["level"] == "K" else "") for x in g)
+def _reading_kana(seg: dict) -> str:
+    reading = seg.get("ruby") or (seg["base"] if seg["level"] == "K" else "")
+    return reading if KANA_RE.fullmatch(reading) else ""
 
-    merged: list[list[dict]] = []
-    for group in groups:
-        if merged and _kana_of(merged[-1]).endswith("っ"):
-            merged[-1].extend(group)          # 前一组以 っ 结尾 → 并进来
-            continue
-        if _kana_of(group).startswith("っ") and merged:
-            merged[-1].extend(group)          # 本组以 っ 开头 → 并进前一组
-            continue
-        merged.append(list(group))
-    groups = merged
 
-    # 3) 逐组转换
-    pieces: list[tuple[str, str, str]] = []      # (kind, romaji, keys)；kind ∈ word/punct
-    for group in groups:
-        kana_word = ""
-        for seg in group:
-            kana = seg.get("ruby") or (seg["base"] if seg["level"] == "K" else "")
-            kana = kana if _is_kana(kana) else ""
-            seg.setdefault("_kana", kana)
-            kana_word += kana
+def add_reading_layers(
+    line: str, segs: list[dict], *, unknown_units: list[str] | None = None,
+) -> tuple[list[dict], str, str]:
+    """生成同一套罗马音与键位显示组，保留分词和编辑标识。"""
+    from .render import original_groups, reading_text
+    from .romaji import KEYS, PARTICLES_WA, ROMAJI, keys_pieces, morae, romaji_pieces, to_hira
 
-        is_punct = not kana_word and len(group) == 1 and not (group[0].get("ruby"))
-        if is_punct:
-            text = group[0]["base"]
-            group[0]["romaji"] = text
-            group[0]["keys"] = text
-            pieces.append(("punct", text, text))
-            group[0].pop("_kana", None)
-            continue
+    def adjacent(left, right):
+        end = left.get("end")
+        return isinstance(end, int) and end == right.get("start") and 0 < end < len(line)
 
-        r_units = romaji_pieces(kana_word) if kana_word else []
-        k_units = keys_pieces(kana_word) if kana_word else []
-        pos_u = 0
-        for seg in group:
-            n = len(morae(to_hira(seg.get("_kana", "")))) if seg.get("_kana") else 0
-            seg["romaji"] = "".join(r_units[pos_u:pos_u + n]) if n else None
-            seg["keys"] = "".join(k_units[pos_u:pos_u + n]) if n else None
-            pos_u += n
-            seg.pop("_kana", None)
-        for seg in group:
-            raw = seg.get("base") if seg["level"] == "K" else None
-            if raw in PARTICLES_WA and "助詞" in set((seg.get("pos") or "").split("/")):
-                seg["romaji"] = PARTICLES_WA[raw]
-        pieces.append(("word",
-                       "".join(seg.get("romaji") or "" for seg in group),
-                       "".join(seg.get("keys") or "" for seg in group)))
+    def pos(seg):
+        return (seg.get("pos") or "").split("/")
 
-    # 4) 拼行：开括号贴后、闭括号/句末贴前，词间空格
-    def assemble(idx: int) -> str:
-        out = ""
-        pending_open = ""
-        for kind, r, k in pieces:
-            tok = r if idx == 1 else k
-            if not tok:
+    def kana_of(group):
+        readings = [_reading_kana(seg) for seg in group]
+        if not all(readings) or any(seg["level"] == "C" or "補助記号" in pos(seg) for seg in group):
+            return ""
+        if any(not adjacent(left, right) for left, right in zip(group, group[1:])):
+            return ""
+        kana = to_hira("".join(readings))
+        if all(unit in ("っ", "ー") or unit in ROMAJI and unit in KEYS for unit in morae(kana)):
+            return kana
+        return ""
+
+    def has_onset(kana, first):
+        if first["base"] in PARTICLES_WA and "助詞" in pos(first):
+            return False
+        reading = ROMAJI.get(morae(kana)[0], "")
+        return bool(reading) and reading[0] in "bcdfghjkpstvz"
+
+    groups = []
+    for word in original_groups(segs):
+        kana = kana_of(word)
+        if groups and kana and groups[-1][1] and adjacent(groups[-1][0][-1], word[0]):
+            previous, before = groups[-1]
+            first, last = word[0], previous[-1]
+            predicate = bool({"動詞", "形容詞"}.intersection(pos(last)))
+            base = "".join(seg["base"] for seg in word)
+            auxiliary = ("助動詞" in pos(first) or "接続助詞" in pos(first) and base in ("て", "で")
+                         or base == "ん" and "準体助詞" in pos(first))
+            after_n = (last["base"] == "ん" and "準体助詞" in pos(last)
+                       and ((base == "だ" and "助動詞" in pos(first))
+                            or (base == "の" and "準体助詞" in pos(first))))
+            prefix = "接頭辞" in pos(last)
+            if (predicate and auxiliary and base not in STANDALONE_AUX) or after_n or prefix:
+                if not before.endswith("っ") or has_onset(kana, first):
+                    previous.extend(word)
+                    groups[-1] = (previous, before + kana)
+                    continue
+        groups.append((word, kana))
+
+    # 从右往左确认促音的后续发音，包括分成「た」「っ」「か」的情况。
+    merged = []
+    for group, kana in reversed(groups):
+        if merged and kana and merged[-1][1] and adjacent(group[-1], merged[-1][0][0]):
+            following, after = merged[-1]
+            # 感動詞末尾的促音（如「あっそう」）可以是独立的声门收尾。
+            interjection = "感動詞" in pos(group[-1]) or "感動詞" in pos(following[0])
+            trailing = kana.endswith("っ") and not kana.endswith("っっ") and has_onset(after, following[0])
+            leading = (after.startswith("っ") and len(after) > 1
+                       and has_onset(after[1:], following[0]) and kana[-1] not in "っーん")
+            if not interjection and (trailing or leading):
+                merged[-1] = (group + following, kana + after)
                 continue
-            if kind == "punct":
-                if tok in OPEN_PUNCT:
-                    if out and not out.endswith(" ") and not pending_open:
-                        out += " "
-                    pending_open += tok
-                elif tok in SENTENCE_END:
-                    out += tok + " "
-                else:
-                    out += tok
+        merged.append((group, kana))
+
+    # 片段分配按合并后的假名单元位置计算，避免跨片段拗音使后面的读音错位。
+    for group_id, (group, _) in enumerate(reversed(merged)):
+        for seg in group:
+            seg["render_group"] = group_id
+        for readable, run in groupby(group, key=lambda seg: bool(_reading_kana(seg))):
+            members = list(run)
+            if not readable:
+                for seg in members:
+                    seg["romaji"] = seg["keys"] = seg["base"] if not seg.get("ruby") else None
                 continue
-            if pending_open:
-                out += pending_open + tok
-                pending_open = ""
-            elif out and not out.endswith(" "):
-                out += " " + tok
-            else:
-                out += tok
-        return (pending_open + out).strip()
+            readings = [_reading_kana(seg) for seg in members]
+            kana = "".join(readings)
+            units = morae(to_hira(kana))
+            parts = iter(zip(units, romaji_pieces(kana), keys_pieces(kana)))
+            offset = end = 0
+            for seg, reading in zip(members, readings):
+                end += len(reading)
+                romaji, keys = [], []
+                while offset < end:
+                    unit, r, k = next(parts)
+                    if unknown_units is not None and (r == "■" or k == "■"):
+                        unknown_units.append(kana[offset:offset + len(unit)])
+                    offset += len(unit)
+                    romaji.append(r)
+                    keys.append(k)
+                raw = seg["base"]
+                if raw == reading and raw in PARTICLES_WA and "助詞" in pos(seg):
+                    romaji = [PARTICLES_WA[raw]]
+                seg["romaji"] = "".join(romaji)
+                seg["keys"] = "".join(keys)
 
-    return segs, assemble(1), assemble(2)
+    return segs, reading_text(segs, "romaji"), reading_text(segs, "keys")
 
 
-def annotate(req: dict) -> dict:
+def annotate(req: dict, *, apply_overrides: Callable[[list[dict]], None] | None = None) -> dict:
     text = str(req.get("text") or "")
     options = req.get("options") or {}
     layers = req.get("layers") or ["ruby"]
 
     lines = [annotate_line(ln, options) for ln in text.split("\n")]
+    if apply_overrides is not None:
+        apply_overrides(lines)
     romaji_lines: list[str] = []
     keys_lines: list[str] = []
-    if "romaji" in layers or "keys" in layers:
+    unknown_units: list[str] = []
+    has_reading_layers = "romaji" in layers or "keys" in layers
+    if has_reading_layers:
         for item in lines:
-            _, rl, kl = add_reading_layers(item["text"], item["segments"])
+            _, rl, kl = add_reading_layers(item["text"], item["segments"], unknown_units=unknown_units)
             romaji_lines.append(rl)
             keys_lines.append(kl)
 
@@ -721,6 +710,8 @@ def annotate(req: dict) -> dict:
         "annotated": annotated,
         "coverage": round(annotated / total, 4) if total else 0.0,
     }
+    if has_reading_layers:
+        out["stats"]["romaji_oov"] = {"count": len(unknown_units), "units": unknown_units[:20]}
     return out
 
 

@@ -725,6 +725,46 @@ test('candidate menu follows result source order, appends unlisted sources, and 
     .map(node=>node.textContent), ['QQ 音乐','网易云音乐']);
 });
 
+test('editing a repeated word highlights its own merged reading span', async () => {
+  const {createReader} = await loadModule(vm.createContext({setTimeout(){}}), 'lyrics/reader-view.js');
+  const flashes = [];
+  const node = (name, dataset) => ({dataset, classList:{add(){flashes.push(name);}}});
+  const first = node('first word', {word:'2', start:'1', base:'願'});
+  const edited = node('edited word', {word:'12', start:'5', base:'願'});
+  const sideA = node('first span', {words:'[1,2]', base:'お願い'});
+  const sideB = node('edited span', {words:'[11,12]', base:'お願い'});
+  const bad = node('invalid span', {words:'{'});
+  const bodyRow = {dataset:{n:'0', lid:'l1'}, querySelectorAll:()=>[first, edited]};
+  const sideRow = {dataset:{n:'0'}, querySelectorAll:()=>[sideA, bad, sideB]};
+  const ids = {lyr:{querySelectorAll:()=>[bodyRow]}, rmcol:{querySelectorAll:()=>[sideRow]}};
+  const row = {ruby:'updated', rmH:'new readings'};
+  let request;
+  const reader = createReader({document:{getElementById:id=>ids[id]}, lines:()=>[row], currentLine:()=>-1,
+    editReading(params, applied){ request = params; applied({index:0, row}); }});
+  const oldWord = {dataset:{...edited.dataset, word:'7'}, closest:()=>bodyRow};
+  reader.doEdit(oldWord, 'ねが');
+  assert.deepEqual(JSON.parse(JSON.stringify(request)), {line:0, lid:'l1', start:5, reading:'ねが'});
+  assert.deepEqual(flashes, ['edited word', 'edited span']);
+
+  flashes.length = 0;
+  reader.flashAt(0, '2');
+  assert.deepEqual(flashes, ['first word', 'first span']);
+  flashes.length = 0;
+  reader.flashAt(0, '1');
+  assert.deepEqual(flashes, ['first span']);
+  flashes.length = 0;
+  reader.flashAt(0, '99');
+  assert.deepEqual(flashes, []);
+});
+
+test('a reading edit can clear existing side-column markup', async () => {
+  const {doc, viewed} = await rematchDocument();
+  viewed.lines = [{lid:'l1', ruby:'old', rm:'old', ky:'old', rmH:'old romanization', kyH:'old keys'}];
+  const {row} = doc.applyReadingEdit({lid:'l1', ruby:'new', rm:'', ky:'', rmH:'', kyH:''});
+  assert.equal(row.rmH, '');
+  assert.equal(row.kyH, '');
+});
+
 test('stale pick job is canceled after the create receipt arrives', async () => {
   const created=deferred();
   const p=await rematchDocument({createJob:body=>body?.kind==='pick' ? created.promise : {id:'j1',state:'done',result:{status:'ok',candidates:[{source:'netease',id:42,name:'Candidate',artist:'Artist',duration:120,score:9}]}}});
