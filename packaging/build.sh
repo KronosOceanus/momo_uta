@@ -15,7 +15,10 @@ MOMO_VARIANT="$VARIANT" .venv/bin/pyinstaller --clean --noconfirm \
   --distpath "dist/$VARIANT" --workpath "build/$VARIANT" \
   packaging/momo_uta.spec
 
-APP="dist/$VARIANT/$NAME.app"
+BUILT_APP="dist/$VARIANT/$NAME.app"
+APP="dist/$VARIANT/桃歌.app"
+rm -rf "$APP"
+mv "$BUILT_APP" "$APP"
 mkdir -p "$APP/Contents/Helpers"
 cp dist/native/momo-audio "$APP/Contents/Helpers/momo-audio"
 IDENTITY="${MOMO_CODESIGN_IDENTITY:-}"
@@ -30,22 +33,23 @@ else
   codesign --force --sign - "$HELPER"
   codesign --force --deep --sign - "$APP"
 fi
-ZIP="dist/$NAME.zip"
+ZIP="dist/桃歌-${VERSION}-${VARIANT}.zip"
 rm -f "$ZIP"
 if command -v ditto >/dev/null 2>&1; then
-  ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+  ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIP"
 else
-  (cd "dist/$VARIANT" && zip -qry "../$NAME.zip" "$NAME.app")
+  (cd "dist/$VARIANT" && zip -qry "../桃歌-${VERSION}-${VARIANT}.zip" "桃歌.app")
 fi
+.venv/bin/python scripts/fix_zip_unicode.py "$ZIP"
 
 {
-  echo "momo uta — 打包版本"
+  echo "桃歌 — 打包版本"
   echo "version: ${VERSION:-unknown}"
   echo "commit: $(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
   echo "date: $(date '+%Y-%m-%d %H:%M:%S')"
   echo
   for v in thin full; do
-    z="dist/momo-uta-$v.zip"
+    z="dist/桃歌-${VERSION}-${v}.zip"
     if [ -f "$z" ]; then
       sum=$(shasum -a 256 "$z" | awk '{print $1}')
       echo "$v  $z  sha256=$sum"

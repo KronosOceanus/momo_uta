@@ -30,6 +30,39 @@ class NativeAudioSwiftProtocolTest(unittest.TestCase):
         self.assertTrue(result.stdout.endswith("\n"))
         return [json.loads(line) for line in result.stdout.splitlines()], result.stdout
 
+    def test_loop_after_switching_audio_formats(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            commands = []
+            for sample_rate, channels in ((48000, 1), (44100, 1), (44100, 2), (48000, 1)):
+                wav = Path(tmp) / f"{sample_rate}-{channels}.wav"
+                with wave.open(str(wav), "wb") as output:
+                    output.setparams((channels, 2, sample_rate, 0, "NONE", "not compressed"))
+                    output.writeframes(b"\0\0" * sample_rate * channels)
+                commands.extend([
+                    {"cmd": "load", "path": str(wav)},
+                    {"cmd": "play"},
+                    {"cmd": "loop", "start": 0.2, "end": 0.7, "from": 0.2},
+                    {"cmd": "transform", "rate": 0.75, "key": 3},
+                    {"cmd": "clear_loop"},
+                    {"cmd": "loop", "start": 0.2, "end": 0.7, "from": 0.2},
+                ])
+            commands.append({"cmd": "quit"})
+            frames, _ = self.run_helper([
+                {**command, "id": i} for i, command in enumerate(commands, 1)
+            ])
+
+        replies = {frame["id"]: frame for frame in frames if frame["type"] == "reply"}
+        for i, command in enumerate(commands[:-1], 1):
+            with self.subTest(id=i, command=command["cmd"]):
+                frame = replies[i]
+                self.assertTrue(frame["ok"], frame)
+                step = (i - 1) % 6
+                self.assertEqual(frame["load_id"], i - step)
+                self.assertEqual(frame["state"], "paused" if step == 0 else "playing")
+                self.assertEqual(frame["loop"], step in (2, 3, 5))
+                self.assertEqual(frame["rate"], 1 if step < 3 else 0.75)
+                self.assertEqual(frame["pitch"], 0 if step < 3 else 300)
+
     def test_v1_frame_order_and_load_identity(self):
         with tempfile.TemporaryDirectory() as tmp:
             wav = Path(tmp) / "private fixture.wav"

@@ -11,12 +11,14 @@ async function makePlayer(withView = false) {
   let mode = 'normal';
   let line = -1;
   const rows = [{t:-1, text:'first'}, {t:2, text:'作詞：credit'}, {t:5, text:'verse'}, {t:40, text:'last'}];
-  const transforms = [], seeks = [], modeSaves = [];
-  const audio = {paused:true, volume:0, preload:async () => {}};
+  const transforms = [], seeks = [], modeSaves = [], loopCommands = [], messages = [];
+  const audio = {isNative:true, paused:true, volume:0, preload:async () => {}};
   const controller = {
-    duration: () => 20, snapshot: () => ({songTime:5, duration:20}),
+    duration: () => 20, snapshot: () => ({songTime:5, duration:20}), currentSongTime: () => 5,
     setTransform: async (...args) => { transforms.push(args); },
     seekSong: async time => { seeks.push(time); return true; },
+    setLoop: async (...args) => { loopCommands.push([audio.src, ...args]); },
+    clearLoop: async () => { loopCommands.push([audio.src]); },
   };
   const dom = withView ? await makeView(context) : {};
   const player = createPlayer({
@@ -25,11 +27,11 @@ async function makePlayer(withView = false) {
     lyricOffset:() => 0, setCurrentLine:i => { line=i; }, view:dom.view,
     songOrder:() => ['a','b'], findSong:() => song, markLibraryPlaying() {},
     api:async (path, body) => { modeSaves.push([path, body.mode]); return {ok:true}; },
-    flash() {}, done() {},
+    flash: message => messages.push(message), done: message => messages.push(message),
   });
   player.initPlaybackState();
   return {
-    ...dom, player, audio, transforms, seeks, modeSaves, current:() => line,
+    ...dom, player, audio, controller, transforms, seeks, modeSaves, loopCommands, messages, current:() => line,
     browseOther() { viewed={uid:'b'}; }, enterEditor() { mode='lrc'; },
   };
 }
@@ -94,6 +96,63 @@ test('player owns source, transform and lyric state without a DOM or view adapte
   player.highlight(2);
   assert.equal(current(), 2);
 });
+
+for (const outcome of ['already applied', 'late success', 'late rejection']) {
+  test(`switching songs resets transform and loop with ${outcome}`, async () => {
+    const {player, audio, controller, el, browseOther, loopCommands, messages} = await makePlayer(true);
+    const transformCommands = [];
+    let respondToOldRequest;
+    controller.setTransform = async (rate, key) => {
+      transformCommands.push([audio.src, rate, key]);
+      if (rate === 0.8 && audio.src === '/audio/a') {
+        await new Promise((resolve, reject) => { respondToOldRequest = {resolve, reject}; });
+      }
+    };
+
+    player.commitAudio();
+    await player.applyKey(3);
+    await player.applySpeed(1.2);
+    await player.toggleLineLoop();
+    assert.deepEqual([player.key(), player.rate(), player.loopEnabled()], [3, 1.2, true]);
+
+    let oldRequest;
+    if (outcome !== 'already applied') {
+      oldRequest = player.applySpeed(0.8);
+      await player.applySpeed(0.9); // Queued for A while its first transform is in flight.
+      assert.equal(el('rate').disabled, true);
+    }
+
+    const messageCount = messages.length;
+    browseOther();
+    player.commitAudio();
+    assert.equal(audio.src, '/audio/b');
+    assert.deepEqual([player.key(), player.rate(), player.loopEnabled()], [0, 1, false]);
+    assert.equal(el('loop').textContent, '单句循环：关');
+    const disabledOnSwitch = el('rate').disabled;
+
+    if (oldRequest) {
+      if (outcome === 'late success') respondToOldRequest.resolve(null);
+      else respondToOldRequest.reject(new Error('原生音频请求已取消'));
+      await oldRequest;
+    }
+
+    await player.toggleLineLoop();
+    assert.deepEqual([player.key(), player.rate(), player.loopEnabled()], [0, 1, true]);
+    assert.equal(el('loop').textContent, '单句循环：开');
+    assert.equal(el('speedpick').textContent, '1.0×');
+    assert.equal(el('keypick').textContent, '原调');
+    assert.equal(disabledOnSwitch, false);
+    for (const control of ['rate', 'speedpick', 'keypick']) {
+      assert.equal(el(control).disabled, false);
+    }
+    assert.equal(messages.length, messageCount);
+    assert.deepEqual(transformCommands.filter(([src]) => src === '/audio/b'), []);
+    assert.deepEqual(loopCommands, [['/audio/a', 5, 40, 5], ['/audio/a'], ['/audio/b', 5, 40, 5]]);
+
+    await player.applyKey(-2);
+    assert.deepEqual(transformCommands.at(-1), ['/audio/b', 1, -2]);
+  });
+}
 
 test('player view paints transport and ticks and converts pointer position without owning a seek', async () => {
   const {player, el, browseOther, seeks} = await makePlayer(true);

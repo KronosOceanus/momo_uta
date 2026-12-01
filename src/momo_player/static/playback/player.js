@@ -238,6 +238,11 @@ function speedTarget(){
   return playingSong();
 }
 function resetSpeedTo1(){
+  // Retire the previous song's in-flight transform and any queued adjustment.
+  txToken++;
+  txBusy=false;
+  txWantSpeed=null;
+  txWantKey=null;
   setSpeedUI(1, false);
   view.resetRateInput?.();
   playing.rate=1; playing.key=0;

@@ -9,6 +9,7 @@ final class MomoAudio {
     private let state = DispatchQueue(label: "local.momo.audio.state")
 
     private var file: AVAudioFile?
+    private var playbackFormat: AVAudioFormat?
     private var duration: Double = 0
     private var pausedPosition: Double = 0
     private var segmentStart: Double = 0
@@ -167,12 +168,18 @@ final class MomoAudio {
             let f = try AVAudioFile(forReading: URL(fileURLWithPath: path))
             file = f
             duration = Double(f.length) / f.processingFormat.sampleRate
-            if !engine.isRunning {
-                engine.connect(player, to: timePitch, format: f.processingFormat)
-                engine.connect(timePitch, to: engine.mainMixerNode,
-                               format: f.processingFormat)
-                engine.prepare()
-                try engine.start()
+            // Loop buffers are read in the file's format and must match the player node.
+            let format = f.processingFormat
+            if playbackFormat != format || !engine.isRunning {
+                if engine.isRunning { engine.stop() }
+                if playbackFormat != nil {
+                    engine.disconnectNodeOutput(player)
+                    engine.disconnectNodeOutput(timePitch)
+                }
+                engine.connect(player, to: timePitch, format: format)
+                engine.connect(timePitch, to: engine.mainMixerNode, format: format)
+                playbackFormat = format
+                try ensureEngineLocked()
             }
             rate = 1
             pitch = 0

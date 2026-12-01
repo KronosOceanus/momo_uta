@@ -22,8 +22,8 @@ def version() -> str:
 
 
 def check(variant: str, want: str) -> bool:
-    app = DIST / variant / f"momo-uta-{variant}.app"
-    z = DIST / f"momo-uta-{variant}.zip"
+    app = DIST / variant / "桃歌.app"
+    z = DIST / f"桃歌-{want}-{variant}.zip"
     helper = app / "Contents" / "Helpers" / "momo-audio"
     ok = True
     if not app.is_dir():
@@ -37,6 +37,9 @@ def check(variant: str, want: str) -> bool:
     got = info.get("CFBundleShortVersionString")
     if got != want:
         print(f"✗ {variant}: plist 版本 {got} != {want}")
+        ok = False
+    if info.get("CFBundleDisplayName") != "桃歌" or info.get("CFBundleName") != "桃歌":
+        print(f"✗ {variant}: Info.plist 显示名不是桃歌")
         ok = False
     if not helper.is_file() or not helper.stat().st_mode & 0o111:
         print(f"✗ {variant}: helper 不存在或不可执行")
