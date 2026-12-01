@@ -371,7 +371,9 @@ class TestSharedLyricsSource(unittest.TestCase):
                 lrc = SVC_LRC.lrc_action({"action": "load", "uid": LRF.uid_of(audio)})
             self.assertFalse(payload.get("pending"))
             self.assertEqual(len(payload["lines"]), 3)
-            self.assertTrue(CACHE["0"]["has_lyric"])
+            # The fixture writes the document directly, without a library refresh.
+            # A song read projects those rows without updating the published index.
+            self.assertFalse(CACHE["0"]["has_lyric"])
             self.assertFalse(lrc["pending"])
             self.assertEqual([x["text"] for x in lrc["rows"] if x.get("kind") == "lyric"],
                              [x["text"] for x in rows()])
