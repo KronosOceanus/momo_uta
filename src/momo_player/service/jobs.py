@@ -103,13 +103,18 @@ def start(kind: str, uid=None, *, duration=None, source="mix", candidate_id=None
             nonlocal ticket
             job_id = JOBS.current_job_id()
             deadline = time.monotonic() + float(VOC.VC["queue_timeout_s"]) + float(VOC.VC["run_timeout_s"])
-            with ticket_lock:
-                if JOBS.cancel_requested():
-                    raise JOBS.JobError("canceled", "已取消")
-                st = VOC.ensure(uid, audio, begin_commit=lambda: JOBS.begin_commit(
-                    deadline, "committing", job_id=job_id))
-                ticket = st.pop("ticket", None)
             interval = float(JOB["vocals_poll_ms"]) / 1000
+            while True:
+                with ticket_lock:
+                    JOBS.checkpoint(deadline)
+                    st = VOC.ensure(uid, audio, begin_commit=lambda: JOBS.begin_commit(
+                        deadline, "committing", job_id=job_id))
+                    if st.get("state") != "canceling":
+                        ticket = st.pop("ticket", None)
+                        break
+                # If only the executor has a canceling run, defer without
+                # taking ownership of that ticket or its cancellation result.
+                cancel_event.wait(interval)
             while True:
                 state = st.get("state")
                 if state == "done":
@@ -127,7 +132,7 @@ def start(kind: str, uid=None, *, duration=None, source="mix", candidate_id=None
                 st = VOC.status(uid, ticket=ticket)
 
         return JOBS.start(kind, uid, run_vocals, cancel=cancel_vocals,
-                          max_active=MAX_ACTIVE_VOCALS, dedupe=True)
+                          max_active=MAX_ACTIVE_VOCALS, block_canceling=True)
 
     if kind == "pick":
         if not ((type(candidate_id) is int and 0 < candidate_id < 10**20) or

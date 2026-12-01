@@ -120,6 +120,68 @@ class TestJobService(unittest.TestCase):
             done = wait(job["id"])
         self.assertEqual((done["state"], done["error_code"]), ("canceled", "canceled"))
 
+    def test_vocals_same_uid_retry_is_busy_until_worker_drains(self):
+        entered = threading.Event()
+        release = threading.Event()
+        tickets = []
+
+        def separate(uid, audio, *, ticket):
+            tickets.append(ticket)
+            if len(tickets) == 1:
+                entered.set()
+                if not release.wait(3):
+                    raise AssertionError("first ticket was not released")
+                raise VOC.Cancelled()
+            ticket._begin_commit()
+
+        with patch.object(VOC, "meta", return_value=None), \
+             patch.object(VOC, "_discard_outputs"), \
+             patch.object(VOC, "_separate", side_effect=separate), \
+             patch.object(SJ, "MAX_ACTIVE_VOCALS", 2), \
+             patch.dict(SJ.JOB, {"vocals_poll_ms": 10}):
+            first = SJ.start("vocals", "u-test")
+            try:
+                self.assertTrue(entered.wait(2))
+                self.assertEqual(SJ.start("vocals", "u-test")["id"], first["id"])
+                self.assertEqual(SJ.cancel_job(first["id"])["state"], "canceling")
+                self.assertEqual(VOC.status("u-test")["state"], "canceling")
+                with self.assertRaises(SJ.JobBusy):
+                    SJ.start("vocals", "u-test")
+                self.assertEqual([job["id"] for job in SJ.active_vocals()], [first["id"]])
+            finally:
+                release.set()
+            self.assertEqual(wait(first["id"])["state"], "canceled")
+            retry = SJ.start("vocals", "u-test")
+            done = wait(retry["id"])
+            self.assertNotEqual(first["id"], retry["id"])
+            self.assertEqual((done["state"], done["committing"]), ("done", True))
+            self.assertEqual(len(tickets), 2)
+            self.assertIsNot(tickets[0], tickets[1])
+
+    def test_vocals_defers_when_only_executor_is_canceling(self):
+        waiting = threading.Event()
+        drained = threading.Event()
+        new_ticket = object()
+
+        def ensure(uid, audio, *, begin_commit):
+            if not drained.is_set():
+                waiting.set()
+                return {"state": "canceling"}
+            return {"state": "queued", "ticket": new_ticket}
+
+        with patch.object(VOC, "ensure", side_effect=ensure), \
+             patch.object(VOC, "status", return_value={"state": "done"}) as status, \
+             patch.dict(SJ.JOB, {"vocals_poll_ms": 10}):
+            job = SJ.start("vocals", "u-test")
+            try:
+                self.assertTrue(waiting.wait(2))
+                self.assertEqual(JOBS.get(job["id"])["state"], "running")
+                status.assert_not_called()
+            finally:
+                drained.set()
+            self.assertEqual(wait(job["id"])["state"], "done")
+            status.assert_called_once_with("u-test", ticket=new_ticket)
+
     def test_rebuild_job(self):
         old_missing = LIB.LAST_MISSING
         LIB.LAST_MISSING = ["u-test"]

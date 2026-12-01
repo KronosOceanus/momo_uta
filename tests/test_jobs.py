@@ -174,6 +174,26 @@ class TestJobs(unittest.TestCase):
             release.set()
         self.assertEqual(wait(job["id"])["state"], "done")
 
+    def test_begin_commit_with_explicit_job_id_observes_cancellation(self):
+        started = threading.Event()
+        release = threading.Event()
+
+        def runner():
+            started.set()
+            release.wait(3)
+
+        job = JOBS.start("test", "external-commit", runner)
+        try:
+            self.assertTrue(started.wait(2))
+            self.assertEqual(JOBS.cancel(job["id"])["state"], "canceling")
+            with self.assertRaises(JOBS.JobError) as raised:
+                JOBS.begin_commit(time.monotonic() + 5, job_id=job["id"])
+            self.assertEqual(raised.exception.code, "canceled")
+            self.assertFalse(JOBS.get(job["id"])["committing"])
+        finally:
+            release.set()
+        self.assertEqual(wait(job["id"])["state"], "canceled")
+
     def test_unknown_id(self):
         self.assertIsNone(JOBS.get("missing"))
 
