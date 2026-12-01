@@ -491,8 +491,10 @@ test('native audio retries a failed reset snapshot before trusting the new curso
   engine.addEventListener('syncwarning',()=>warnings.push('warned'));
   engine.addEventListener('syncrecovered',()=>warnings.push('recovered'));
   const observer=engine._eventObserver;
+  const oldCursor=observer.cursor;
   await engine._pollEvents(observer);
   assert.equal(engine._stale,true);
+  assert.equal(observer.cursor,oldCursor,'do not confirm the reset cursor before status succeeds');
   advanceClock(249); await engine._pollEvents(observer);
   assert.equal(snapshots,1);
   advanceClock(1); await engine._pollEvents(observer);

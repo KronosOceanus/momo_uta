@@ -128,8 +128,9 @@ class NativeAudioEngine {
         throw error;
       }
       load.replySeq=ipc.seq;
-      if(this._eventObserver)
-        this._eventObserver.cursor=Math.max(this._eventObserver.cursor,ipc.seq);
+      const observer=this._eventObserver;
+      if(observer && !observer.snapshotPending)
+        observer.cursor=Math.max(observer.cursor,ipc.seq);
       return;
     }
     if(!isSeq(ipc.load_id)) throw new Error('原生音频 load 回执缺少媒体世代');
@@ -184,7 +185,7 @@ class NativeAudioEngine {
       if(d.cursor<after)
         throw Object.assign(new Error('原生音频事件游标倒退'), {code:'event_bad_response'});
       if(d.reset){
-        o.cursor=Math.max(o.cursor,d.cursor); o.lastEvent=null;
+        o.lastEvent=null;
         o.snapshotPending=true; o.snapshotAfter=d.cursor; o.snapshotFailures=0; o.snapshotRetryAt=0;
         if(!this._stale) this._current=this.currentTime;
         this._stale=true;
@@ -232,6 +233,7 @@ class NativeAudioEngine {
         return true;
       }) : null);
       if(this._eventObserver!==o) return;
+      o.cursor=this._eventLoad.replySeq;
       o.snapshotPending=false;
       this._stale=false;
       this._eventPollSucceeded(o);
@@ -441,11 +443,11 @@ class NativeAudioEngine {
         if(seq!==this._srcSeq) return null;
         return this._call('status',{},()=>seq===this._srcSeq);
       });
-      if(!d || seq!==this._srcSeq) return;
+      if(!d || seq!==this._srcSeq || this._eventObserver?.snapshotPending) return;
       this._stale=false;
       this._emit('timeupdate');
     }catch(e){
-      if(seq!==this._srcSeq) return;
+      if(seq!==this._srcSeq || this._eventObserver?.snapshotPending) return;
       if(recover && this._recoverable(e)) await this._recover(e);
       else this._stale=false;
     }finally{
