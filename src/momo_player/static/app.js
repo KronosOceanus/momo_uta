@@ -10,6 +10,7 @@ import {createEditorSession} from './editor/session.js';
 import {createNativeAudio} from './playback/native-audio.js';
 import {createPlaybackController, mountPlaybackLifecycle} from './playback/controller.js';
 import {createPlayer, SPEED_VALUES} from './playback/player.js';
+import {createPlayerView} from './playback/player-view.js';
 import {createTransportEvents} from './playback/transport-events.js';
 import {createUi} from './ui.js';
 import {createWaveform} from './waveform.js';
@@ -164,14 +165,17 @@ const editorSession = createEditorSession({
   api, done: ui.done, uiLrcConflict: ui.uiLrcConflict,
   openLrcEditor: editor.openLrcEditor, showSaveStatus: editor.showSaveStatus,
 });
+const playerView = createPlayerView({
+  document, viewport, editorHasSelection: editor.hasSelection, paintReaderLine: reader.paint2,
+});
 const player = createPlayer({
   audio, controller, session, viewedSong: lyrics.song, readerLines: lyrics.lines,
   viewMode: lyrics.mode, lyricOffset: lyrics.offset, setCurrentLine: lyrics.setCurrent,
-  editorRows: editor.rowsForTimeline, editorHasSelection: editor.hasSelection, selectEditorRow: editor.selectRow,
-  setWavePosition: waveform.setPosition, paintReaderLine: reader.paint2,
+  editorRows: editor.rowsForTimeline, selectEditorRow: editor.selectRow,
+  setWavePosition: waveform.setPosition, view: playerView,
   songOrder: library.songOrderUids, findSong: library.findSong, markLibraryPlaying: libraryView.markPlaying,
   loadSong: (...args) => viewWorkflows.switchViewedSong(...args),
-  api, done: ui.done, flash: ui.flash, reportClientError, playerConfig, viewport,
+  api, done: ui.done, flash: ui.flash, reportClientError, playerConfig,
 });
 const transport = createTransportEvents({
   audio, controller, player, viewedSong: lyrics.song, readerLines: lyrics.lines,
