@@ -87,7 +87,8 @@ class TestPlayerHttp(unittest.TestCase):
         entered = threading.Event()
         release = threading.Event()
 
-        def search(item, duration, *, deadline, cancel_event, on_stage):
+        def search(item, duration, *, deadline, cancel_event, multi_source, on_stage):
+            self.assertTrue(multi_source)
             on_stage("searching")
             entered.set()
             release.wait(5)

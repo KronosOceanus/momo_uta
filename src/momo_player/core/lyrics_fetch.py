@@ -38,6 +38,10 @@ class LyricsNetworkError(RuntimeError):
     pass
 
 
+class LyricsRequestTimeout(LyricsNetworkError):
+    """One transfer timed out before its parent search deadline."""
+
+
 class ManualSearchCanceled(RuntimeError):
     """The search's cancel event was set."""
 
@@ -67,7 +71,7 @@ def _get(url: str, timeout: float | None = None) -> str:
         raise LyricsNetworkError(str(e)) from e
 
 
-def _curl_env() -> dict[str, str] | None:
+def _curl_env(url: str) -> dict[str, str] | None:
     # Preserve urllib's macOS SystemConfiguration fallback when the process
     # environment has no proxy settings. Apply system bypass rules to the provider.
     if sys.platform != "darwin" or urllib.request.getproxies_environment():
@@ -79,13 +83,14 @@ def _curl_env() -> dict[str, str] | None:
     for scheme in ("http", "https"):
         if proxy := proxies.get(scheme):
             env[f"{scheme}_proxy"] = proxy
-    provider = urllib.parse.urlsplit(_SEARCH_URL).hostname
+    provider = urllib.parse.urlsplit(url).hostname
     if provider and urllib.request.proxy_bypass(provider):
         env["no_proxy"] = provider
     return env
 
 
-def _get_bounded(url: str, *, deadline: float, cancel_event: Event | None) -> str:
+def _get_bounded(url: str, *, deadline: float, cancel_event: Event | None,
+                 headers: dict[str, str] | None = None, https_only: bool = False) -> str:
     """Run one transfer under both the request and search deadlines.
 
     macOS supplies curl. Supervising it also bounds a blocked DNS resolver or a
@@ -99,16 +104,19 @@ def _get_bounded(url: str, *, deadline: float, cancel_event: Event | None) -> st
     def remaining_time() -> float:
         remaining = min(check_search_budget(deadline, cancel_event), request_deadline - monotonic())
         if remaining <= 0:
-            raise LyricsNetworkError("上游请求超时")
+            raise LyricsRequestTimeout("上游请求超时")
         return remaining
 
     # -q as the first option disables .curlrc. The provider URL and headers are
-    # fixed, and curl should only follow HTTP(S) redirects.
+    # fixed. HTTPS-only callers do not follow redirects.
     remaining_time()
-    env = _curl_env()
-    args = [curl, "-q", "--silent", "--fail", "--location", "--max-redirs", "5",
-            "--proto", "=http,https", "--proto-redir", "=http,https",
-            "--user-agent", UA["User-Agent"], "--referer", UA["Referer"],
+    env = _curl_env(url)
+    transport = (["--proto", "=https"] if https_only else
+                 ["--location", "--max-redirs", "5", "--proto", "=http,https",
+                  "--proto-redir", "=http,https"])
+    headers = UA if headers is None else headers
+    args = [curl, "-q", "--silent", "--fail", *transport,
+            "--user-agent", headers["User-Agent"], "--referer", headers["Referer"],
             "--max-time", f"{max(0.001, remaining_time()):.3f}", "--globoff", "--url", url]
     body = bytearray()
     try:
@@ -142,6 +150,8 @@ def _get_bounded(url: str, *, deadline: float, cancel_event: Event | None) -> st
                     else:
                         time.sleep(wait)
                 remaining_time()
+                if transfer.returncode == 28:
+                    raise LyricsRequestTimeout("上游请求超时")
                 if transfer.returncode:
                     raise LyricsNetworkError(f"上游请求失败 (curl {transfer.returncode})")
             finally:

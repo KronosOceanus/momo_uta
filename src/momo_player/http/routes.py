@@ -424,7 +424,7 @@ class H(BaseHTTPRequestHandler):
             return self._json({"ok": False, "error": "缺少任务类型"}, 400)
         try:
             job = SVC_JOBS.start(kind, req.get("uid"), duration=req.get("duration"),
-                                 source=req.get("source", "mix"), candidate_id=req.get("id"),
+                                 source=req.get("source"), candidate_id=req.get("id"),
                                  version=req.get("version"))
         except SVC_JOBS.JobBusy as e:
             return self._json({"ok": False, "error": str(e), "error_code": "job_busy"}, 429)

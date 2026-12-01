@@ -138,6 +138,10 @@ rt{font-size:.5em;color:var(--muted)}
 .menu button{background:none;border:0;color:var(--fg);font-size:13px;padding:4px 14px;border-radius:5px;cursor:pointer;text-align:left;font-family:inherit}
 .menu button:hover{background:var(--menu-hover)}
 .menu button:disabled{opacity:.45;cursor:default}
+.rematch-menu{box-sizing:border-box;max-width:min(520px,calc(100vw - 24px));overflow-x:hidden;overscroll-behavior:contain;overflow-wrap:anywhere}
+.rematch-hint,.rematch-source,.rematch-failure{padding:4px 8px;font-size:12px;color:var(--muted)}
+.rematch-source{position:sticky;top:-4px;background:var(--panel);color:var(--fg-2);font-weight:600;border-bottom:1px solid var(--line);margin-top:3px}
+.rematch-failure{color:var(--warning,var(--muted));white-space:normal}
 .menu-sep{height:1px;background:var(--line);margin:3px 4px}
 #songctx-sub{max-height:220px}
 audio{width:100%;margin:0;position:sticky;bottom:0}

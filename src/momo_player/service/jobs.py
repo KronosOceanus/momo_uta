@@ -32,7 +32,7 @@ def wave_request(item: dict, source: str):
     return WAVE.prepare(item["file"], "mix")
 
 
-def start(kind: str, uid=None, *, duration=None, source="mix", candidate_id=None, version=None) -> dict:
+def start(kind: str, uid=None, *, duration=None, source=None, candidate_id=None, version=None) -> dict:
     kind = str(kind or "")
     if kind not in KINDS:
         raise ValueError("未知任务类型：" + kind)
@@ -73,7 +73,7 @@ def start(kind: str, uid=None, *, duration=None, source="mix", candidate_id=None
             try:
                 return SONGS.search_manual_candidates(
                     item, duration, deadline=deadline, cancel_event=cancel_event,
-                    on_stage=JOBS.set_stage,
+                    multi_source=True, on_stage=JOBS.set_stage,
                 )
             except SONGS.ManualSearchCanceled as e:
                 raise JOBS.JobError("canceled", str(e)) from e
@@ -135,9 +135,10 @@ def start(kind: str, uid=None, *, duration=None, source="mix", candidate_id=None
                           max_active=MAX_ACTIVE_VOCALS, block_canceling=True)
 
     if kind == "pick":
-        if not ((type(candidate_id) is int and 0 < candidate_id < 10**20) or
-                (isinstance(candidate_id, str) and 0 < len(candidate_id) <= 20
-                 and candidate_id.isascii() and candidate_id.isdecimal() and int(candidate_id) > 0)):
+        source = "netease" if source is None else source
+        if source not in ("netease", "qq"):
+            raise ValueError("无效的歌词来源")
+        if not SONGS.valid_candidate_id(source, candidate_id):
             raise ValueError("无效的候选 id")
         if not isinstance(version, str) or not version:
             raise ValueError("缺少候选展示时的歌词版本")
@@ -146,7 +147,7 @@ def start(kind: str, uid=None, *, duration=None, source="mix", candidate_id=None
 
         def run_pick():
             try:
-                result = SONGS.pick(uid, candidate_id, version, deadline=deadline,
+                result = SONGS.pick(uid, candidate_id, version, source=source, deadline=deadline,
                                     cancel_event=cancel_event, on_stage=JOBS.set_stage,
                                     begin_commit=lambda: JOBS.begin_commit(deadline, "saving"))
             except SONGS.ManualSearchTimeout as e:
@@ -165,7 +166,7 @@ def start(kind: str, uid=None, *, duration=None, source="mix", candidate_id=None
                           max_active=JOB["max_active_pick"], dedupe=False)
 
     if kind == "waveform":
-        req = wave_request(item, source)
+        req = wave_request(item, "mix" if source is None else source)
         deadline = time.monotonic() + WAVE.TIMEOUT
 
         def run_wave():

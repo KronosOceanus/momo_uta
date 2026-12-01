@@ -130,7 +130,7 @@ class TestBoundedTransport(unittest.TestCase):
 
     def test_per_request_timeout_does_not_become_search_timeout(self):
         with patch.dict(LF.CFG, http_timeout_s=0.25):
-            with self.assertRaises(LF.LyricsNetworkError):
+            with self.assertRaises(LF.LyricsRequestTimeout):
                 LF._get_bounded(self.url, deadline=monotonic() + 3, cancel_event=None)
         self.assertTrue(self.server.started.is_set())
         self.assertTrue(self.server.disconnected.wait(1))
