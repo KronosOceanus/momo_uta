@@ -1,4 +1,6 @@
 /* 查看歌曲、歌词及匹配。DOM 和切歌工作流由组合根接入。 */
+import {sourceFailures, sourceLabel} from './sources.js';
+
 function readonlyCopy(value){
   if(value === null || typeof value !== 'object') return value;
   if(Array.isArray(value)) return Object.freeze(value.map(readonlyCopy));
@@ -256,12 +258,6 @@ export function createLyricsDocument({
     if(code==='network_error') return '网络请求失败，请稍后重试';
     return detail ? '匹配失败：'+detail : '匹配失败，请重试';
   }
-  const sourceLabel = source => source==='netease' ? '网易云' : source==='qq' ? 'QQ 音乐' : '';
-  function sourceFailures(sources){
-    return (sources || []).filter(source => sourceLabel(source?.name) &&
-        ['timeout', 'network_error', 'bad_response'].includes(source.status))
-      .map(source => `${sourceLabel(source.name)}${source.status==='timeout' ? '超时' : '搜索失败'}`);
-  }
   function pickError(state, candidate){
     const provider = sourceLabel(candidate.source);
     const code = state.error_code;
@@ -329,7 +325,8 @@ export function createLyricsDocument({
       if(state.state==='canceled' || state.error_code==='canceled') return;
       if(state.state==='failed'){ done(rematchError(state.error_code, state.error)); return; }
       const result = state.result;
-      const failures = sourceFailures(result?.sources);
+      const sources = result?.sources ?? [];
+      const failures = sourceFailures(sources);
       if(!result?.candidates?.length){
         done(result?.status==='partial'
           ? `搜索未完整，${failures.join('、') || '部分来源失败'}；没找到候选`
@@ -400,7 +397,7 @@ export function createLyricsDocument({
           if(!isRematchCurrent(instance)) cancelRematchJob(instance);
           else done('换歌词失败：'+err.message);
         }finally{ finishRematch(instance); }
-      }, () => { if(rematch===instance) abandonRematch(instance); }, result.sources || []);
+      }, () => { if(rematch===instance) abandonRematch(instance); }, sources);
       setRematchLock(instance, false);
     }catch(err){
       if(isRematchCurrent(instance)){

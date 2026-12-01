@@ -79,6 +79,20 @@ def _match(want: str, got: str) -> bool:
     return len(short) >= CFG["name_min_len"] and short in long_
 
 
+def accept_candidate(c: dict, title: str, artist: str, duration: float,
+                     max_delta: float | None = None) -> bool:
+    """自动与手动共用的候选元数据过滤。"""
+    if not c or not c.get("id"):
+        return False
+    name = c.get("name", "")
+    if not _match(title, name) or is_excluded(name):
+        return False
+    max_delta = CFG["fallback_max_delta"] if max_delta is None else max_delta
+    if c.get("duration") and duration and abs(c["duration"] - duration) > max_delta:
+        return False
+    return True
+
+
 def clean_artist(a: str) -> str:
     """"甲,乙,甲乙" 这种重复拼接的歌手名压成 "甲,乙"。"""
     parts = [x.strip() for x in re.split(r"[,、/&]", a or "") if x.strip()]

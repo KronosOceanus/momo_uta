@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from threading import Event
 from time import monotonic
 
@@ -263,10 +264,10 @@ def _manual_rows(cands, source, title, artist, duration, *, deadline, cancel_eve
             continue
         comparison = c
         if source == "qq":
-            if LY.is_excluded(c["name"]):
+            comparison = QQ.comparison_candidate(title, artist, duration, c)
+            if comparison is None:
                 continue
-            comparison = {**c, "name": QQ.matching_title(title, artist, c)}
-        if not LY.accept_candidate(comparison, title, artist, duration):
+        elif not LY.accept_candidate(comparison, title, artist, duration):
             continue
         delta = (round(c["duration"] - duration, 1)
                  if c.get("duration") and duration else None)
@@ -323,7 +324,8 @@ def search_manual_candidates(item: dict, duration: float | None, *, deadline: fl
         check()
         return {"stem": item["stem"], "candidates": rows, "status": status}
 
-    providers = (("netease", LY.search_candidates), ("qq", QQ.search))
+    providers = (("netease", LY.search_candidates),
+                 ("qq", partial(QQ.search, duration=duration)))
     # Each transfer shares the cancellation signal and absolute deadline. Join
     # both workers before releasing the parent job's active slot.
     with ThreadPoolExecutor(max_workers=len(providers), thread_name_prefix="lyric-search") as pool:

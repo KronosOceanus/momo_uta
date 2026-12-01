@@ -5,25 +5,28 @@ import html
 import json
 import math
 import re
+import unicodedata
+from functools import lru_cache
 from urllib.parse import urlencode
 
-from . import lyrics_fetch as FETCH
+from momo_yomi.config import LY as CFG
+from momo_yomi.paths import BUNDLE
+
+from . import lyrics_http as HTTP
 from .lrc_doc import METADATA
-from .lyrics_text import _match, _norm
+from .lyrics_text import _norm, accept_candidate, is_excluded
 
 _BASE = "https://c.y.qq.com"
-_HEADERS = {**FETCH.UA, "Referer": "https://y.qq.com/"}
+_HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://y.qq.com/"}
 _ID = re.compile(r"[A-Za-z0-9]{1,32}")
 _OFFSET = re.compile(r"\[offset:([+-]?[0-9]{1,9})\]", re.IGNORECASE)
 _TAG = re.compile(r"\[([0-9]{1,4}):([0-5]?[0-9])(?:\.([0-9]{1,3}))?\]")
-_ALIAS_TITLES = ("らぶじゅてーむ", "LoveJetaime")
-_ALIAS_ARTISTS = {_norm(name) for name in ("甲田まひる", "甲田まひる (Mappy)")}
-_ALIAS_KEYS = {_norm(title) for title in _ALIAS_TITLES}
+_ALIAS_FILE = BUNDLE / "data" / "curated" / "qq_lyrics_aliases.json"
 _MAX_CUES = 10_000
 _MAX_LRC_CHARS = 2 * 1024 * 1024
 
 
-class BadResponse(FETCH.LyricsNetworkError):
+class BadResponse(HTTP.LyricsNetworkError):
     """QQ returned a response outside the supported schema."""
 
 
@@ -31,22 +34,73 @@ def valid_id(value) -> bool:
     return isinstance(value, str) and _ID.fullmatch(value) is not None
 
 
-def _alias_artist(name: str) -> bool:
-    return _norm(name) in _ALIAS_ARTISTS
+def _names(values):
+    return {key: value for value in values if isinstance(value, str) and (key := _norm(value))}
+
+
+@lru_cache(maxsize=1)
+def _alias_rules():
+    try:
+        payload = json.loads(_ALIAS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return ()
+    entries = payload.get("aliases") if isinstance(payload, dict) else None
+    if not isinstance(entries, list):
+        return ()
+    rules = []
+    for row in entries:
+        if not isinstance(row, dict):
+            continue
+        canonical, artist = row.get("canonical"), row.get("artist")
+        aliases, artist_aliases = row.get("titles"), row.get("artist_aliases", [])
+        if not (isinstance(canonical, str) and _norm(canonical) and
+                isinstance(artist, str) and _norm(artist) and
+                isinstance(aliases, list) and isinstance(artist_aliases, list)):
+            continue
+        rules.append((_names([canonical, *aliases]), frozenset(_names([artist, *artist_aliases]))))
+    return tuple(rules)
+
+
+def _applicable_aliases(title, artist):
+    title_key, artist_key = _norm(title), _norm(artist)
+    return [(titles, artists) for titles, artists in _alias_rules()
+            if title_key in titles and artist_key in artists]
 
 
 def matching_title(title: str, artist: str, candidate: dict) -> str:
-    """Return the comparison title, leaving the displayed title intact."""
+    """Compare verified aliases by track and artist while preserving display metadata."""
     name = candidate["name"]
-    if (_alias_artist(artist) and any(_alias_artist(a) for a in candidate.get("artists", []))
-            and {_norm(title), _norm(name)} <= _ALIAS_KEYS):
+    candidate_artists = _names(candidate.get("artists", [])).keys()
+    if any(_norm(name) in titles and candidate_artists & artists
+           for titles, artists in _applicable_aliases(title, artist)):
         return title
     return name
 
 
+def comparison_candidate(title: str, artist: str, duration: float, candidate: dict) -> dict | None:
+    """Apply the same title and duration checks during query fallback and display."""
+    if is_excluded(candidate["name"]):
+        return None
+    comparison = {**candidate, "name": matching_title(title, artist, candidate)}
+    return comparison if accept_candidate(comparison, title, artist, duration) else None
+
+
+def _queries(title, artist, duration):
+    title_key = _norm(title)
+    title_queries = [title, unicodedata.normalize("NFKC", title)]
+    title_queries.extend(text for aliases, _ in _applicable_aliases(title, artist)
+                         for key, text in aliases.items() if key != title_key)
+    queries = [f"{text} {artist}".strip() for text in title_queries]
+    queries = dict.fromkeys(query for query in [*queries, title] if query)
+    for query in queries:
+        yield query, False
+    if artist and duration > 0 and artist not in queries:
+        yield artist, True
+
+
 def _request(path, params, *, deadline, cancel_event) -> dict:
-    raw = FETCH._get_bounded(_BASE + path + "?" + urlencode(params), deadline=deadline,
-                             cancel_event=cancel_event, headers=_HEADERS, https_only=True)
+    raw = HTTP.fetch_text(_BASE + path + "?" + urlencode(params), deadline=deadline,
+                          cancel_event=cancel_event, headers=_HEADERS, https_only=True)
     try:
         data = json.loads(raw)
     except (ValueError, RecursionError) as exc:
@@ -58,7 +112,7 @@ def _request(path, params, *, deadline, cancel_event) -> dict:
 
 def _search_query(query, *, deadline, cancel_event) -> list[dict]:
     data = _request("/soso/fcgi-bin/client_search_cp",
-                    {"p": 1, "n": int(FETCH.CFG["search_limit"]), "w": query, "format": "json"},
+                    {"p": 1, "n": int(CFG["search_limit"]), "w": query, "format": "json"},
                     deadline=deadline, cancel_event=cancel_event)
     try:
         songs = data["data"]["song"]["list"]
@@ -67,8 +121,8 @@ def _search_query(query, *, deadline, cancel_event) -> list[dict]:
     if type(data.get("code")) is not int or data["code"] != 0 or not isinstance(songs, list):
         raise BadResponse("QQ 搜索响应结构异常")
     rows = []
-    for song in songs[:int(FETCH.CFG["max_ids"])]:
-        FETCH.check_search_budget(deadline, cancel_event)
+    for song in songs[:int(CFG["max_ids"])]:
+        HTTP.check_search_budget(deadline, cancel_event)
         if not isinstance(song, dict) or not valid_id(song.get("songmid")):
             continue
         title, singers = song.get("songname"), song.get("singer")
@@ -86,30 +140,37 @@ def _search_query(query, *, deadline, cancel_event) -> list[dict]:
     return rows
 
 
-def search(title, artist, *, deadline, cancel_event) -> list[dict]:
-    terms = [title]
-    key = _norm(title)
-    if _alias_artist(artist) and key in _ALIAS_KEYS:
-        terms += [a for a in _ALIAS_TITLES if _norm(a) != key]
-    rows, last_error = [], None
-    for term in terms:
+def search(title, artist, *, duration=0, deadline, cancel_event) -> list[dict]:
+    artist_keys = set(_names(part.strip() for part in artist.split(",")))
+    for _, aliases in _applicable_aliases(title, artist):
+        artist_keys.update(aliases)
+    title_key = _norm(title)
+    found = {}
+    last_error = None
+    for query, artist_only in _queries(title, artist, duration):
         try:
-            batch = _search_query(f"{term} {artist}".strip(), deadline=deadline, cancel_event=cancel_event)
-        except FETCH.ManualSearchTimeout:
-            if rows:
-                return rows
-            raise
-        except FETCH.LyricsNetworkError as exc:
+            batch = _search_query(query, deadline=deadline, cancel_event=cancel_event)
+        except HTTP.LyricsNetworkError as exc:
             last_error = exc
             continue
-        rows.extend(batch)
-        if any(_match(title, matching_title(title, artist, c)) and
-               any(_alias_artist(a) for a in c["artists"]) for c in batch):
+        confident = False
+        # Evaluate the whole page so other eligible recording versions stay visible.
+        for row in batch:
+            comparison = comparison_candidate(title, artist, duration, row)
+            if comparison is None:
+                continue
+            same_artist = bool(artist_keys.intersection(_names(row["artists"])))
+            exact_title = _norm(comparison["name"]) == title_key
+            if artist_only and not (same_artist and exact_title and row["duration"]):
+                continue
+            if same_artist and exact_title and (not duration or row["duration"]):
+                confident = True
+            found.setdefault(row["id"], row)
+        if confident or (found and not artist):
             break
-    if last_error is not None and not any(
-            _match(title, matching_title(title, artist, c)) for c in rows):
+    if not found and last_error is not None:
         raise last_error
-    return rows
+    return list(found.values())
 
 
 def _normalize_lrc(text: str) -> str:
@@ -160,5 +221,5 @@ def fetch(songmid: str, *, deadline, cancel_event) -> dict:
     if type(code) is not int or code != 0 or not isinstance(data.get("lyric"), str):
         raise BadResponse("QQ 歌词响应结构或状态异常")
     lrc = _normalize_lrc(data["lyric"])
-    FETCH.check_search_budget(deadline, cancel_event)
+    HTTP.check_search_budget(deadline, cancel_event)
     return {"lrc": lrc, "tlyric": ""}

@@ -4,24 +4,24 @@ from __future__ import annotations
 
 import json
 import math
-import os
-import selectors
-import shutil
-import subprocess
-import sys
 import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
 from threading import Event
-from time import monotonic
 
 from momo_yomi.config import LY as CFG
 
 from . import fsio as FS
-
+from . import lyrics_http as HTTP
 from .lyrics_cache import cache_path
-from .lyrics_text import _match, content_lines, has_timed, is_excluded, lang_guess
+from .lyrics_http import LyricsNetworkError, ManualSearchNetworkError, check_search_budget
+from .lyrics_text import _match, accept_candidate, content_lines, has_timed, lang_guess
+
+# Retain the historical lyrics_fetch exports while defining transport exceptions in one place.
+LyricsRequestTimeout = HTTP.LyricsRequestTimeout
+ManualSearchCanceled = HTTP.ManualSearchCanceled
+ManualSearchTimeout = HTTP.ManualSearchTimeout
 
 UA = {"User-Agent": "Mozilla/5.0", "Referer": "https://music.163.com/"}
 MATCH_OK = "ok"
@@ -29,38 +29,6 @@ MATCH_NO_MATCH = "no_match"
 MATCH_NO_LYRICS = "no_lyrics"
 MATCH_NETWORK = "network_error"
 _SEARCH_URL = "https://music.163.com/api/search/get?"
-_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
-_READ_BYTES = 64 * 1024
-_CANCEL_POLL_S = 0.05
-
-
-class LyricsNetworkError(RuntimeError):
-    pass
-
-
-class LyricsRequestTimeout(LyricsNetworkError):
-    """One transfer timed out before its parent search deadline."""
-
-
-class ManualSearchCanceled(RuntimeError):
-    """The search's cancel event was set."""
-
-
-class ManualSearchTimeout(TimeoutError):
-    """The absolute deadline for the entire search expired."""
-
-
-class ManualSearchNetworkError(LyricsNetworkError):
-    """No query returned a valid provider response within the search budget."""
-
-
-def check_search_budget(deadline: float, cancel_event: Event | None) -> float:
-    if cancel_event is not None and cancel_event.is_set():
-        raise ManualSearchCanceled("歌词搜索已取消")
-    remaining = deadline - monotonic()
-    if remaining <= 0:
-        raise ManualSearchTimeout("歌词搜索超时")
-    return remaining
 
 
 def _get(url: str, timeout: float | None = None) -> str:
@@ -71,108 +39,11 @@ def _get(url: str, timeout: float | None = None) -> str:
         raise LyricsNetworkError(str(e)) from e
 
 
-def _curl_env(url: str) -> dict[str, str] | None:
-    # Preserve urllib's macOS SystemConfiguration fallback when the process
-    # environment has no proxy settings. Apply system bypass rules to the provider.
-    if sys.platform != "darwin" or urllib.request.getproxies_environment():
-        return None
-    proxies = urllib.request.getproxies()
-    if not proxies:
-        return None
-    env = os.environ.copy()
-    for scheme in ("http", "https"):
-        if proxy := proxies.get(scheme):
-            env[f"{scheme}_proxy"] = proxy
-    provider = urllib.parse.urlsplit(url).hostname
-    if provider and urllib.request.proxy_bypass(provider):
-        env["no_proxy"] = provider
-    return env
-
-
-def _get_bounded(url: str, *, deadline: float, cancel_event: Event | None,
-                 headers: dict[str, str] | None = None, https_only: bool = False) -> str:
-    """Run one transfer under both the request and search deadlines.
-
-    macOS supplies curl. Supervising it also bounds a blocked DNS resolver or a
-    server trickling bytes, and lets cancellation close the socket before we return.
-    """
-    request_deadline = min(deadline, monotonic() + float(CFG["http_timeout_s"]))
-    curl = "/usr/bin/curl" if sys.platform == "darwin" else shutil.which("curl")
-    if not curl:
-        raise LyricsNetworkError("找不到 curl")
-
-    def remaining_time() -> float:
-        remaining = min(check_search_budget(deadline, cancel_event), request_deadline - monotonic())
-        if remaining <= 0:
-            raise LyricsRequestTimeout("上游请求超时")
-        return remaining
-
-    # -q as the first option disables .curlrc. The provider URL and headers are
-    # fixed. HTTPS-only callers do not follow redirects.
-    remaining_time()
-    env = _curl_env(url)
-    transport = (["--proto", "=https"] if https_only else
-                 ["--location", "--max-redirs", "5", "--proto", "=http,https",
-                  "--proto-redir", "=http,https"])
-    headers = UA if headers is None else headers
-    args = [curl, "-q", "--silent", "--fail", *transport,
-            "--user-agent", headers["User-Agent"], "--referer", headers["Referer"],
-            "--max-time", f"{max(0.001, remaining_time()):.3f}", "--globoff", "--url", url]
-    body = bytearray()
-    try:
-        with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, env=env) as transfer:
-            try:
-                assert transfer.stdout is not None
-                fd = transfer.stdout.fileno()
-                with selectors.DefaultSelector() as output:
-                    output.register(fd, selectors.EVENT_READ)
-                    while True:
-                        wait = remaining_time()
-                        if cancel_event is not None:
-                            wait = min(wait, _CANCEL_POLL_S)
-                        ready = output.select(wait)
-                        remaining_time()
-                        if not ready:
-                            continue
-                        # A single OS read does not wait for a full chunk.
-                        chunk = os.read(fd, min(_READ_BYTES, _MAX_RESPONSE_BYTES - len(body) + 1))
-                        remaining_time()
-                        if not chunk:
-                            break
-                        body.extend(chunk)
-                        if len(body) > _MAX_RESPONSE_BYTES:
-                            raise LyricsNetworkError("上游响应过大")
-                while transfer.poll() is None:
-                    wait = min(remaining_time(), _CANCEL_POLL_S)
-                    if cancel_event is not None:
-                        cancel_event.wait(wait)
-                    else:
-                        time.sleep(wait)
-                remaining_time()
-                if transfer.returncode == 28:
-                    raise LyricsRequestTimeout("上游请求超时")
-                if transfer.returncode:
-                    raise LyricsNetworkError(f"上游请求失败 (curl {transfer.returncode})")
-            finally:
-                if transfer.poll() is None:
-                    transfer.kill()
-                # Popen's context manager closes the pipe and waits for curl.
-    except ManualSearchTimeout:  # Also an OSError, but never eligible for retry.
-        raise
-    except OSError as exc:
-        check_search_budget(deadline, cancel_event)
-        raise LyricsNetworkError(str(exc)) from exc
-    text = body.decode("utf-8", "replace")
-    check_search_budget(deadline, cancel_event)
-    return text
-
-
 def _get_lyrics(url: str, deadline: float | None, cancel_event: Event | None) -> str:
     if deadline is None and cancel_event is None:
         return _get(url)
-    return _get_bounded(url, deadline=math.inf if deadline is None else deadline,
-                        cancel_event=cancel_event)
+    return HTTP.fetch_text(url, deadline=math.inf if deadline is None else deadline,
+                           cancel_event=cancel_event, headers=UA, https_only=False)
 
 
 def search_candidates(title: str, artist: str, limit: int | None = None, *,
@@ -274,20 +145,6 @@ def audio_duration(path) -> float:
 def valid_lrc(text: str) -> bool:
     """唯一的歌词可用性判断：必须有时间轴、至少 3 行。"""
     return bool(text) and has_timed(text) and content_lines(text) >= CFG["min_content_lines"]
-
-
-def accept_candidate(c: dict, title: str, artist: str, duration: float,
-                     max_delta: float | None = None) -> bool:
-    """自动与手动共用的候选元数据过滤。"""
-    if not c or not c.get("id"):
-        return False
-    name = c.get("name", "")
-    if not _match(title, name) or is_excluded(name):
-        return False
-    max_delta = CFG["fallback_max_delta"] if max_delta is None else max_delta
-    if c.get("duration") and duration and abs(c["duration"] - duration) > max_delta:
-        return False
-    return True
 
 
 def fetch_candidate(c: dict, *, deadline: float | None = None,

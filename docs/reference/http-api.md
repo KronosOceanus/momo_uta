@@ -179,11 +179,13 @@ uid / line / start / reading
 
 ### 2.3 `/api/rematch`（同步兼容）
 
-传入 `uid`，可选 `duration`（秒）。同步搜索网络候选元数据，保留 HTTP `200` 与 `{ok:true, stem, candidates, status}`。超时或网络失败映射为 `status: "network_error"` 和空候选。未知歌曲保留 `{ok:true, stem:"", candidates:[]}`。搜索只返回元数据，歌词缓存和 nhlrc 保持原样。同步兼容搜索并发上限为 1，名额已占用时响应 `503` / `busy`，不占用其他 API 的通用请求池。正式页面使用 `rematch` job。
+传入 `uid`，可选 `duration`（秒）。同步搜索网易云音乐的候选元数据，保留 HTTP `200` 与 `{ok:true, stem, candidates, status}`。超时或网络失败映射为 `status: "network_error"` 和空候选。未知歌曲保留 `{ok:true, stem:"", candidates:[]}`。搜索只返回元数据，歌词缓存和 nhlrc 保持原样。同步兼容搜索并发上限为 1，名额已占用时响应 `503` / `busy`，不占用其他 API 的通用请求池。正式页面使用 `rematch` job。
 
 ### 2.4 `/api/pick`（同步兼容）
 
-传入 `uid` 和候选 `id`，可选 `version`。获取候选的 `lrc` 和 `tlyric`，验证正文与时间轴、对齐新翻译，然后备份并替换 nhlrc。旧读音和旧翻译随原文档被替换。
+传入 `uid` 和网易云音乐候选 `id`，可选 `version`。同步 `/api/rematch` 和 `/api/pick` 只支持网易云音乐。QQ 音乐通过 `POST /api/jobs` 的 `rematch` 搜索，并用 `kind:"pick"`、`source:"qq"` 应用候选。
+
+同步 `pick` 获取候选的 `lrc` 和 `tlyric`，验证正文与时间轴、对齐新翻译，然后备份并替换 nhlrc。旧读音和旧翻译随原文档被替换。
 
 | 情形 | 兼容响应 |
 |---|---|

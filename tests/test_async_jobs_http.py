@@ -19,6 +19,7 @@ from momo_player.core import library_index as LI
 from momo_player.core import lrc_files as LRC
 from momo_player.core import lyrics_cache as LC
 from momo_player.core import lyrics_fetch as LF
+from momo_player.core import lyrics_http as LH
 from momo_player.core import waveform as WAVE
 from momo_player.http import routes as HTTP
 from momo_player.http.routes import TOKEN
@@ -147,7 +148,7 @@ class TestAsyncJobsHttp(unittest.TestCase):
         clock = SimpleNamespace(monotonic=lambda: self.now, time=time.time)
         self.enterContext(patch.object(SERVICE, "time", clock))
         self.enterContext(patch.object(JOBS, "time", clock))
-        self.enterContext(patch.object(LF, "monotonic", clock.monotonic))
+        self.enterContext(patch.object(LH, "monotonic", clock.monotonic))
         self.enterContext(patch.dict(SERVICE.JOB, dict.fromkeys(
             ("pick_timeout_s", "match_timeout_s", "rebuild_timeout_s"), 10)))
 
@@ -261,7 +262,7 @@ class TestAsyncJobsHttp(unittest.TestCase):
             self.assertIn(f"songmid={mid}&", url)
             return json.dumps({"retcode": 0, "lyric": NEW_LRC, "trans": TRANSLATION})
 
-        with patch.object(LF, "_get_bounded", side_effect=qq) as get:
+        with patch.object(LH, "fetch_text", side_effect=qq) as get:
             search = self.wait_terminal(self.start("rematch", uid=self.uid, duration=60))
             self.assertEqual(search["state"], "done", search)
             candidates = search["result"]["candidates"]

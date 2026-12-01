@@ -656,12 +656,12 @@ test('rematch keeps flat candidates, reports partial provider failure, and sends
   const result={status:'ok',candidates:[
     {source:'qq',id:'001Ccan43JWRdJ',name:'QQ Track',artist:'QQ Artist',duration:121,score:9},
     {source:'netease',id:42,name:'Netease Track',artist:'Netease Artist',duration:120,score:8},
-  ],sources:[{name:'netease',status:'timeout'},{name:'qq',status:'ok'}]};
+  ],sources:[{name:'netease',status:'timeout'},{name:'extra',status:'bad_response'},{name:'qq',status:'ok'}]};
   const p=await rematchDocument({searchResult:result});
   await p.doc.openRematchMenu();
   assert.deepEqual(p.menuCandidates().map(candidate=>candidate.source), ['qq','netease']);
   assert.deepEqual(p.menuSources(), result.sources);
-  assert.match(p.flashes[0], /网易云超时/);
+  assert.deepEqual(p.flashes, ['找到 2 个候选（网易云音乐超时、extra搜索失败）']);
   await p.choose()(p.menuCandidates()[0]);
   const pick=p.calls.find(call=>call.path==='/api/jobs' && call.body?.kind==='pick');
   assert.deepEqual(JSON.parse(JSON.stringify(pick.body)), {
@@ -675,44 +675,54 @@ test('partial rematch with no candidates reports failed source', async () => {
   ]}});
   await p.doc.openRematchMenu();
   assert.match(p.messages[0], /搜索未完整/);
-  assert.match(p.messages[0], /网易云搜索失败/);
+  assert.match(p.messages[0], /网易云音乐搜索失败/);
 });
 
-test('candidate menu groups known providers in fixed order and bounds scroll to viewport', async () => {
+test('candidate menu follows result source order, appends unlisted sources, and bounds scrolling', async () => {
   const {createReader}=await loadModule(vm.createContext({}), 'lyrics/reader-view.js');
-  const nodes=[];
-  const makeNode=()=>({style:{},dataset:{},children:[],className:'',textContent:'',innerHTML:'',
+  const makeNode=(tag)=>({tag,style:{},children:[],className:'',textContent:'',offsetWidth:300,offsetHeight:900,
+    set innerHTML(value){ assert.fail(`Candidate menu wrote HTML: ${value}`); },
     appendChild(child){this.children.push(child);},remove(){this.removed=true;},
   });
-  const rem=makeNode();
+  const rem=makeNode('button');
   rem.getBoundingClientRect=()=>({left:740,right:770,top:570,bottom:600});
-  const body=makeNode();
-  const document={getElementById:id=>id==='rem'?rem:makeNode(),createElement:()=>{
-    const node=makeNode();
-    Object.defineProperty(node,'offsetWidth',{get:()=>300});
-    Object.defineProperty(node,'offsetHeight',{get:()=>900});
-    nodes.push(node); return node;
-  },body,querySelectorAll:()=>[]};
+  const body=makeNode('body');
+  const document={getElementById:()=>rem,createElement:makeNode,body};
   let chosen;
-  const reader=createReader({document,viewport:()=>({width:800,height:640}),playingUid:()=>null,
-    lines:()=>[],currentLine:()=>-1,selectLine(){},playLine(){},creditHtml:()=>'',escapeHtml:value=>String(value),
-    lock(){},openRematchMenu(){},cancelRematch(){},syncModes(){},editReading(){},applyReadingEdit(){}});
+  const reader=createReader({document,viewport:()=>({width:800,height:640})});
+  const unknownSource='<b>extra</b>';
+  const unknown={source:unknownSource,id:'004',name:'<b>Track</b>',artist:'A & B',duration:60,score:3};
   reader.showRematchCandidates([
-    {source:'qq',id:'001',name:'Q',artist:'Artist',duration:60,score:1},
-    {source:'other',id:3,name:'Ignored',artist:'Artist',duration:60,score:1},
-    {source:'netease',id:2,name:'N',artist:'Artist',duration:60,score:1},
+    {source:'netease',id:2,name:'Netease',artist:'Artist',duration:60,score:1},
+    {source:'zeta',id:3,name:'Zeta',artist:'Artist',duration:60,score:1},
+    {source:'qq',id:'001',name:'QQ',artist:'Artist',duration:60,score:1},
+    {source:'alpha',id:5,name:'Alpha',artist:'Artist',duration:60,score:1},
+    unknown,
+    {source:'zeta',id:6,name:'Zeta later',artist:'Artist',duration:60,score:2},
   ],candidate=>{chosen=candidate;},()=>{},[
-    {name:'qq',status:'ok'},{name:'netease',status:'network_error'},
+    {name:'qq',status:'ok'},{name:'empty',status:'no_match'},
+    {name:unknownSource,status:'timeout'},{name:'netease',status:'network_error'},
   ]);
   const box=body.children[0];
-  assert.deepEqual(box.children.filter(node=>node.className==='rematch-source').map(node=>node.textContent), ['网易云','QQ 音乐']);
-  assert.equal(box.children.some(node=>node.innerHTML.includes('Ignored')), false);
-  assert.equal(box.children.some(node=>node.className==='rematch-failure' && /网易云搜索失败/.test(node.textContent)), true);
+  assert.deepEqual(box.children.filter(node=>node.className==='rematch-source' || node.tag==='button')
+    .map(node=>node.tag==='button' ? node.textContent.split(' · ')[0] : node.textContent), [
+    'QQ 音乐','QQ',unknownSource,'<b>Track</b>','网易云音乐','Netease','zeta','Zeta','Zeta later','alpha','Alpha',
+  ]);
+  assert.deepEqual(box.children.filter(node=>node.className==='rematch-failure').map(node=>node.textContent), [
+    `${unknownSource}超时，结果可能不完整`,'网易云音乐搜索失败，结果可能不完整',
+  ]);
   assert.ok(parseFloat(box.style.top)>=12);
   assert.ok(parseFloat(box.style.maxHeight)<=616);
-  const qqButton=box.children.find(node=>node.innerHTML.startsWith('Q ·'));
-  qqButton.onclick({stopPropagation(){}});
-  assert.equal(chosen.id,'001');
+  const unknownButton=box.children.find(node=>node.tag==='button' && node.textContent.startsWith('<b>Track</b> · A & B'));
+  unknownButton.onclick({stopPropagation(){}});
+  assert.equal(chosen, unknown);
+
+  reader.showRematchCandidates([
+    {source:'qq',id:'001',name:'QQ',artist:'Artist',duration:60,score:1},
+    {source:'netease',id:2,name:'Netease',artist:'Artist',duration:60,score:1},
+  ],()=>{},()=>{});
+  assert.deepEqual(body.children[1].children.filter(node=>node.className==='rematch-source')
+    .map(node=>node.textContent), ['QQ 音乐','网易云音乐']);
 });
 
 test('stale pick job is canceled after the create receipt arrives', async () => {

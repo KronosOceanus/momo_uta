@@ -381,12 +381,12 @@ POST /api/jobs {kind:rematch, uid, duration}
   → GET /api/jobs/<id> 读取候选
 ```
 
-候选正文和时间轴在 `pick` 阶段校验。同步兼容入口继续使用同一搜索用例；`pick` 的同步等待进入不可逆提交后返回 `pending:true` 和 job ID。
+候选正文和时间轴在 `pick` 阶段校验。同步 `/api/rematch` 和 `/api/pick` 仅支持网易云音乐。QQ 音乐通过正式 job 搜索和应用。同步 `pick` 进入不可逆提交后可返回 `pending:true` 和 job ID。
 
 ### 4.3 应用候选 `pick`
 
 ```text
-POST /api/jobs {kind:pick, uid, id, version}
+POST /api/jobs {kind:pick, uid, source, id, version}
   → 抓取 lrc 与 tlyric，校验歌词并对齐译文
   → 单曲写入锁内重查展示候选时捕获的 version
   → 提交边界 → 备份并替换 nhlrc → 刷新曲库条目
