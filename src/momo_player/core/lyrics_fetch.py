@@ -16,7 +16,7 @@ from . import fsio as FS
 from . import lyrics_http as HTTP
 from .lyrics_cache import cache_path
 from .lyrics_http import LyricsNetworkError, ManualSearchNetworkError, check_search_budget
-from .lyrics_text import _match, accept_candidate, content_lines, has_timed, lang_guess
+from .lyrics_text import _match, accept_candidate, content_lines, format_artist, has_timed, lang_guess
 
 # Retain the historical lyrics_fetch exports while defining transport exceptions in one place.
 LyricsRequestTimeout = HTTP.LyricsRequestTimeout
@@ -98,9 +98,10 @@ def search_candidates(title: str, artist: str, limit: int | None = None, *,
             found[song_id] = {
                 "id": song_id,
                 "name": name if isinstance(name, str) else "",
-                "artist": ", ".join(a["name"] for a in artists
-                                    if isinstance(a, dict) and isinstance(a.get("name"), str)
-                                    and a["name"]) if isinstance(artists, list) else "",
+                "artist": format_artist(",".join(
+                    a["name"] for a in artists
+                    if isinstance(a, dict) and isinstance(a.get("name"), str) and a["name"]
+                )) if isinstance(artists, list) else "",
                 "duration": round(duration, 1) if math.isfinite(duration) and duration > 0 else 0,
                 "album": album.get("name", "") if isinstance(album, dict) else "",
             }

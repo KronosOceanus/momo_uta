@@ -14,7 +14,7 @@ from momo_yomi.paths import BUNDLE
 
 from . import lyrics_http as HTTP
 from .lrc_doc import METADATA
-from .lyrics_text import _norm, accept_candidate, is_excluded
+from .lyrics_text import _norm, accept_candidate, format_artist, is_excluded
 
 _BASE = "https://c.y.qq.com"
 _HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://y.qq.com/"}
@@ -134,7 +134,8 @@ def _search_query(query, *, deadline, cancel_event) -> list[dict]:
         duration = (float(interval) if type(interval) in (int, float)
                     and 0 < interval < 86400 and math.isfinite(interval) else 0)
         rows.append({"id": song["songmid"], "name": html.unescape(title),
-                     "artists": artists, "artist": ", ".join(artists), "duration": duration})
+                     "artists": artists, "artist": format_artist(",".join(artists)),
+                     "duration": duration})
     if songs and not rows:
         raise BadResponse("QQ 搜索结果缺少有效曲目字段")
     return rows

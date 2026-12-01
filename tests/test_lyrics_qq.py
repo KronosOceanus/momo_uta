@@ -44,6 +44,13 @@ class TestQQ(unittest.TestCase):
         self.assertEqual(queries, [f"{TITLE} {ARTIST}", f"LoveJetaime {ARTIST}"])
         self.assertTrue(all(call.kwargs["https_only"] for call in get.call_args_list))
 
+    def test_search_formats_multiple_artists_without_separator_spaces(self):
+        song = {"songmid": MID, "songname": "New York", "interval": 242,
+                "singer": [{"name": "MC 몽"}, {"name": "白智英"}]}
+        with patch.object(HTTP, "fetch_text", return_value=response(song)):
+            row, = QQ.search("New York", "MC 몽,白智英", **self.controls)
+        self.assertEqual(row["artist"], "MC 몽,白智英")
+
     def test_ineligible_version_does_not_stop_alias_search(self):
         first = {"songmid": "A1", "songname": TITLE, "interval": 999,
                  "singer": [{"name": ARTIST}]}

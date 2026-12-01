@@ -11,13 +11,14 @@ export function createLibrary({
   let songSummaries = Object.freeze([]);
   const listeners = new Set();
 
-  function setLists(lists) {
+  function setLists(lists, {notify = true} = {}) {
     library.lists = Object.freeze(lists.map(group => Object.freeze({...group,
       items: Object.freeze(group.items.map(item => Object.freeze({...item}))),
     })));
     library.items = library.lists.flatMap(group => group.items);
     songSummaries = Object.freeze(library.items.map(({uid, title, orig, stem, file}) =>
       Object.freeze({uid, title, orig, stem, file})));
+    if (!notify) return;
     for (const listener of listeners) {
       try {
         listener();
@@ -145,9 +146,24 @@ export function createLibrary({
     return initialLoad;
   }
 
+  function setSongHasLyric(uid, has) {
+    const key = String(uid);
+    const value = Boolean(has);
+    let changed = false;
+    const lists = library.lists.map(group => ({...group,
+      items: group.items.map(item => {
+        if (String(item.uid) !== key || item.has_lyric === value) return item;
+        changed = true;
+        return {...item, has_lyric: value};
+      }),
+    }));
+    if (changed) setLists(lists, {notify: false});
+  }
+
   const updatePlaylist = body => api('/api/pl', body);
   return Object.freeze({
-    init, refresh, saveOpen, applyLists, findSong, songOrderUids, updatePlaylist,
+    init, refresh, saveOpen, applyLists, findSong, songOrderUids, setSongHasLyric,
+    updatePlaylist,
     listSongs: () => songSummaries, playlists: () => library.lists,
     subscribeLists(listener) {
       listeners.add(listener);

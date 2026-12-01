@@ -9,6 +9,8 @@ from pathlib import Path
 
 from momo_yomi.paths import ROOT
 
+from .lyrics_text import format_artist
+
 
 CACHE = ROOT / "data" / "cache" / "lyrics"
 
@@ -23,7 +25,7 @@ def set_cache_dir(path) -> None:
 
 def _key(title: str, artist: str) -> str:
     t = unicodedata.normalize("NFKC", title or "").lower()
-    a = unicodedata.normalize("NFKC", artist or "").lower()
+    a = format_artist(unicodedata.normalize("NFKC", artist or "")).lower()
     return hashlib.md5(f"{t}|{a}".encode()).hexdigest()[:16]
 
 
