@@ -6,6 +6,7 @@ const {loadModule} = require('./helpers/frontend.cjs');
 async function makeNativeEngine(fetchImpl, timers = {}) {
   const calls = [];
   const intervals = [];
+  const timeouts = [];
   let now = 0;
   let ipcSeq = 0;
   let loadId = null;
@@ -31,10 +32,11 @@ async function makeNativeEngine(fetchImpl, timers = {}) {
     }),
     setInterval(fn, ms) { const entry={fn,ms,id:intervals.length+1,active:true}; intervals.push(entry); return entry.id; },
     clearInterval(id) { const entry=intervals.find(x=>x.id===id); if(entry) entry.active=false; },
-    setTimeout() { return 0; }, clearTimeout() {},
+    setTimeout(fn, ms) { const entry={fn,ms,id:timeouts.length+1,active:true}; timeouts.push(entry); return entry.id; },
+    clearTimeout(id) { const entry=timeouts.find(x=>x.id===id); if(entry) entry.active=false; },
     ...timers,
   });
-  return {engine, calls, advanceClock, intervals};
+  return {engine, calls, advanceClock, intervals, timeouts};
 }
 
 test('native audio facade loads through the Python bridge', async () => {
@@ -409,6 +411,137 @@ test('native audio resyncs an event reset and reloads after the helper restarts'
   assert.equal(engine._eventObserver.epoch, 'e2');
   assert.equal(engine.currentTime, 3);
   assert.deepEqual(seen, ['play', 'playing', 'recovered']);
+});
+
+test('native audio retries event HTTP failures, resyncs status once, and applies terminal events', async () => {
+  let failures=0;
+  let statusCalls=0;
+  const {engine,advanceClock}=await makeNativeEngine(async (path,opts)=>{
+    const body=JSON.parse(opts.body);
+    if(body.action==='events'){
+      failures++;
+      if(failures<=6) return {ok:false,status:503,json:async()=>({})};
+      return {ok:true,json:async()=>({ok:true,epoch:'e1',reset:false,cursor:31,events:[
+        {v:1,type:'event',seq:31,event:'ended',load_id:1,state:'ended',ended:true,current:10,duration:10},
+      ]})};
+    }
+    if(body.action==='status'){
+      statusCalls++;
+      return {ok:true,json:async()=>({ok:true,ipc:{v:1,epoch:'e1',seq:30,load_id:1},
+        state:'playing',current:7,duration:10,ended:false})};
+    }
+    const seq=body.action==='load'?10:11;
+    return {ok:true,json:async()=>({ok:true,ipc:{v:1,epoch:'e1',seq,load_id:1},
+      state:body.action==='play'?'playing':'paused',current:0,duration:10,ended:false})};
+  });
+  engine.src='/audio/A'; await engine.play();
+  const warnings=[];
+  engine.addEventListener('syncwarning',()=>warnings.push(engine.syncWarning));
+  engine.addEventListener('syncrecovered',()=>warnings.push('recovered'));
+  const observer=engine._eventObserver;
+  await engine._pollEvents(observer);
+  assert.equal(observer.failures,1);
+  assert.equal(observer.cursor,engine._eventLoad.replySeq);
+  await engine._pollEvents(observer);
+  assert.equal(failures,1, 'does not poll before retry delay');
+  advanceClock(250); await engine._pollEvents(observer);
+  assert.equal(observer.failures,2);
+  advanceClock(500); await engine._pollEvents(observer);
+  assert.equal(observer.failures,3);
+  assert.equal(engine.syncWarning,'播放状态暂时无法同步');
+  assert.deepEqual(warnings,['播放状态暂时无法同步']);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(statusCalls,1,'one status snapshot on sustained event failure');
+  assert.equal(engine.paused,false,'status snapshot corrects stale playback state');
+  assert.equal(engine.currentTime,7);
+  assert.equal(observer.failures,3,'status success does not reset event retry failures');
+  advanceClock(1000); await engine._pollEvents(observer);
+  assert.equal(observer.failures,4);
+  assert.equal(observer.retryAt-engine._now(),2000);
+  advanceClock(2000); await engine._pollEvents(observer);
+  assert.equal(observer.failures,5);
+  assert.equal(observer.retryAt-engine._now(),4000);
+  advanceClock(4000); await engine._pollEvents(observer);
+  assert.equal(observer.failures,6);
+  assert.equal(observer.retryAt-engine._now(),4000,'backoff remains bounded');
+  advanceClock(4000); await engine._pollEvents(observer);
+  assert.equal(observer.failures,0);
+  assert.equal(engine.syncWarning,'');
+  assert.equal(engine.paused,true);
+  assert.equal(engine.ended,true);
+  assert.deepEqual(warnings,['播放状态暂时无法同步','recovered']);
+});
+
+test('native audio event request timeout aborts request and releases observer', async () => {
+  let rejectRequest;
+  const {engine,timeouts}=await makeNativeEngine((path,opts)=>{
+    const body=JSON.parse(opts.body);
+    if(body.action==='events') return new Promise((_,reject)=>{
+      rejectRequest=reject;
+      opts.signal?.addEventListener('abort',()=>reject(new Error('aborted')));
+    });
+    return {ok:true,json:async()=>({ok:true,ipc:{v:1,epoch:'e1',seq:1,load_id:1},
+      state:'paused',current:0,duration:10,ended:false})};
+  },{createAbortController:()=>new AbortController()});
+  engine.src='/audio/A'; await engine.preload();
+  const observer=engine._eventObserver;
+  const pending=engine._pollEvents(observer);
+  await Promise.resolve();
+  const timeout=timeouts.find(t=>t.active && t.ms===2000);
+  assert.ok(timeout);
+  timeout.fn();
+  await pending;
+  assert.equal(observer.busy,false);
+  assert.equal(observer.failures,1);
+  assert.equal(observer.abort,null);
+  assert.equal(engine._failed,false);
+  assert.equal(engine._eventObserver,observer);
+  assert.equal(typeof rejectRequest,'function');
+  // A timed-out fetch that ignores AbortSignal may settle later; it cannot
+  // release or overwrite the next request's observer state.
+  let nextRelease;
+  const calls=[];
+  const replacement=await makeNativeEngine(async (path,opts)=>{
+    const body=JSON.parse(opts.body); calls.push(body.action);
+    if(body.action==='events' && calls.filter(x=>x==='events').length===1)
+      return new Promise(()=>{});
+    if(body.action==='events' && calls.filter(x=>x==='events').length===2)
+      return new Promise(resolve=>{nextRelease=()=>resolve({ok:true,json:async()=>({
+        ok:true,epoch:'e1',reset:false,cursor:1,events:[]})});});
+    return {ok:true,json:async()=>({ok:true,ipc:{v:1,epoch:'e1',seq:1,load_id:1},
+      state:'paused',current:0,duration:10,ended:false})};
+  },{createAbortController:()=>new AbortController()});
+  replacement.engine.src='/audio/A'; await replacement.engine.preload();
+  const obs=replacement.engine._eventObserver;
+  const hung=replacement.engine._pollEvents(obs); await Promise.resolve();
+  replacement.timeouts.find(t=>t.active && t.ms===2000).fn(); await hung;
+  replacement.advanceClock(250);
+  const next=replacement.engine._pollEvents(obs); await Promise.resolve();
+  const nextTimeout=replacement.timeouts.find(t=>t.active && t.ms===2000);
+  nextRelease(); await next;
+  assert.equal(obs.busy,false);
+  assert.equal(obs.failures,0);
+  assert.equal(nextTimeout.active,false);
+});
+
+test('native audio source changes prevent stale event failures from updating warning state', async () => {
+  let rejectRequest;
+  const {engine}=await makeNativeEngine((path,opts)=>{
+    const body=JSON.parse(opts.body);
+    if(body.action==='events') return new Promise((_,reject)=>{rejectRequest=reject;});
+    return {ok:true,json:async()=>({ok:true,ipc:{v:1,epoch:'e1',seq:1,load_id:1},
+      state:'paused',current:0,duration:10,ended:false})};
+  });
+  engine.src='/audio/A'; await engine.preload();
+  const old=engine._eventObserver;
+  const pending=engine._pollEvents(old);
+  await Promise.resolve();
+  engine.src='/audio/B';
+  rejectRequest(new Error('connection reset'));
+  await pending;
+  assert.equal(engine._eventObserver,null);
+  assert.equal(old.failures,0);
+  assert.equal(engine.syncWarning,'');
 });
 
 test('native audio rejects replies from the removed protocol', async () => {

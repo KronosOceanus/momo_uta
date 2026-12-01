@@ -176,7 +176,8 @@ const player = createPlayer({
 const transport = createTransportEvents({
   audio, controller, player, viewedSong: lyrics.song, readerLines: lyrics.lines,
   viewMode: lyrics.mode, currentLine: lyrics.current,
-  waveformHasData: waveform.hasData, drawWave: waveform.draw, done: ui.done, reportClientError, playerConfig,
+  waveformHasData: waveform.hasData, drawWave: waveform.draw, done: ui.done,
+  audioSyncStatus: ui.audioSyncStatus, reportClientError, playerConfig,
 });
 const viewWorkflows = createViewWorkflows({
   session, viewMode: lyrics.mode, viewedSong: lyrics.song, isReplacing: editor.isReplacing,
