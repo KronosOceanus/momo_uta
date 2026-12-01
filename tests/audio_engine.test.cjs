@@ -9,7 +9,7 @@ async function makeNativeEngine(fetchImpl, timers = {}) {
   const timeouts = [];
   let now = 0;
   let ipcSeq = 0;
-  let loadId = null;
+  let loadId = null, playing = false;
   const advanceClock = ms => { now += ms; };
   const {createNativeAudio} = await loadModule(vm.createContext({}), 'playback/native-audio.js');
   const engine = createNativeAudio({
@@ -23,9 +23,11 @@ async function makeNativeEngine(fetchImpl, timers = {}) {
       })};
       const seq = ++ipcSeq;
       if (body.action === 'load') loadId = seq;
+      if (body.action === 'play') playing = true;
+      if (body.action === 'load' || body.action === 'pause') playing = false;
       return {ok: true, json: async () => ({
         ok: true, ipc: {v: 1, epoch: 'e1', seq, load_id: loadId},
-        state: body.action === 'play' ? 'playing' : 'paused',
+        state: playing ? 'playing' : 'paused',
         current: body.action === 'seek' ? body.seconds : 0,
         ...(body.action === 'transform' ? {rate: body.rate, pitch: body.key*100} : {}),
         duration: 10, ended: false
@@ -131,6 +133,40 @@ test('native audio recovers once by reloading, seeking, and resuming', async () 
   assert.deepEqual(calls.map(c => c.body.action), ['load', 'seek', 'play']);
   assert.equal(calls[0].body.src, '/audio/A');
   assert.ok(calls[1].body.seconds >= 0);
+});
+
+test('native audio restores mute or reduced gain before helper recovery resumes', async () => {
+  for(const muted of [true,false]){
+    const {engine,calls}=await makeNativeEngine();
+    engine.src='/audio/A'; await engine.play();
+    engine.volume=0.25;
+    engine.muted=muted;
+    await engine._chain;
+    calls.length=0;
+    assert.equal(await engine._recover({code:'helper_dead'}),true);
+    assert.deepEqual(calls.map(({body})=>body.action),['load','volume','seek','play']);
+    assert.equal(calls[1].body.value,muted?0:0.25);
+    assert.equal(engine.muted,muted);
+    assert.equal(engine.volume,0.25);
+  }
+});
+
+test('native audio refuses to resume when helper gain cannot be restored', async () => {
+  const actions=[];
+  let recovering=false;
+  const {engine}=await makeNativeEngine(async (path,opts)=>{
+    const {action}=JSON.parse(opts.body); actions.push(action);
+    if(recovering && action==='volume') return {ok:false,status:503,json:async()=>({})};
+    return {ok:true,json:async()=>({ok:true,ipc:{v:1,epoch:'e1',seq:actions.length,load_id:1},
+      state:action==='play'||action==='volume'?'playing':'paused',current:0,duration:10,ended:false})};
+  });
+  engine.src='/audio/A'; await engine.play();
+  engine.muted=true;
+  await engine._chain;
+  recovering=true;
+  assert.equal(await engine._recover({code:'helper_dead'}),false);
+  assert.deepEqual(actions.slice(-2),['load','volume']);
+  assert.equal(engine.paused,true);
 });
 
 test('native audio freezes interpolation and resyncs after visibility changes', async () => {
