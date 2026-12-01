@@ -100,8 +100,11 @@ core.vocals.ensure(uid, audio)
 已有 meta
   → 直接返回 done
 
-已有 queued/running/canceling
-  → 返回同一任务
+已有 queued/running
+  → 返回同一执行票据
+
+已有 canceling
+  → 只返回收尾状态，不交出旧票据
 
 否则
   → _states[uid] = queued
@@ -109,9 +112,7 @@ core.vocals.ensure(uid, audio)
   → 启动 worker
 ```
 
-```text
-同一 uid 幂等，不会重复排队。
-```
+同一 UID 的任务仍在 `canceling` 时，`POST /api/jobs` 返回 `429` / `job_busy`，即使还有其他执行名额。待旧任务达到终态后再重试。若只有执行器内的旧任务仍在收尾，新 job 等它结束后才取得新票据，不继承旧任务的取消结果。
 
 ## 6. 执行流程
 
