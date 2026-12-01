@@ -231,6 +231,7 @@ service.lyric_document.save_rows()
 annotate       分词 → 片段 → 档位 → 整行注音
 romaji         罗马音 / IME 键位
 render         片段 → HTML
+               [Yomi 注音原理](reference/yomi.md)
 kana           假名判定
 counters       数词读音
 invariants     不变式
