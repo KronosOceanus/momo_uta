@@ -241,7 +241,8 @@ id / name / artist / duration / delta / source / score
 ```
 
 ```text
-网易云、QQ 音乐按固定顺序分组，各组按分数降序。只按 (source, id) 去重。
+按后端 sources 顺序分组，未列出的候选来源按首次出现顺序追加。
+各组按分数降序，只按 (source, id) 去重。
 ```
 
 ## 8.1 导入清洗

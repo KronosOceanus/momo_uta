@@ -1,3 +1,4 @@
+import {groupCandidates, sourceFailures, sourceLabel} from './sources.js';
 import {isMetaLine} from './timeline.js';
 
 const SIDE_MODES = ['rm', 'ky'];
@@ -84,15 +85,6 @@ export function createReader({
   }
   function lockRematch(on){ lock(get('rem'), on); syncModes(); }
 
-  const SOURCE_LABELS = Object.freeze({netease:'网易云', qq:'QQ 音乐'});
-  const SOURCE_ORDER = Object.freeze(['netease', 'qq']);
-  const sourceLabel = source => SOURCE_LABELS[source] || '';
-  const sourceFailure = source => {
-    if(!sourceLabel(source?.name) || !source?.status || source.status==='ok' || source.status==='no_match') return '';
-    if(!['timeout', 'network_error', 'bad_response'].includes(source.status)) return '';
-    const reason = source.status==='timeout' ? '超时' : '搜索失败';
-    return `${sourceLabel(source.name)}${reason}`;
-  };
   function showRematchCandidates(candidates, choose, onDismiss, sources = []){
     dismissCandidates?.();
     const box = document.createElement('div');
@@ -105,12 +97,11 @@ export function createReader({
     }
     dismissCandidates = () => { close(); onDismiss(); };
     box.className = 'menu rematch-menu';
-    box.innerHTML = '<div class="rematch-hint">选一个（分数越高越可能是同一版）· 候选来自网络，不读本地缓存</div>';
-    const knownCandidates = SOURCE_ORDER.flatMap(source => {
-      const rows = candidates.filter(candidate => candidate.source===source);
-      return rows.length ? [{source, rows}] : [];
-    });
-    knownCandidates.forEach(({source, rows}) => {
+    const hint = document.createElement('div');
+    hint.className = 'rematch-hint';
+    hint.textContent = '选一个（分数越高越可能是同一版）· 候选来自网络，不读本地缓存';
+    box.appendChild(hint);
+    groupCandidates(candidates, sources).forEach(([source, rows]) => {
       const heading = document.createElement('div');
       heading.className = 'rematch-source';
       heading.textContent = sourceLabel(source);
@@ -120,7 +111,7 @@ export function createReader({
         const mm = Math.floor(candidate.duration / 60);
         const ss = String(Math.round(candidate.duration % 60)).padStart(2, '0');
         const delta = candidate.delta == null ? '' : (candidate.delta >= 0 ? '+' : '')+candidate.delta+'s';
-        button.innerHTML = `${escapeHtml(candidate.name)} · ${escapeHtml(candidate.artist)} · ${mm}:${ss} ${escapeHtml(delta)} · ${escapeHtml(candidate.score)}`;
+        button.textContent = `${candidate.name ?? ''} · ${candidate.artist ?? ''} · ${mm}:${ss} ${delta} · ${candidate.score ?? ''}`;
         if(!candidate.id) button.style.opacity = '.6';
         button.onclick = event => {
           event.stopPropagation();
@@ -131,10 +122,10 @@ export function createReader({
         box.appendChild(button);
       });
     });
-    (sources || []).filter(source => sourceFailure(source)).forEach(source => {
+    sourceFailures(sources).forEach(failure => {
       const notice = document.createElement('div');
       notice.className = 'rematch-failure';
-      notice.textContent = `${sourceFailure(source)}，结果可能不完整`;
+      notice.textContent = `${failure}，结果可能不完整`;
       box.appendChild(notice);
     });
     document.body.appendChild(box);

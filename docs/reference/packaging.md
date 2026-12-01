@@ -112,6 +112,7 @@ data/tables/jmdict_*.json
 data/curated/glossary_lyrics.json
 data/curated/counters.json
 data/curated/lyrics_exclude.json
+data/curated/qq_lyrics_aliases.json
 data/corpus/ndl_reading_stats.json
 assets/momo-uta-logo.icns
 ```
@@ -130,7 +131,7 @@ mutagen
 ```text
 data/lyrics/       用户歌词资产
 data/curated/      用户歌单/元数据/导入历史
-                   （只有 glossary/counters/lyrics_exclude 默认表随包）
+                   （只打包上节列出的默认表和只读别名表）
 data/config.json   本机配置
 data/cache/        可重建缓存
 data/vocals/       人声缓存
@@ -239,6 +240,7 @@ data/tables
 data/curated/glossary_lyrics.json
 data/curated/counters.json
 data/curated/lyrics_exclude.json
+data/curated/qq_lyrics_aliases.json
 static
 ```
 

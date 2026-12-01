@@ -23,6 +23,7 @@ datas = [
     (str(ROOT / "config" / "defaults.json"), "config"),
     (str(ROOT / "data" / "tables"), "data/tables"),
     (str(ROOT / "data" / "curated" / "lyrics_exclude.json"), "data/curated"),
+    (str(ROOT / "data" / "curated" / "qq_lyrics_aliases.json"), "data/curated"),
     (str(ROOT / "data" / "curated" / "glossary_lyrics.json"), "data/curated"),
     (str(ROOT / "data" / "curated" / "counters.json"), "data/curated"),
     (str(ROOT / "data" / "corpus" / "ndl_reading_stats.json"), "data/corpus"),
