@@ -63,6 +63,34 @@ class NativeAudioSwiftProtocolTest(unittest.TestCase):
                 self.assertEqual(frame["rate"], 1 if step < 3 else 0.75)
                 self.assertEqual(frame["pitch"], 0 if step < 3 else 300)
 
+    def test_resume_clock_stays_at_or_after_paused_seek_target(self):
+        target = 1.123
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = Path(tmp) / "seek fixture.wav"
+            with wave.open(str(wav), "wb") as output:
+                output.setparams((1, 2, 44100, 0, "NONE", "not compressed"))
+                output.writeframes(b"\0\0" * 44100 * 4)
+            frames, _ = self.run_helper([
+                {"id": 1, "cmd": "load", "path": str(wav)},
+                {"id": 2, "cmd": "play"},
+                {"id": 3, "cmd": "pause"},
+                {"id": 4, "cmd": "seek", "seconds": target},
+                {"id": 5, "cmd": "play"},
+                {"id": 6, "cmd": "pause"},
+                {"id": 7, "cmd": "loop", "start": 1, "end": 3, "from": target},
+                {"id": 8, "cmd": "play"},
+                {"id": 9, "cmd": "quit"},
+            ])
+        replies = {frame["id"]: frame for frame in frames if frame["type"] == "reply"}
+        self.assertTrue(all(frame["ok"] for frame in replies.values()), replies)
+        for position_id, play_id, looping in ((4, 5, False), (7, 8, True)):
+            with self.subTest(loop=looping):
+                self.assertEqual(replies[position_id]["state"], "paused")
+                self.assertEqual(replies[position_id]["current"], target)
+                self.assertEqual(replies[play_id]["state"], "playing")
+                self.assertEqual(replies[play_id]["loop"], looping)
+                self.assertGreaterEqual(replies[play_id]["current"], target)
+
     def test_v1_frame_order_and_load_identity(self):
         with tempfile.TemporaryDirectory() as tmp:
             wav = Path(tmp) / "private fixture.wav"

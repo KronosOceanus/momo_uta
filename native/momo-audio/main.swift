@@ -62,7 +62,8 @@ final class MomoAudio {
             ? playerTime.sampleRate
             : (file?.processingFormat.sampleRate ?? 0)
         guard rate > 0 else { return pausedPosition }
-        let rendered = Double(playerTime.sampleTime) / rate
+        // The render timestamp can precede the scheduled start just after play().
+        let rendered = Double(max(0, playerTime.sampleTime)) / rate
         if loopActive {
             if loopLeadIn > 0.001 && rendered < loopLeadIn {
                 return min(loopEnd, loopFrom + rendered)

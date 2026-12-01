@@ -17,6 +17,8 @@ const EVENT_POLL_TIMEOUT_MS = 2000;
 const EVENT_RETRY_BASE_MS = 250;
 const EVENT_RETRY_MAX_MS = 4000;
 const EVENT_WARN_AFTER_FAILURES = 3;
+const CLOCK_CORRECTION_SECONDS = 0.25;
+const MAX_CLOCK_RATE_ADJUSTMENT = 0.25;
 
 class NativeAudioEngine {
   constructor(){
@@ -26,7 +28,7 @@ class NativeAudioEngine {
     this._loopStart=0; this._loopEnd=0;
     this._playing=false; this._ended=false; this._volume=1; this._muted=false;
     this._handlers={};
-    this._clockAt=0; this._displayFloor=0; this._chain=Promise.resolve();
+    this._clockAt=0; this._clockOffset=0; this._chain=Promise.resolve();
     this._srcSeq=0; this._playSeq=0; this._loading=null;
     this._failed=false; this._recovering=false; this._recoverTries=0;
     this._stale=false; this._resyncing=false;
@@ -187,7 +189,7 @@ class NativeAudioEngine {
       if(d.reset){
         o.lastEvent=null;
         o.snapshotPending=true; o.snapshotAfter=d.cursor; o.snapshotFailures=0; o.snapshotRetryAt=0;
-        if(!this._stale) this._current=this.currentTime;
+        if(!this._stale) this.freeze();
         this._stale=true;
         cancelTimeout(timeout); timeout=0; o.timeout=0;
         await this._syncResetSnapshot(o);
@@ -305,6 +307,7 @@ class NativeAudioEngine {
       if(this._rate!==frame.rate && !Number.isFinite(frame.current)){
         this._current=displayed;
         this._clockAt=this._now();
+        this._clockOffset=0;
       }
       this._rate=frame.rate;
     }
@@ -314,12 +317,11 @@ class NativeAudioEngine {
     if(Number.isFinite(frame.loop_end)) this._loopEnd=frame.loop_end;
     if(Number.isFinite(frame.current)){
       const current=frame.current;
-      const periodic=type==='event' && frame.event==='current' && this._playing;
+      const periodic=type==='event' && frame.event==='current' && this._playing && !this._stale;
       const loopWrapped=this._loop && this._loopEnd>this._loopStart
         && current<this._current && displayed>=this._loopEnd-0.05 && current<=this._loopStart+0.5;
-      // Keep a delayed sample from moving the visible head backwards, but use
-      // the sample (not this floor) as the next interpolation anchor.
-      this._displayFloor=periodic && !loopWrapped ? displayed : 0;
+      // Carry the displayed position across a periodic update and ease out its error.
+      this._clockOffset=periodic && !loopWrapped ? displayed-current : 0;
       this._current=current; this._clockAt=this._now();
     }
     if(frame.state==='playing'||frame.state==='paused'||frame.state==='ended') this._playing=frame.state==='playing';
@@ -356,7 +358,7 @@ class NativeAudioEngine {
     if(this._abort){ try{ this._abort.abort(); }catch(e){} this._abort=null; }
     this._stopEventObserver(); this._eventLoad=null;
     this._srcSeq++; this._playSeq++;
-    this._url=u; this._duration=0; this._current=0; this._displayFloor=0; this._ready=0;
+    this._url=u; this._duration=0; this._current=0; this._clockOffset=0; this._ready=0;
     this._playing=false; this._ended=false; this._loading=null;
     this._rate=1; this._pitch=0; this._loop=false;
     this._loopStart=0; this._loopEnd=0;
@@ -372,11 +374,13 @@ class NativeAudioEngine {
   get currentTime(){
     if(this._stale) return this._current;
     if(this._playing && !this._ended){
-      const dt=(this._now()-this._clockAt)/1000;
+      const elapsed=Math.max(0,(this._now()-this._clockAt)/1000);
       // 定时器被系统暂停后不要用一个巨大的 elapsed 外推
-      if(dt > 0.8) return this._current;
-      return Math.min(this._duration||Infinity,
-        Math.max(this._displayFloor,this._current+Math.max(0,dt)*this._rate));
+      if(elapsed > 0.8) return this._current;
+      const correctionTime=Math.max(CLOCK_CORRECTION_SECONDS,
+        Math.abs(this._clockOffset)/(this._rate*MAX_CLOCK_RATE_ADJUSTMENT));
+      const offset=this._clockOffset*Math.max(0,1-elapsed/correctionTime);
+      return Math.min(this._duration||Infinity,this._current+offset+elapsed*this._rate);
     }
     return this._current;
   }
@@ -430,6 +434,7 @@ class NativeAudioEngine {
     if(this._stale || !this._playing) return;
     this._current=this.currentTime;
     this._clockAt=this._now();
+    this._clockOffset=0;
     this._stale=true;
   }
   async resync({recover=true}={}){

@@ -27,6 +27,6 @@
 - 自动化覆盖提交边界前后取消、任务退出前继续占用名额及退出后回收、超时与写入失败、共享 job 复用与源文件版本变化；`pick`、自动匹配及曲库重建都有提交竞态验收。
 - 回环 HTTP 验证 `/api/rematch` 同步结果和网络失败映射、`/api/pick` 的 409 版本冲突与提交期间 pending，以及 `/api/pl` 的 match 提交期间 pending。其余兼容动作及字段仍按上文保留。
 - 正式前端路径有 rematch、pick 创建/轮询/取消竞态测试，waveform 共享任务与旧视图作废测试；歌词匹配、候选点选、波形加载均使用 jobs 接口。桌面 UI smoke 通过。
-- 验证命令：`make test`（546 Python、201 JavaScript）、`.venv/bin/python -m unittest discover -s tests -p test_ui_smoke.py`、`git diff --check`，全部通过。
+- 验证命令：`make test`（547 Python、203 JavaScript）、`.venv/bin/python -m unittest discover -s tests -p test_ui_smoke.py`、`git diff --check`，全部通过。
 - 已修复两个同步兼容入口的问题：`JOBS.wait(..., committing_ok=True)` 之前不会因提交边界变化而提前唤醒；`/api/pl` 的 `match` 丢弃了提交中 pending 状态。现均有回归覆盖。
 - 兼容入口继续保留。实际部署中的音频设备、文件系统长时间阻塞和发行包等环境行为不由自动化测试保证。
