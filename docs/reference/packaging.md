@@ -32,10 +32,10 @@
 
 ```text
 产物：
-  dist/thin/momo-uta-thin.app   ~231 MB
-  dist/full/momo-uta-full.app   ~860 MB
-  dist/momo-uta-thin.zip        ~97 MB
-  dist/momo-uta-full.zip        ~288 MB
+  dist/thin/桃歌.app              ~231 MB
+  dist/full/桃歌.app              ~860 MB
+  dist/桃歌-<version>-thin.zip    ~97 MB
+  dist/桃歌-<version>-full.zip    ~288 MB
   dist/VERSIONS.txt
 ```
 
@@ -71,8 +71,8 @@ pyproject 不注册 console script，避免安装出一个不可用的 momo-uta 
 
 | 版本 | 文件 | 内容 | 体积 |
 |---|---|---|---|
-| thin | `momo-uta-thin.app` | 播放器 + 歌词 + LRC + 翻译 + 外部 demucs / ffmpeg | ~231 MB |
-| full | `momo-uta-full.app` | thin + demucs + torch + ffmpeg | ~860 MB |
+| thin | `桃歌.app`（thin 目录） | 播放器 + 歌词 + LRC + 翻译 + 外部 demucs / ffmpeg | ~231 MB |
+| full | `桃歌.app`（full 目录） | thin + demucs + torch + ffmpeg | ~860 MB |
 
 ```text
 两者共享同一份用户数据：
@@ -83,6 +83,36 @@ pyproject 不注册 console script，避免安装出一个不可用的 momo-uta 
 full 里的 demucs 通过 app 的 --momo-demucs 子命令运行；
 入口先调用 multiprocessing.freeze_support()，避免子进程重开窗口。
 ```
+
+## 0.1 显示名与内部名
+
+对外名称：
+
+```text
+App：桃歌.app
+Zip：桃歌-<version>-thin.zip / 桃歌-<version>-full.zip
+CFBundleName / CFBundleDisplayName：桃歌
+```
+
+保持不变的内部名：
+
+```text
+可执行文件：momo-uta-thin / momo-uta-full
+Bundle ID：local.momo.uta.thin / local.momo.uta.full
+数据目录：~/Library/Application Support/momo uta
+helper：momo-audio
+```
+
+原因：
+
+```text
+数据目录迁移成本高
+Bundle ID 影响系统身份
+可执行文件和脚本路径不需要给用户看
+```
+
+thin 和 full 使用同一个 App 显示名，分别放在 `dist/thin/`、`dist/full/`。
+zip 文件名带版本和 variant，避免下载时混淆。打包后用 `scripts/fix_zip_unicode.py` 标记 UTF-8 文件名，避免其他解压工具把 `桃歌.app` 显示成乱码。
 
 ## 1. 运行结构
 
