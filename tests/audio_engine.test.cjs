@@ -413,6 +413,45 @@ test('native audio resyncs an event reset and reloads after the helper restarts'
   assert.deepEqual(seen, ['play', 'playing', 'recovered']);
 });
 
+test('native audio retries a failed reset snapshot before trusting the new cursor', async () => {
+  const actions=[];
+  let polls=0, snapshots=0, ended=0;
+  const {engine,advanceClock}=await makeNativeEngine(async (path,opts)=>{
+    const {action,after}=JSON.parse(opts.body); actions.push(action);
+    if(action==='events'){
+      const reset=++polls===1;
+      if(!reset) assert.equal(after,201);
+      return {ok:true,json:async()=>({ok:true,epoch:'e1',reset,events:[],cursor:reset?200:201})};
+    }
+    if(action==='status' && ++snapshots<=3) return {ok:false,status:503,json:async()=>({})};
+    const done=action==='status';
+    return {ok:true,json:async()=>({ok:true,ipc:{v:1,epoch:'e1',seq:done?201:actions.length,load_id:1},
+      state:done?'ended':action==='play'?'playing':'paused',current:done?10:0,duration:10,ended:done})};
+  });
+  engine.src='/audio/A'; await engine.play();
+  engine.addEventListener('ended',()=>ended++);
+  const warnings=[];
+  engine.addEventListener('syncwarning',()=>warnings.push('warned'));
+  engine.addEventListener('syncrecovered',()=>warnings.push('recovered'));
+  const observer=engine._eventObserver;
+  await engine._pollEvents(observer);
+  assert.equal(engine._stale,true);
+  advanceClock(249); await engine._pollEvents(observer);
+  assert.equal(snapshots,1);
+  advanceClock(1); await engine._pollEvents(observer);
+  advanceClock(500); await engine._pollEvents(observer);
+  assert.deepEqual(warnings,['warned']);
+  assert.equal(polls,1,'empty event batches cannot clear a pending reset');
+  assert.equal(ended,0);
+  advanceClock(1000); await engine._pollEvents(observer);
+  assert.equal(engine.ended,true);
+  assert.equal(ended,1);
+  assert.deepEqual(warnings,['warned','recovered']);
+  await engine._pollEvents(observer);
+  assert.equal(polls,2);
+  assert.equal(ended,1);
+});
+
 test('native audio retries event HTTP failures, resyncs status once, and applies terminal events', async () => {
   let failures=0;
   let statusCalls=0;

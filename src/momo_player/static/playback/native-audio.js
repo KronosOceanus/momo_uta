@@ -78,7 +78,7 @@ class NativeAudioEngine {
         e.code=d.kind || 'native_http';
         throw e;
       }
-      if(!accept || accept()){
+      if(!accept || accept(d)){
         this._observeReply(action,d);
         this._apply(d,action);
       }
@@ -141,7 +141,12 @@ class NativeAudioEngine {
     this._eventObserver=observer;
   }
   async _pollEvents(o){
-    if(this._eventObserver!==o || o.busy || this._now()<o.retryAt) return;
+    if(this._eventObserver!==o || o.busy) return;
+    if(o.snapshotPending){
+      if(this._now()>=o.snapshotRetryAt) await this._syncResetSnapshot(o);
+      return;
+    }
+    if(this._now()<o.retryAt) return;
     o.busy=true; const after=o.cursor;
     const requestId=o.requestId=(o.requestId||0)+1;
     let timeout=0;
@@ -178,12 +183,16 @@ class NativeAudioEngine {
       }
       if(d.cursor<after)
         throw Object.assign(new Error('原生音频事件游标倒退'), {code:'event_bad_response'});
-      this._eventPollSucceeded(o);
       if(d.reset){
-        o.cursor=d.cursor; o.lastEvent=null;
-        this.resync({recover:false}).catch(()=>{});
+        o.cursor=Math.max(o.cursor,d.cursor); o.lastEvent=null;
+        o.snapshotPending=true; o.snapshotAfter=d.cursor; o.snapshotFailures=0; o.snapshotRetryAt=0;
+        if(!this._stale) this._current=this.currentTime;
+        this._stale=true;
+        cancelTimeout(timeout); timeout=0; o.timeout=0;
+        await this._syncResetSnapshot(o);
         return;
       }
+      this._eventPollSucceeded(o);
       let lastSeq=after;
       for(const frame of d.events){
         if(frame?.v!==1 || frame.type!=='event' || !eventKinds.has(frame.event)
@@ -206,6 +215,52 @@ class NativeAudioEngine {
       }
     }
   }
+  async _syncResetSnapshot(o){
+    if(this._eventObserver!==o || !o.snapshotPending || o.snapshotBusy) return;
+    o.snapshotBusy=true;
+    let failure;
+    try{
+      await this._queue(()=>this._eventObserver===o ? this._call('status',{},snapshot=>{
+        if(this._eventObserver!==o) return false;
+        if(isEpoch(snapshot.ipc?.epoch) && snapshot.ipc.epoch!==o.epoch)
+          throw Object.assign(new Error('原生音频 helper 状态世代已变化'), {code:'helper_dead'});
+        if(snapshot.ipc?.load_id!==o.loadId || snapshot.ipc?.seq<=this._eventLoad.replySeq ||
+          !Number.isFinite(snapshot.current) || typeof snapshot.ended!=='boolean' ||
+          !['playing','paused','ended'].includes(snapshot.state) ||
+          !isSeq(snapshot.ipc?.seq) || snapshot.ipc.seq<=o.snapshotAfter)
+          throw new Error('reset 状态快照无效');
+        return true;
+      }) : null);
+      if(this._eventObserver!==o) return;
+      o.snapshotPending=false;
+      this._stale=false;
+      this._eventPollSucceeded(o);
+      this._emit('timeupdate');
+      return;
+    }catch(e){
+      if(this._eventObserver!==o) return;
+      if(this._recoverable(e)){
+        this._stopEventObserver();
+        await this._recover(e);
+        return;
+      }
+      failure=e;
+    }finally{
+      o.snapshotBusy=false;
+    }
+    this._stale=true;
+    o.snapshotFailures++;
+    const delay=Math.min(EVENT_RETRY_MAX_MS,
+      EVENT_RETRY_BASE_MS * (2 ** Math.min(o.snapshotFailures-1,5)));
+    o.snapshotRetryAt=this._now()+delay;
+    if(o.snapshotFailures===EVENT_WARN_AFTER_FAILURES){
+      this._eventSyncError=failure?.message || 'reset 状态快照失败';
+      if(!this._eventSyncWarning){
+        this._eventSyncWarning='播放状态暂时无法同步';
+        this._emit('syncwarning');
+      }
+    }
+  }
   _eventPollFailed(o,e){
     o.failures++;
     const delay=Math.min(EVENT_RETRY_MAX_MS,
@@ -222,9 +277,8 @@ class NativeAudioEngine {
     }
   }
   _eventPollSucceeded(o){
-    const wasWarned=o.failures>=EVENT_WARN_AFTER_FAILURES;
     o.failures=0; o.retryAt=0; o.resyncAttempted=false;
-    if(wasWarned && this._eventSyncWarning){
+    if(this._eventSyncWarning){
       this._eventSyncWarning=''; this._eventSyncError='';
       this._emit('syncrecovered');
     }
@@ -375,7 +429,7 @@ class NativeAudioEngine {
     this._stale=true;
   }
   async resync({recover=true}={}){
-    if(this._resyncing || !this._url) return;
+    if(this._resyncing || this._eventObserver?.snapshotPending || !this._url) return;
     this._resyncing=true;
     this._stale=true;
     this._clockAt=this._now();
