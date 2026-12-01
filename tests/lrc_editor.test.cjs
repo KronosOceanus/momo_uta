@@ -561,6 +561,71 @@ test('waitJob rejects instead of polling forever', async () => {
   await assert.rejects(p.run("waitJob('job', null, {timeoutMs: -1})"), /timeout/);
 });
 
+for (const [error, message] of [['error', '匹配失败，请重试'], ['timeout', '匹配超时，请重试']]) {
+  const cause = error === 'timeout' ? 'a local timeout' : 'a failed status GET';
+  test(`automatic match leaves the shared job running after ${cause}`, async () => {
+    let now = 0;
+    const context = vm.createContext({Date: {now: () => now}});
+    const {createLyricsDocument} = await loadModule(context, 'lyrics/document.js');
+    const failingPoll = deferred(), healthyPoll = deferred();
+    const calls = [];
+    let state = 'running';
+
+    function waiter(name, statusResponse) {
+      const view = {}, events = [], messages = [], refreshes = [];
+      const doc = createLyricsDocument({
+        async api(path, body) {
+          calls.push({name, path, body});
+          if (path === '/api/song/u0') return {...song('0'), pending: state !== 'done'};
+          if (path === '/api/jobs') return {id: 'shared', state};
+          if (path === '/api/jobs/shared/cancel') { state = 'canceled'; return {state}; }
+          if (path === '/api/jobs/shared') {
+            await statusResponse();
+            return {state};
+          }
+          throw new Error('unexpected request ' + path);
+        },
+        jobs: {match_timeout_ms: name === 'failing' ? 100 : 200},
+        dispatch: event => events.push(event), isLoadCurrent: () => true,
+        switchViewedSong: async (...args) => { refreshes.push(args); return true; },
+        syncLyricMark() {}, syncModes() {}, invalidateWaveRequest() {}, showOffset() {},
+        clearWaveform() {}, markViewing() {}, showVocals() {}, syncBackPlaying() {}, paintTicks() {},
+        showPendingSong() {}, clearLyrics() {}, busy() {}, done: text => messages.push(text),
+      }, view);
+      return {load: () => doc.loadDocument('u0', undefined, 1, () => {}), view, events, messages, refreshes};
+    }
+
+    const failing = waiter('failing', async () => {
+      await failingPoll.promise;
+      if (error === 'error') throw new Error('HTTP 503');
+      now = 100; // The local deadline expires while the job is still running.
+    });
+    const healthy = waiter('healthy', async () => {
+      await healthyPoll.promise;
+      if (state === 'running') state = 'done';
+    });
+    const failedLoad = failing.load(), healthyLoad = healthy.load();
+    await nextTurn();
+    assert.deepEqual(calls.filter(call => call.path === '/api/jobs').map(({body}) => [body.kind, body.uid]), [
+      ['match', 'u0'], ['match', 'u0'],
+    ]);
+    assert.deepEqual(calls.filter(call => call.path === '/api/jobs/shared').map(call => call.name), ['failing', 'healthy']);
+
+    failingPoll.resolve();
+    assert.equal(await failedLoad, true);
+    healthyPoll.resolve();
+    assert.equal(await healthyLoad, true);
+
+    assert.equal(calls.some(call => call.path.endsWith('/cancel')), false);
+    assert.equal(failing.events.at(-1).type, 'MATCH_FAILED');
+    assert.equal(failing.events.at(-1).error, error);
+    assert.deepEqual(failing.messages, [message]);
+    assert.equal(failing.view.noMatch.has('u0'), false);
+    assert.deepEqual(healthy.refreshes, [['u0', false, undefined]]);
+    assert.deepEqual(healthy.messages, []);
+  });
+}
+
 test('rematch refuses to start while a view transition is in flight', async () => {
   const p = await rematchDocument({transitioning:true});
   await p.doc.openRematchMenu();
