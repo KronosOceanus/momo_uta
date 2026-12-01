@@ -78,6 +78,12 @@ function busy(msg){
 }
 function done(msg){ toast(msg, toastDuration); }
 function flash(msg){ toast(msg, 2000); }
+function audioSyncStatus(msg){
+  const el=document.getElementById('audio-sync-status');
+  if(!el) return;
+  el.textContent=msg || '';
+  el.hidden=!msg;
+}
 
 function openDialog(opts){
   return new Promise(resolve => {
@@ -221,7 +227,7 @@ function inlineEdit(el, cur, opts){
 return {
   esc, fmt, creditHtml, themeColor, authHeaders,
   toast, clearToast, lock, busy, done, flash,
-  uiPrompt, uiConfirm, uiLrcConflict, inlineEdit,
+  uiPrompt, uiConfirm, uiLrcConflict, inlineEdit, audioSyncStatus,
   isBusy: () => locked,
   isToastBusy: () => toastBusy,
 };

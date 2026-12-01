@@ -8,7 +8,8 @@ export function createTransportEvents({
     togglePlayPause, syncPlayBtn, paintTransport, paintTicks, seekToClientX, closeValueMenu,
     applySpeed, openKeyPicker, openSpeedPicker, setKeyUI, setSpeedUI, stepPlaying, stepSong, toggleLineLoop,
   },
-  viewedSong, readerLines, viewMode, currentLine, waveformHasData, drawWave, done, reportClientError,
+  viewedSong, readerLines, viewMode, currentLine, waveformHasData, drawWave, done,
+  audioSyncStatus = ()=>{}, reportClientError,
   playerConfig = {}, document = globalThis.document,
   schedule = (fn, delay) => setTimeout(fn, delay),
   createInputEvent = () => new Event('input'),
@@ -84,6 +85,12 @@ function bindMainControls(){
     syncPlayBtn();
     paintTransport();
   });
+  audio.addEventListener('syncwarning', ()=>{
+    const song=playingItem();
+    if(song) reportClientError?.('audio_event_sync', `uid=${song.uid} ${audio._eventSyncError || ''}`, '', {uid:song.uid});
+    audioSyncStatus(audio.syncWarning || '播放状态暂时无法同步');
+  });
+  audio.addEventListener('syncrecovered', ()=>audioSyncStatus(''));
   ['pause','seeked','loadedmetadata'].forEach(ev=>audio.addEventListener(ev, ()=>{ if(waveformHasData() && viewMode()==='lrc') drawWave(); }));
   audio.addEventListener('play', syncPlayBtn); audio.addEventListener('pause', syncPlayBtn);
 }

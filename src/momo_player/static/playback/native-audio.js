@@ -13,6 +13,10 @@ export function createNativeAudio({
 const isSeq = n => Number.isSafeInteger(n) && n > 0;
 const isEpoch = epoch => typeof epoch === 'string' && epoch.length > 0;
 const eventKinds = new Set(['state','current','engine','ended','error']);
+const EVENT_POLL_TIMEOUT_MS = 2000;
+const EVENT_RETRY_BASE_MS = 250;
+const EVENT_RETRY_MAX_MS = 4000;
+const EVENT_WARN_AFTER_FAILURES = 3;
 
 class NativeAudioEngine {
   constructor(){
@@ -30,6 +34,7 @@ class NativeAudioEngine {
     this._abort=null;
     this._eventLoad=null; this._eventObserver=null;
     this._acceptedSeq=0; this._lastSeekAck=0;
+    this._eventSyncWarning=''; this._eventSyncError='';
     this.lastError='';
   }
   addEventListener(type, fn){ (this._handlers[type] ||= []).push(fn); }
@@ -93,9 +98,16 @@ class NativeAudioEngine {
   _now(){ return now(); }
   _stopEventObserver(){
     const observer=this._eventObserver;
+    if(this._eventSyncWarning){
+      this._eventSyncWarning=''; this._eventSyncError='';
+      this._emit('syncrecovered');
+    }
     if(!observer) return;
     this._eventObserver=null;
     cancelInterval(observer.timer);
+    if(observer.timeout) cancelTimeout(observer.timeout);
+    observer.requestId=(observer.requestId||0)+1;
+    observer.busy=false;
     try{ observer.abort?.abort(); }catch(e){}
   }
   _observeReply(action,d){
@@ -122,33 +134,56 @@ class NativeAudioEngine {
     }
     if(!isSeq(ipc.load_id)) throw new Error('原生音频 load 回执缺少媒体世代');
     this._eventLoad={epoch:ipc.epoch,id:ipc.load_id,replySeq:ipc.seq};
-    const observer={epoch:ipc.epoch,loadId:ipc.load_id,cursor:ipc.seq,lastEvent:null,abort:null};
+    this._eventSyncWarning=''; this._eventSyncError='';
+    const observer={epoch:ipc.epoch,loadId:ipc.load_id,cursor:ipc.seq,lastEvent:null,abort:null,
+      failures:0,retryAt:0,resyncAttempted:false};
     observer.timer=scheduleInterval(()=>this._pollEvents(observer),250);
     this._eventObserver=observer;
   }
   async _pollEvents(o){
-    if(this._eventObserver!==o || o.busy) return;
+    if(this._eventObserver!==o || o.busy || this._now()<o.retryAt) return;
     o.busy=true; const after=o.cursor;
+    const requestId=o.requestId=(o.requestId||0)+1;
+    let timeout=0;
+    const abort=createAbortController();
+    o.abort=abort;
     try{
-      o.abort=createAbortController();
-      const r=await this._request('events',{epoch:o.epoch,after},o.abort);
-      if(!r.ok || this._eventObserver!==o) return;
-      const d=await r.json();
-      if(this._eventObserver!==o || d?.ok!==true || typeof d.reset!=='boolean'
-        || !Array.isArray(d.events) || !Number.isSafeInteger(d.cursor) || d.cursor<0) return;
+      const request=this._request('events',{epoch:o.epoch,after},abort).then(async r=>{
+        if(!r.ok) throw Object.assign(new Error('原生音频事件通道 HTTP '+r.status), {code:'event_http'});
+        return r.json();
+      });
+      const timedOut=new Promise((_,reject)=>{
+        timeout=scheduleTimeout(()=>{
+          try{abort?.abort();}catch(e){}
+          if(this._eventObserver===o && o.requestId===requestId){
+            o.busy=false; o.abort=null; o.timeout=0;
+          }
+          reject(Object.assign(new Error('原生音频事件查询超时'), {code:'event_timeout'}));
+        },EVENT_POLL_TIMEOUT_MS);
+        o.timeout=timeout;
+      });
+      const d=await Promise.race([request,timedOut]);
+      if(this._eventObserver!==o || o.requestId!==requestId) return;
+      if(d?.ok!==true || typeof d.reset!=='boolean' || !Array.isArray(d.events)
+        || !Number.isSafeInteger(d.cursor) || d.cursor<0)
+        throw Object.assign(new Error('原生音频事件响应无效'), {code:'event_bad_response'});
       if(d.epoch!==o.epoch){
         if(d.reset){
+          this._eventPollSucceeded(o);
           this._stopEventObserver();
           await this._recover({code:'helper_dead',message:'原生音频 helper 已重启或退出'});
+          return;
         }
-        return;
+        throw Object.assign(new Error('原生音频事件世代不匹配'), {code:'event_bad_response'});
       }
+      if(d.cursor<after)
+        throw Object.assign(new Error('原生音频事件游标倒退'), {code:'event_bad_response'});
+      this._eventPollSucceeded(o);
       if(d.reset){
         o.cursor=d.cursor; o.lastEvent=null;
-        this.resync().catch(()=>{});
+        this.resync({recover:false}).catch(()=>{});
         return;
       }
-      if(d.cursor<after) return;
       let lastSeq=after;
       for(const frame of d.events){
         if(frame?.v!==1 || frame.type!=='event' || !eventKinds.has(frame.event)
@@ -161,10 +196,38 @@ class NativeAudioEngine {
           this._reduceState(frame,frame.seq,'event',frame.event);
         }
       }
-      o.cursor=d.cursor;
+      o.cursor=Math.max(o.cursor,d.cursor);
     }catch(e){
-      if(this._eventObserver===o && this._recoverable(e)) await this._recover(e);
-    }finally{ o.busy=false; o.abort=null; }
+      if(this._eventObserver===o && o.requestId===requestId) this._eventPollFailed(o,e);
+    }finally{
+      if(timeout) cancelTimeout(timeout);
+      if(this._eventObserver===o && o.requestId===requestId){
+        o.busy=false; o.abort=null; o.timeout=0;
+      }
+    }
+  }
+  _eventPollFailed(o,e){
+    o.failures++;
+    const delay=Math.min(EVENT_RETRY_MAX_MS,
+      EVENT_RETRY_BASE_MS * (2 ** Math.min(o.failures-1,5)));
+    o.retryAt=this._now()+delay;
+    if(o.failures===EVENT_WARN_AFTER_FAILURES){
+      this._eventSyncWarning='播放状态暂时无法同步';
+      this._eventSyncError=e?.message || String(e || 'event_poll_failed');
+      this._emit('syncwarning');
+      if(!o.resyncAttempted){
+        o.resyncAttempted=true;
+        this.resync().catch(()=>{});
+      }
+    }
+  }
+  _eventPollSucceeded(o){
+    const wasWarned=o.failures>=EVENT_WARN_AFTER_FAILURES;
+    o.failures=0; o.retryAt=0; o.resyncAttempted=false;
+    if(wasWarned && this._eventSyncWarning){
+      this._eventSyncWarning=''; this._eventSyncError='';
+      this._emit('syncrecovered');
+    }
   }
   _apply(d, action='status'){
     if(!d) return;
@@ -238,10 +301,12 @@ class NativeAudioEngine {
     this._rate=1; this._pitch=0; this._loop=false;
     this._loopStart=0; this._loopEnd=0;
     this._failed=false; this._recovering=false; this._recoverTries=0; this.lastError='';
+    this._eventSyncWarning=''; this._eventSyncError='';
     this._stale=false; this._resyncing=false; this._abort=null;
   }
   get duration(){ return this._duration; }
   get readyState(){ return this._ready; }
+  get syncWarning(){ return this._eventSyncWarning; }
   get paused(){ return !this._playing; }
   get ended(){ return this._ended; }
   get currentTime(){
@@ -309,7 +374,7 @@ class NativeAudioEngine {
     this._clockAt=this._now();
     this._stale=true;
   }
-  async resync(){
+  async resync({recover=true}={}){
     if(this._resyncing || !this._url) return;
     this._resyncing=true;
     this._stale=true;
@@ -325,7 +390,7 @@ class NativeAudioEngine {
       this._emit('timeupdate');
     }catch(e){
       if(seq!==this._srcSeq) return;
-      if(this._recoverable(e)) await this._recover(e);
+      if(recover && this._recoverable(e)) await this._recover(e);
       else this._stale=false;
     }finally{
       if(seq===this._srcSeq) this._resyncing=false;
