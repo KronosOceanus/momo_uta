@@ -308,14 +308,12 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
     def force_quit():
         allow_quit["value"] = True
         try:
-            from AppKit import NSApplication
-            from PyObjCTools import AppHelper
-            AppHelper.callAfter(lambda: NSApplication.sharedApplication().terminate_(None))
-        except Exception:
-            try:
-                window.destroy()
-            except Exception:
-                pass
+            # Closing the last WebView stops its Cocoa event loop and lets
+            # Python run the drain below. NSApplication.terminate_ can exit
+            # the process directly, bypassing the finally block.
+            window.destroy()
+        except Exception as e:
+            diag.log("app", f"window destruction failed: {e}")
 
     def quit_failed(message: str) -> None:
         """保存失败时把隐藏的窗口拉回来；连续失败 3 次才强制退出。"""
