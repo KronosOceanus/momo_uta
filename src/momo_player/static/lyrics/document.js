@@ -459,8 +459,8 @@ export function createLyricsDocument({
     const row = view.lines[index];
     if(!row) return null;
     const edited = {...row, rm:data.rm, ky:data.ky, ruby:data.ruby};
-    if(data.rmH) edited.rmH = data.rmH;
-    if(data.kyH) edited.kyH = data.kyH;
+    if(typeof data.rmH === 'string') edited.rmH = data.rmH;
+    if(typeof data.kyH === 'string') edited.kyH = data.kyH;
     const updated = lines().slice();
     updated[index] = readonlyCopy(edited);
     view.lines = linesSource = linesDto = Object.freeze(updated);
