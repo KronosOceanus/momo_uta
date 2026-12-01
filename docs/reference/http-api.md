@@ -159,7 +159,7 @@ entries_move 额外返回 moved：实际移动数量
 
 `match` 和 `library_rebuild` 是同步兼容动作，通过等待适配层启动或复用同一 job。`match` 需传 `uid`，正常响应继续带 `ok`、`lists`、`missing_count` 和 `auto_rebuild`。`library_rebuild` 正常响应继续带 `ok`、`library`、`missing`、`recovered`、`lists` 和 `missing_count`，离线时可能另带 `offline:true`。
 
-同步等待到期时，若任务已经进入提交且仍在执行，响应带 `{ok:true, pending:true, job_id, stage}` 和对应的歌单字段。最终重建计数随 `done` 的 job 结果返回，可以用 `GET /api/jobs/<job_id>` 查询。任务尚未进入提交时，等待到期返回 `ok:false` 和 `error_code:"timeout"`。正式页面直接提交 `match` 或 `rebuild` job，并轮询其 ID。
+任务进入不可逆提交门后会立即唤醒同步等待者；若提交仍在执行，响应带 `{ok:true, pending:true, job_id, stage}` 和对应的歌单字段，不必等满同步等待预算。最终重建计数随 `done` 的 job 结果返回，可以用 `GET /api/jobs/<job_id>` 查询。等待预算先到、任务尚未进入提交时，返回 `ok:false` 和 `error_code:"timeout"`。正式页面直接提交 `match` 或 `rebuild` job，并轮询其 ID。
 
 ### 2.2 `/api/line`
 
@@ -190,9 +190,9 @@ uid / line / start / reading
 | 成功 | `200`，`{ok:true, uid, idx, lines}`，`lines` 为行数 |
 | 提供的版本与当前文档不一致 | `409`，`{ok:false, conflict:true, version, error}` |
 | 其他业务失败 | `400`，`{ok:false, error}`，有已分类原因时可带 `error_code` |
-| 已进入提交且同步等待到期 | `200`，`{ok:true, pending:true, job_id, stage}`；用 `GET /api/jobs/<job_id>` 读取终态 |
+| 进入不可逆提交门后仍在执行 | 立即返回 `200`，`{ok:true, pending:true, job_id, stage}`，可能早于同步等待预算到期；用 `GET /api/jobs/<job_id>` 读取终态 |
 
-正式页面使用 `pick` job，必须传候选展示时捕获的歌词 `version`。旧同步接口在等待到期时可能返回 pending，不能把它当作最终成功。
+正式页面使用 `pick` job，必须传候选展示时捕获的歌词 `version`。旧同步接口一旦进入不可逆提交门即可返回 pending，可能短于完整等待预算；不能把它当作最终成功。
 
 ### 2.5 `/api/song`
 

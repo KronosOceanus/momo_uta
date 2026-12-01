@@ -33,8 +33,8 @@
 
 同步兼容入口（`/api/pick`、`/api/pl match`、`/api/pl library_rebuild`）复用 job 执行器，但只等待有限时间。
 
-- 等待到期且任务已经进入不可逆提交时，返回 `ok:true`、`pending:true`、`job_id` 和 `stage`；后台任务继续执行，调用方必须用 `GET /api/jobs/<job_id>` 读取终态。
-- 等待到期且任务尚未进入提交时，取消该 job 并返回超时错误。
+- 一旦任务进入不可逆提交门，等待者立即唤醒；若提交仍在执行，返回 `ok:true`、`pending:true`、`job_id` 和 `stage`，不必等满同步等待预算。后台任务继续执行，调用方必须用 `GET /api/jobs/<job_id>` 读取终态。
+- 若等待预算先到、任务尚未进入提交，取消该 job 并返回超时错误。
 - pending 不是最终成功；最终计数、歌词行数或版本冲突以 job 终态为准。
 
 ## 结果与错误
