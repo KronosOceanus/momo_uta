@@ -114,13 +114,14 @@ def ensure(uid: str, audio: str, *, begin_commit=None) -> dict:
     ``begin_commit`` is bound only when this call creates a new ticket; it is
     called by that worker under the VOC lock immediately before cache publish.
     Existing shared tickets retain their original callback. Cached completions
-    do not invoke it.
+    do not invoke it. A canceling run returns status only: retry ensure() once
+    the old run and its cleanup have finished, without joining its ticket.
     """
     uid = str(uid)
     with _lock:
         current = _states.get(uid)
         if current and current._state["state"] in _ACTIVE:
-            return _snapshot(current, uid, include_ticket=True)
+            return _snapshot(current, uid, include_ticket=current._state["state"] != "canceling")
         cached = meta(uid)
         if cached:
             _touch(uid, cached)

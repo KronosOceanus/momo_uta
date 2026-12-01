@@ -25,7 +25,7 @@ MAX_DONE = int(JOB["keep_done"])
 
 
 class Busy(RuntimeError):
-    """活动任务已达到上限。"""
+    """活动任务已达到上限，或同键任务仍在取消。"""
 
 
 class JobError(RuntimeError):
@@ -80,16 +80,20 @@ def wait(job_id: str, timeout: float, *, committing_ok=False) -> dict | None:
     return None
 
 
-def start(kind: str, key, runner, cancel=None, max_active=None, *, dedupe=True) -> dict:
-    """启动后台任务；默认原子复用同 kind+key 的 queued/running 任务。"""
+def start(kind: str, key, runner, cancel=None, max_active=None, *, dedupe=True,
+          block_canceling=False) -> dict:
+    """默认复用同键活动任务；可选择在同键任务取消完毕前拒绝重试。"""
     job_id = uuid.uuid4().hex
     key = str(key)
     now = time.time()
     with _lock:
-        if dedupe:
+        if dedupe or block_canceling:
             for job in _jobs.values():
-                if job["kind"] == kind and str(job["key"]) == key \
-                        and job["state"] in ("queued", "running"):
+                if job["kind"] != kind or str(job["key"]) != key:
+                    continue
+                if block_canceling and job["state"] == "canceling":
+                    raise Busy("同一任务正在取消，请稍后再试")
+                if dedupe and job["state"] in ("queued", "running"):
                     return _copy(job)
         if max_active is not None:
             active = sum(1 for job in _jobs.values()
@@ -161,7 +165,11 @@ def begin_commit(deadline: float, stage: str = "committing", *, job_id=None) -> 
     job_id = job_id or _local.job_id
     with _lock:
         job = _jobs[job_id]
-        checkpoint(deadline)
+        # The commit can run on a different worker thread from the job runner.
+        if job["_cancel_requested"]:
+            raise JobError("canceled", "已取消")
+        if time.monotonic() >= deadline:
+            raise JobError("timeout", "任务执行超时")
         job.update(_committing=True, committing=True, stage=stage, updated=time.time())
         _finished.notify_all()
 

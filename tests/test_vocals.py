@@ -111,8 +111,12 @@ class TestVocalCancel(unittest.TestCase):
                 release_process.set()
                 self.assertTrue(cleanup_started.wait(1))
                 self.assertEqual(vocals_mod.status("uid")["state"], "canceling")
-                # ensure joins the canceling generation, not a retry.
-                self.assertIs(vocals_mod.ensure("uid", "audio")["ticket"], ticket)
+                # No widening of the queue and no sharing the canceled generation.
+                retry = vocals_mod.ensure("uid", "audio")
+                self.assertEqual(retry["state"], "canceling")
+                self.assertNotIn("ticket", retry)
+                self.assertIs(states["uid"], ticket)
+                self.assertTrue(q.empty())
                 release_cleanup.set()
                 deadline = __import__("time").time() + 2
                 while vocals_mod.status("uid")["state"] == "canceling" and __import__("time").time() < deadline:
