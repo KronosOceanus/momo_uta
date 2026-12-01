@@ -37,6 +37,24 @@ def _bundle_path() -> None:
         os.environ["PATH"] = str(b) + os.pathsep + os.environ.get("PATH", "")
 
 
+def _wait_for_shutdown(window, attempt: int, timeout: float = 5.0) -> bool | None:
+    """等完整的 JS Promise 回调返回后再允许销毁窗口。"""
+    completed = threading.Event()
+    result = {"ok": False}
+
+    def callback(value):
+        result["ok"] = value is True
+        completed.set()
+
+    try:
+        window.evaluate_js(momo_app_call("prepareShutdown", attempt), callback=callback)
+    except Exception:
+        return None
+    if not completed.wait(timeout):
+        return None
+    return result["ok"]
+
+
 def _run_demucs() -> None:
     """full 包内 demucs 子进程入口，不启动窗口。"""
     import importlib
@@ -129,7 +147,6 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
     port = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-    shutdown_done = threading.Event()
     shutdown_lock = threading.Lock()
     shutdown = {"attempt": 0, "pending": False, "ok": False}
 
@@ -141,8 +158,6 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
                 if not shutdown["pending"] or attempt != shutdown["attempt"]:
                     return {"ok": False}
                 shutdown["ok"] = ok is True
-                shutdown["pending"] = False
-                shutdown_done.set()
                 return {"ok": True}
 
 
@@ -343,26 +358,25 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
             return False
         quitting["value"] = True
         with shutdown_lock:
-            shutdown_done.clear()
             attempt = shutdown["attempt"] + 1
             shutdown.update(attempt=attempt, pending=True, ok=False)
 
         def run():
-            try:
-                window.evaluate_js(momo_app_call("prepareShutdown", attempt))
-            except Exception:
-                pass
-            ready = shutdown_done.wait(5)
+            ok = _wait_for_shutdown(window, attempt)
             with shutdown_lock:
                 shutdown["pending"] = False
-                ok = shutdown["ok"]
-            if not ready:
-                quit_failed("保存超时，已取消退出")
+                shutdown["ok"] = ok
+            if ok is None:
+                # The JS API thread may still be waiting for its return-value
+                # callback. Keep the window alive and let quit be retried.
+                quit_failed("退出握手超时，已取消退出")
                 return
             if not ok:
                 quit_failed("保存失败，已取消退出")
                 return
             quit_failures["value"] = 0
+            # _wait_for_shutdown returns only after pywebview has delivered
+            # shutdown_ready's return value back to this JS Promise.
             force_quit()
 
         threading.Thread(target=run, daemon=True, name="quit-save").start()
