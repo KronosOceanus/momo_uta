@@ -73,8 +73,14 @@ class TestCacheRefresh(unittest.TestCase):
             self.assertEqual(CACHE["3"]["title"], "X - B")
 
     def test_full_refresh_rebuilds(self):
-        with patch.object(LIB, "scan_library", return_value=[item("u3", "C")]):
-            n = LIB.refresh()
+        with tempfile.TemporaryDirectory() as tmp:
+            audio = Path(tmp) / "c.mp3"
+            audio.touch()
+            with patch.object(LIB, "music_dirs", return_value=[audio.parent]), \
+                 patch.object(LIB, "load_imports", return_value=[]), \
+                 patch.object(LIB, "LI"), patch.object(LIB, "FP"), \
+                 patch.object(LIB, "_entry", return_value=dict(item("u3", "C"), file=str(audio))):
+                n = LIB.refresh()
         self.assertEqual(n, 1)
         self.assertEqual(list(CACHE), ["0"])
         self.assertEqual(CACHE["0"]["title"], "C")
