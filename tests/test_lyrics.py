@@ -10,6 +10,17 @@ from momo_player.core import lyrics as L  # noqa: E402
 
 
 
+class TestArtistFormat(unittest.TestCase):
+    def test_comma_spacing_is_canonical_for_display_and_cache_key(self):
+        from momo_player.core import lyrics_cache as LC
+        canonical = "MC 몽,白智英"
+        for artist in (canonical, "MC 몽, 白智英", "MC 몽 ， 白智英"):
+            with self.subTest(artist=artist):
+                self.assertEqual(L.format_artist(artist), canonical)
+                self.assertEqual(L.split_name(f"{artist} - New York"), (canonical, "New York"))
+                self.assertEqual(LC._key("New York", artist), "1231e5afcb0431be")
+
+
 class TestTimedLyrics(unittest.TestCase):
     def test_multiline_regex(self):
         self.assertTrue(L.has_timed("[00:00.000] a\n[00:12.212] b\n"))
@@ -36,12 +47,12 @@ class TestSearchUsesPayload(unittest.TestCase):
         from momo_player.core import lyrics_fetch as LF
         payload = {"result": {"songs": [{
             "id": 94214994, "name": "群青",
-            "artists": [{"name": "YOASOBI"}], "duration": 248444,
+            "artists": [{"name": "MC 몽"}, {"name": "白智英"}], "duration": 248444,
             "album": {"name": "群青"}}]}}
         with patch.object(LF, "_get", return_value=json.dumps(payload)) as get:
             out = LF.search_candidates("群青", "YOASOBI", limit=1)
         self.assertEqual(out[0]["id"], 94214994)
-        self.assertEqual(out[0]["artist"], "YOASOBI")
+        self.assertEqual(out[0]["artist"], "MC 몽,白智英")
         self.assertEqual(out[0]["duration"], 248.4)
         self.assertFalse(any("song/detail" in c.args[0] for c in get.call_args_list))
 

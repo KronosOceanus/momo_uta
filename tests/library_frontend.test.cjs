@@ -77,8 +77,15 @@ function fakeLibraryDom() {
         const id = section.slice(0, section.indexOf('"'));
         const playlist = Object.assign(element(), {className: 'pl', dataset: {id}});
         playlist.appendChild(Object.assign(element(), {className: 'plh'}));
-        for (const [, u] of section.matchAll(/<div class="it(?: picked)?"[^>]* data-u="([^"]*)"/g)) {
-          playlist.appendChild(Object.assign(element(), {className: 'it', dataset: {u}}));
+        const rowStarts = [...section.matchAll(/<div class="it(?: picked)?"[^>]*>/g)].map(match => match.index);
+        for (const [index, start] of rowStarts.entries()) {
+          const rowHtml = section.slice(start, rowStarts[index + 1] ?? section.length);
+          const u = rowHtml.match(/data-u="([^"]*)"/)?.[1];
+          const hl = rowHtml.match(/data-hl="([^"]*)"/)?.[1];
+          const row = Object.assign(element(), {className: 'it', dataset: {u, hl}, badge: rowHtml.includes('class="noly"')});
+          row.querySelector = selector => selector === '.noly' && row.badge
+            ? {remove: () => { row.badge = false; }} : null;
+          playlist.appendChild(row);
         }
         playlists.set(id, playlist);
       }
@@ -98,6 +105,7 @@ async function setup(lists, {viewed = null, playing = null, query = ''} = {}) {
   const dom = fakeLibraryDom();
   const context = vm.createContext({
     document: dom.document, window: {...events(), innerWidth: 1024, innerHeight: 768},
+    setTimeout: fn => { fn(); return 1; }, clearTimeout() {},
   });
   const [{createLibrary}, {createLibraryView}, {createUi}] = await Promise.all([
     loadModule(context, 'library.js'), loadModule(context, 'library-view.js'), loadModule(context, 'ui.js'),
@@ -131,6 +139,8 @@ async function setup(lists, {viewed = null, playing = null, query = ''} = {}) {
   return {
     ...dom, state, calls, messages, clicksBeforeMount,
     move: uids => view.moveSongs('a', uids, lists[1]),
+    syncLyricMark: (uid, has) => view.syncLyricMark(uid, has),
+    redraw: () => dom.search.emit('input', dom.search),
     respond: result => respond(result),
   };
 }
@@ -148,6 +158,20 @@ test('the library owner loads without a DOM and keeps its playlist data read-onl
   assert.equal(library.findSong('u2').title, 'u2');
   const groups = library.playlists();
   assert.ok([groups, groups[0], groups[0].items, groups[0].items[0]].every(Object.isFrozen));
+});
+
+test('lyric availability survives playlist redraws in every playlist copy', async () => {
+  const shared = {...song('u1'), has_lyric: false};
+  const p = await setup(playlists([shared], [{...shared}]));
+  assert.equal(p.row('a', 'u1').badge, true);
+  assert.equal(p.row('b', 'u1').badge, true);
+
+  p.syncLyricMark('u1', true);
+  assert.equal(p.row('a', 'u1').badge, false);
+  assert.equal(p.row('b', 'u1').badge, false);
+  p.redraw();
+  assert.equal(p.row('a', 'u1').badge, false);
+  assert.equal(p.row('b', 'u1').badge, false);
 });
 
 test('the library view only registers listeners when mounted, at most once', async () => {

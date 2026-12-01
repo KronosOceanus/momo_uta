@@ -93,9 +93,14 @@ def accept_candidate(c: dict, title: str, artist: str, duration: float,
     return True
 
 
+def format_artist(artist: str) -> str:
+    """统一歌手分隔逗号，保留名字内部的空格。"""
+    return re.sub(r"\s*[,，]\s*", ",", artist or "")
+
+
 def clean_artist(a: str) -> str:
     """"甲,乙,甲乙" 这种重复拼接的歌手名压成 "甲,乙"。"""
-    parts = [x.strip() for x in re.split(r"[,、/&]", a or "") if x.strip()]
+    parts = [x.strip() for x in re.split(r"[,、/&]", format_artist(a)) if x.strip()]
     out: list[str] = []
     for x in parts:
         if x in out:

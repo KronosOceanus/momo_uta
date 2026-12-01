@@ -46,6 +46,7 @@ const library = createLibrary({
 });
 const libraryView = createLibraryView({
   playlists: library.playlists, subscribeLists: library.subscribeLists,
+  setSongHasLyric: library.setSongHasLyric,
   isOpen: library.isOpen, toggleOpen: library.toggleOpen,
   isSelected: library.isSelected, setAnchor: library.setAnchor, ensureSelected: library.ensureSelected,
   toggleSelected: library.toggleSelected, selectRange: library.selectRange,

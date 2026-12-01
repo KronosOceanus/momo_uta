@@ -1,7 +1,8 @@
 // Playlist rendering and page-lifetime event handlers.
 export function createLibraryView({
-  playlists, subscribeLists, isOpen, toggleOpen, isSelected, setAnchor, ensureSelected, toggleSelected,
-  selectRange, clearSelection, removeSelected, updatePlaylist, applyLists, refresh,
+  playlists, subscribeLists, setSongHasLyric, isOpen, toggleOpen,
+  isSelected, setAnchor, ensureSelected, toggleSelected, selectRange, clearSelection,
+  removeSelected, updatePlaylist, applyLists, refresh,
   esc, prompt, confirm, busy, done, flash,
   playingUid, viewedUid, loadSong, pickImportPaths,
 }) {
@@ -57,6 +58,7 @@ function markViewing(){
 }
 
 function syncLyricMark(uid, has){
+  setSongHasLyric?.(uid, has);
   document.querySelectorAll('.it').forEach(el=>{ if(el.dataset.u!==String(uid)) return;
     el.dataset.hl = has ? '1' : '0';
     const old = el.querySelector('.noly');

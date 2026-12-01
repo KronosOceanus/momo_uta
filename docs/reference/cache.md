@@ -55,7 +55,9 @@ data/cache/lyrics/<md5(title|artist)>.json
 ```
 
 ```text
-键：NFKC(title)|NFKC(artist) → md5 16 位
+键输入：查询用的歌名和歌手，先做 NFKC 和小写转换。
+歌手分隔逗号两侧不带空格，姓名内部空格保留。
+将歌名和歌手用 | 拼接，取 MD5 的前 16 位。
 内容：source / lrc / tlyric / lang / kana_ratio
 失败：{miss:true, reason}
 ```

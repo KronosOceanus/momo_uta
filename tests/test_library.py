@@ -103,6 +103,21 @@ class TestLibrary(unittest.TestCase):
         self.assertTrue(target)
         self.assertTrue(target[0]["has_lyric"])
 
+    def test_display_artist_format_keeps_query_cache_identity(self):
+        audio = self.dir / "MC 몽, 白智英 - New York.mp3"
+        audio.write_bytes(b"x")
+        cache = LIB.LY.cache_path("New York", "MC 몽,白智英")
+        cache.write_text(json.dumps({
+            "lrc": "[00:01.00]one\n[00:02.00]two\n[00:03.00]three",
+            "name": "New York (平台歌名)", "artist": "MC 몽, 白智英",
+        }), encoding="utf-8")
+        for _ in range(2):
+            rows = LIB.scan_library(self.dir)
+            row = next(row for row in rows if row["file"] == str(audio))
+            self.assertEqual(row["artist"], "MC 몽,白智英")
+            self.assertEqual(row["title"], "New York (平台歌名)")
+            self.assertTrue(row["has_lyric"])
+
     def test_metadata_only_v2_blocks_cache(self):
         audio = self.dir / "歌手A - 曲A.mp3"
         self._write_hit("曲A", "歌手A")
