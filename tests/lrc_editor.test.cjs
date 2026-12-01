@@ -12,7 +12,7 @@ function deferred() {
   return {promise, resolve};
 }
 
-async function player(checkBridge) {
+async function player(checkBridge, nativeState = () => ({})) {
   const elements = new Map();
   const classes = {add() {}, remove() {}, toggle() {}};
   const handlers = new Map();
@@ -64,7 +64,7 @@ async function player(checkBridge) {
         return Promise.resolve({ok: true,
           json: async () => ({ok: true, ipc, state: 'paused',
             current: body.action === 'seek' ? (body.seconds || 0) : 0,
-            duration: 10, volume: 1, rate: 1, pitch: 0, loop: false, ended: false})});
+            duration: 10, volume: 1, rate: 1, pitch: 0, loop: false, ended: false, ...nativeState(body)})});
       }
       // 播放引擎预载 / 人声状态请求不参与断言（测试环境没有这些后端）
       if (path.startsWith('/audio/')) return Promise.resolve({ok: false, status: 404,
@@ -136,7 +136,7 @@ async function player(checkBridge) {
     './playback/player.js': {...playback, createPlayer(ports) {
       const player = playback.createPlayer({...ports, playing: playingState});
       exposed(player, ['idxAt', 'navItems', 'nextIdx', 'setPlayMode', 'cyclePlayMode', 'stepSong',
-        'takeShuffleUid', 'playTarget', 'syncNativeLoop', 'setSpeedUI']);
+        'takeShuffleUid', 'playTarget', 'syncNativeLoop', 'setSpeedUI', 'selectLine']);
       exposed(playback, ['SPEED_VALUES', 'speedLabel']);
       return player;
     }},
@@ -416,6 +416,46 @@ for (const time of [1, 5]) {
     }
   });
 }
+
+test('resuming at a paused lyric jump keeps both highlights until the next lyric', async () => {
+  let position = 1;
+  let state = 'paused';
+  const p = await player(undefined, ({action, seconds}) => {
+    if (action === 'seek') position = seconds;
+    if (action === 'play') state = 'playing';
+    if (action === 'pause') state = 'paused';
+    return {current:position, state};
+  });
+  const lyrics = [0, 1, 2].map(i => playbackRow(i));
+  const reading = [0, 1, 2].map(i => playbackRow(i));
+  p.document.querySelectorAll = selector => selector === '.ln' ? lyrics : [];
+  p.document.getElementById('rmcol').querySelectorAll = () => reading;
+  p.run(`globalThis.performance={now:()=>1000};
+    viewed.mode='normal'; playing.uid='u0'; audio.src='/audio/u0';
+    viewed.lines=[{t:1,ruby:'previous'}, {t:2.123,ruby:'target'}, {t:3,ruby:'next'}]`);
+  await p.run('controller.play()');
+  assert.equal(p.run('viewed.current'), 0);
+  await p.run('controller.pause()');
+  p.run('selectLine(1)');
+  await nextTurn();
+  assert.equal(p.run('viewed.current'), 1);
+  assert.equal(position, 2.123);
+
+  p.document.getElementById('play2').onclick();
+  await nextTurn();
+  assert.equal(p.run('audio.paused'), false);
+  assert.equal(p.run('viewed.current'), 1);
+  position = 2.999;
+  await p.run('controller.resync()');
+  assert.equal(p.run('viewed.current'), 1);
+  position = 3;
+  await p.run('controller.resync()');
+  assert.equal(p.run('viewed.current'), 2);
+  for (const rows of [lyrics, reading]) {
+    assert.deepEqual(rows.map(row => row.active.has('on')), [false, false, true]);
+    assert.deepEqual(rows[0].scrolls, ['center']); // The previous line was only highlighted before the jump.
+  }
+});
 
 test('entering the intro clears both reader highlights and resets scroll once', async () => {
   const p = await player();
