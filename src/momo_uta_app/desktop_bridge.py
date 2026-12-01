@@ -22,11 +22,15 @@ def momo_app_call(method: str, *args: object) -> str:
         if len(args) != 1 or type(args[0]) is not int:
             raise ValueError("prepareShutdown requires a quit attempt number")
         attempt = args[0]
-        # evaluate_js has no Promise dependency. Even a missing facade reports false.
-        return ("void (async () => { let ok = false; "
-                "try { ok = (await window.MomoApp?.prepareShutdown?.()) === true; } catch {} "
-                f"try {{ await window.pywebview?.api?.shutdown_ready?.(ok,{attempt}); }} catch {{}} "
-                "})()")
+        # Resolve only after the Python callback has returned its result. The
+        # caller waits for evaluate_js's Promise result before closing WebView.
+        return ("(async function () { var ok = false; var ready = false; var reply; "
+                "try { if (window.MomoApp && window.MomoApp.prepareShutdown) "
+                "ok = (await window.MomoApp.prepareShutdown()) === true; } catch (e) {} "
+                f"try {{ var api = window.pywebview && window.pywebview.api; "
+                f"if (api && api.shutdown_ready) reply = await api.shutdown_ready(ok,{attempt}); "
+                "ready = !!reply && reply.ok === true; } catch (e) {} "
+                "return ok && ready; })()")
     if method == "done":
         if len(args) != 1 or not isinstance(args[0], str):
             raise ValueError("done requires one message string")

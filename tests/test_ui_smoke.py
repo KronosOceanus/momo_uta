@@ -65,6 +65,7 @@ class TestUiSmoke(unittest.TestCase):
         class DesktopBridge:
             def shutdown_ready(self, ok, attempt):
                 out["shutdown_ready"] = (ok, attempt)
+                return {"ok": True}
 
         def worker(window):
             window.evaluate_js("window.__err=[];"
@@ -74,8 +75,14 @@ class TestUiSmoke(unittest.TestCase):
             self._wait_js(window, "typeof window.pywebview?.api?.shutdown_ready === 'function'")
             for fn in actions:
                 fn(window)
-            window.evaluate_js(momo_app_call("prepareShutdown", 1))
+            eval_done = threading.Event()
+            window.evaluate_js(
+                momo_app_call("prepareShutdown", 1),
+                callback=lambda value: (out.update(prepare_result=value), eval_done.set()),
+            )
             self._wait_js(window, "true", ready=lambda: "shutdown_ready" in out)
+            if not eval_done.wait(5):
+                raise AssertionError("prepareShutdown Promise callback did not return")
             out["err"] = window.evaluate_js("(__err||[]).join(' | ')")
 
         window = webview.create_window(
