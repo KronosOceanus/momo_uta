@@ -159,7 +159,6 @@ def _rows_payload(item: dict, idx, uid, doc: dict, base: dict | None = None) -> 
         fields.update({"t": row.get("t"), "text": text, "raw": text,
                        "lid": row.get("lid"), "trans": row.get("trans") or ""})
         lines.append(fields)
-    item["has_lyric"] = bool(lines)
     # V2 文档即使只有 metadata/blank 也算“明确无歌词”，不再懒匹配；
     # plain/cache 没有可播放行时仍应 pending。
     has_doc = bool(doc.get("exists")) and doc.get("kind") == "nhlrc"
@@ -179,7 +178,6 @@ def song_payload(ref, _item=None) -> dict:
         raise KeyError(doc.get("error") or "没有歌词")
     base = _payload_base(item, idx, uid, doc)
     if doc.get("disabled"):
-        item["has_lyric"] = False
         return {**base, "pending": False, "disabled": True,
                 "lines": [], "nhlrc": False}
     payload = _rows_payload(item, idx, uid, doc, base)
@@ -382,7 +380,7 @@ def lazy_match(item: dict, *, deadline=None, cancel_event=None, checkpoint=None,
     if LRC.load_rows(item["file"], item.get("uid"), item.get("title"), item.get("artist", "")).get("disabled"):
         if begin_commit:
             begin_commit()
-        item["match_status"] = "disabled"
+        LIB.set_match_status(item.get("uid"), "disabled")
         return "disabled"
     artist, title = LY.split_name(item["stem"])
     duration = LY.audio_duration(item["file"])
@@ -395,10 +393,7 @@ def lazy_match(item: dict, *, deadline=None, cancel_event=None, checkpoint=None,
         if begin_commit:
             raise JOBS.JobError("network_error", "网络请求失败，请稍后重试")
     LIB.refresh(item.get("uid"), flush=False)
-    fresh = LIB.resolve(item.get("uid"))
-    if fresh:
-        fresh["match_status"] = status
-    item["match_status"] = status
+    LIB.set_match_status(item.get("uid"), status)
     return status
 
 

@@ -69,7 +69,7 @@ class TestRebuildRace(unittest.TestCase):
             LIB.save_import(str(imported), imported.stem, "")
             item, = LIB.add_paths([imported])
             imported_uid = item["uid"]
-            self.assertIs(LIB.resolve(imported_uid), item)
+            self.assertEqual(LIB.resolve(imported_uid), item)
             self.assertEqual(LIB.PL.add(LIB.PL.DEFAULT_ID, [imported_uid]), 1)
 
         result = self.rebuild_with_interleave(import_into_playlist)
@@ -98,8 +98,16 @@ class TestRebuildRace(unittest.TestCase):
         result = self.rebuild_with_interleave(register_existing)
 
         self.assertEqual(result["library"], 1)
-        self.assertIs(LIB.resolve(item["uid"]), item)
+        self.assertEqual(LIB.resolve(item["uid"]), item)
         self.assert_index_uid(audio, item["uid"])
+
+    def test_match_status_update_survives_scan_publication(self):
+        audio = self.audio(self.music, "existing", b"audio")
+        item, = LIB.add_paths([audio])
+        uid = item["uid"]
+        self.rebuild_with_interleave(lambda: LIB.set_match_status(uid, "no_match"))
+        self.assertEqual(LIB.resolve(uid)["match_status"], "no_match")
+        self.assertNotIn("match_status", item)
 
     def test_refresh_after_traversal_keeps_new_uid_and_removal(self):
         replaced = self.audio(self.music, "replaced", b"old audio")
