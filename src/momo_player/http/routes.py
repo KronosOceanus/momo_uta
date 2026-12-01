@@ -256,7 +256,7 @@ class H(BaseHTTPRequestHandler):
                           "start": self._is_int, "reading": str,
                           "lid": (str, type(None)), "version": (str, type(None))},
             "/api/rematch": {"uid": str, "duration": self._is_num},
-            "/api/pick": {"uid": str, "id": (str, int)},
+            "/api/pick": {"uid": str, "id": lambda v: isinstance(v, str) or self._is_int(v)},
             "/api/import/one": {"paths": self._is_str_list,
                                 "list": (str, type(None)),
                                 "with_lrc": bool},
@@ -523,8 +523,11 @@ class H(BaseHTTPRequestHandler):
         return self._json(SVC_SONG.rematch(req.get("uid"), req.get("duration")))
 
     def _post_pick(self, req):
-        r = SVC_JOBS.wait_legacy("pick", req.get("uid"),
-                                 candidate_id=req.get("id"), version=req.get("version"))
+        try:
+            r = SVC_JOBS.wait_legacy("pick", req.get("uid"),
+                                     candidate_id=req.get("id"), version=req.get("version"))
+        except ValueError as e:
+            return self._json({"ok": False, "error": str(e)}, 400)
         code = 200 if r.get("ok") else (409 if r.get("conflict") else 400)
         return self._json(r, code)
 
