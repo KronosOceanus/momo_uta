@@ -28,6 +28,8 @@ HTTP = CFG.get("http") or {}
 MAX_BODY = int(HTTP.get("max_body_bytes", 2 * 1024 * 1024) or 2 * 1024 * 1024)
 MAX_CONCURRENT = max(1, int(HTTP.get("max_concurrent", 8) or 8))
 _SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT)
+# Legacy searches wait on external I/O; reserve the general pool for other APIs.
+_LEGACY_REMATCH_SLOTS = threading.BoundedSemaphore(1)
 
 
 class H(BaseHTTPRequestHandler):
@@ -296,11 +298,13 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         started=time.perf_counter()
-        if not _SLOTS.acquire(blocking=False):
+        path = urllib.parse.urlparse(self.path).path
+        slots = _LEGACY_REMATCH_SLOTS if path == "/api/rematch" else _SLOTS
+        if not slots.acquire(blocking=False):
             self._slow_http("POST", started)
             return self._json({"ok": False, "error": "busy"}, 503)
         try:
-            return self._do_POST_inner()
+            return self._do_POST_inner(path)
         except Exception as e:
             diag.exception("http", e, method="POST", path=self.path)
             try:
@@ -308,11 +312,10 @@ class H(BaseHTTPRequestHandler):
             except Exception:
                 return None
         finally:
-            _SLOTS.release()
+            slots.release()
             self._slow_http("POST", started)
 
-    def _do_POST_inner(self):
-        p = urllib.parse.urlparse(self.path).path
+    def _do_POST_inner(self, p):
         if not self._guard(True):
             return
         ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()

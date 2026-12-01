@@ -20,6 +20,7 @@ from momo_player.core import lrc_files as LRC
 from momo_player.core import lyrics_cache as LC
 from momo_player.core import lyrics_fetch as LF
 from momo_player.core import waveform as WAVE
+from momo_player.http import routes as HTTP
 from momo_player.http.routes import TOKEN
 from momo_player.http.server import make_server
 from momo_player.service import jobs as SERVICE
@@ -372,6 +373,33 @@ class TestAsyncJobsHttp(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(result, {"ok": True, "stem": self.audio.stem,
                                   "candidates": [], "status": "network_error"})
+
+    def test_legacy_rematch_wait_does_not_consume_general_http_slot(self):
+        self.enterContext(patch.object(HTTP, "_SLOTS", threading.BoundedSemaphore(1)))
+        pause = Pause()
+        result = []
+
+        def search(*args, **kwargs):
+            pause.block()
+            return {"stem": self.audio.stem, "candidates": [], "status": "no_match"}
+
+        self.enterContext(patch.object(SONG, "search_manual_candidates", side_effect=search))
+        self.enterContext(patch.object(HTTP.SVC_AUDIO, "action", return_value={"ok": True}))
+        req = {"uid": self.uid}
+        thread = threading.Thread(target=lambda: result.append(self.api_response("/api/rematch", req)),
+                                  daemon=True)
+        thread.start()
+        try:
+            self.assertTrue(pause.entered.wait(WAIT))
+            self.assertEqual(self.api_response("/api/rematch", req)[0], 503)
+            self.assertEqual(self.api_response("/api/native_audio", {"action": "events"})[0], 200)
+            self.assertEqual(self.api_response("/api/jobs/active")[0], 200)
+        finally:
+            pause.release.set()
+            thread.join(WAIT)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0][0], 200)
+        self.assertEqual(self.api_response("/api/rematch", req)[0], 200)
 
     def test_legacy_pick_endpoint_rejects_invalid_input_with_http_400(self):
         fields = self.prepare_pick()
