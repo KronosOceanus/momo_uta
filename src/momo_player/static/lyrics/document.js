@@ -154,11 +154,10 @@ export function createLyricsDocument({
       }
       clearLyrics();
       busy('匹配歌词中…');
-      let refreshed = null, jobId = null, matchError = null;
+      let refreshed;
       try{
         const job = await api('/api/jobs', {kind:'match', uid:data.uid});
-        jobId = job.id;
-        const st = await waitJob(jobId, null, {isCurrent: () => isLoadCurrent(request)});
+        const st = await waitJob(job.id, null, {isCurrent: () => isLoadCurrent(request)});
         if(!isLoadCurrent(request)) return false;
         if(st.state==='failed' || st.state==='canceled')
           throw new Error(st.error || (st.state==='canceled' ? '匹配已取消' : '匹配失败'));
@@ -167,12 +166,8 @@ export function createLyricsDocument({
         if(!refreshed.pending) return switchViewedSong(data.uid, false, nextMode); // 只刷新歌词，不重绑音频
       }catch(e){
         if(!isLoadCurrent(request)) return false;
-        matchError = e;
-        try{ if(jobId) await api('/api/jobs/'+encodeURIComponent(jobId)+'/cancel', {}); }catch(_){}
-      }
-      if(!isLoadCurrent(request)) return false;
-      if(matchError){
-        const status = matchError.message==='timeout' ? 'timeout' : 'error';
+        // A match job is shared by UID; this view can stop waiting without canceling it.
+        const status = e.message==='timeout' ? 'timeout' : 'error';
         dispatch({type:'MATCH_FAILED', idx:data.uid, request, error:status});
         syncModes();
         clearLyrics();
