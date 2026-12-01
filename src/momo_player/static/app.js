@@ -54,7 +54,7 @@ const libraryView = createLibraryView({
   esc: ui.esc, prompt: ui.uiPrompt, confirm: ui.uiConfirm, busy: ui.busy,
   done: ui.done, flash: ui.flash,
   playingUid: () => player.playingUid(), viewedUid: () => lyrics.song()?.uid,
-  loadSong: (...args) => viewWorkflows.switchViewedSong(...args),
+  loadSong: (ref, autoplay) => viewWorkflows.switchViewedSong(ref, autoplay, undefined, {explicitView:true}),
   pickImportPaths: () => {
     const desktop = desktopApi();
     return desktop?.pick_any ? Promise.resolve(desktop.pick_any()) : undefined;
@@ -178,15 +178,26 @@ const player = createPlayer({
 });
 const transport = createTransportEvents({
   audio, controller, player, viewedSong: lyrics.song, readerLines: lyrics.lines,
-  viewMode: lyrics.mode, currentLine: lyrics.current,
+  viewMode: lyrics.mode, currentLine: lyrics.current, resetReaderScroll: reader.resetScroll,
   waveformHasData: waveform.hasData, drawWave: waveform.draw, done: ui.done,
   audioSyncStatus: ui.audioSyncStatus, reportClientError, playerConfig,
 });
 const viewWorkflows = createViewWorkflows({
   session, viewMode: lyrics.mode, viewedSong: lyrics.song, isReplacing: editor.isReplacing,
-  beforeLeave: editor.beforeLeave, finishLeave: editor.finishLeave, clearToast: ui.clearToast,
-  loadDocument: lyrics.loadDocument, playingUid: player.playingUid,
-  loadSource: player.loadSource, playFromStart: player.playFromStart, confirm: ui.uiConfirm,
+  beforeLeave: editor.beforeLeave, finishLeave: editor.finishLeave, selectedEditorLid: editor.selectedLid,
+  clearToast: ui.clearToast, loadDocument: lyrics.loadDocument, playingUid: player.playingUid,
+  loadSource: player.loadSource, playFromStart: player.playFromStart, resetReaderScroll: reader.resetScroll,
+  syncReaderToPlayback: () => {
+    const index = player.idxAt(controller.currentSongTime());
+    if (index >= 0) player.highlight(index);
+    else reader.resetScroll();
+  },
+  syncReaderToSelection: lid => {
+    const index = lid ? lyrics.lines().findIndex(line => line.lid === lid) : -1;
+    if (index >= 0) player.highlight(index);
+    else reader.resetScroll();
+  },
+  confirm: ui.uiConfirm,
   api, done: ui.done, flash: ui.flash, refreshLibrary: library.refresh,
   setVersion: lyrics.setVersion, cancelRematch: lyrics.cancelRematch,
   syncModes: () => editor.syncModes(),

@@ -16,11 +16,13 @@ async function player(checkBridge) {
   const elements = new Map();
   const classes = {add() {}, remove() {}, toggle() {}};
   const handlers = new Map();
+  const playlistHandlers = new Map();
   const window = new EventTarget();
   const document = {
     getElementById(id) {
       if (!elements.has(id)) elements.set(id, {
-        addEventListener() {}, getContext() {}, querySelectorAll: () => [],
+        addEventListener(type, handler) { if (id === 'list') playlistHandlers.set(type, handler); },
+        getContext() {}, querySelectorAll: () => [],
         appendChild() {}, dispatchEvent(ev) {
           const fn = this['on' + ev.type];
           if (typeof fn === 'function') fn({target: this, type: ev.type});
@@ -174,7 +176,18 @@ async function player(checkBridge) {
   run(`viewed.song={idx:'0',uid:'u0'}; viewed.mode='lrc'; draft.rows=[{t:1,text:'original'}];`);
   const edit = text => run(`draft.rows[0].text=${JSON.stringify(text)}; markDirty()`);
   const dispatch = (type, event) => handlers.get(type).forEach(handler => handler(event));
-  return {calls, requests, run, edit, dispatch, document};
+  const clickSong = uid => playlistHandlers.get('click')({target:{closest(selector) {
+    if(selector === '.it') return {dataset:{u:uid}, closest:() => ({dataset:{id:'list'}})};
+    return null;
+  }}});
+  const lyr = document.getElementById('lyr');
+  const rmcol = document.getElementById('rmcol');
+  const side = rmcol.parentElement = {scrollTop:0};
+  const scroll = {
+    set(left = 320, right = 480) { lyr.scrollTop = left; side.scrollTop = right; },
+    get() { return [lyr.scrollTop, side.scrollTop]; },
+  };
+  return {calls, requests, run, edit, dispatch, document, clickSong, scroll};
 }
 
 async function rematchDocument({createJob, transitioning = false, onPick, searchResult} = {}) {
@@ -293,6 +306,201 @@ test('viewing another song preserves the playing source and its loop', async () 
   assert.equal(p.run('playing.loop'), false);
 });
 
+for (const origin of ['normal', 'lrc', 'another song']) {
+  test(`viewing a non-playing song resets both scroll containers from ${origin}`, async () => {
+    const p = await player();
+    p.run(`playing.uid='u0'; playing.item={uid:'u0'}; audio._url='/audio/u0';
+      viewed.mode=${JSON.stringify(origin === 'lrc' ? 'lrc' : 'normal')};
+      if (${origin === 'another song'}) viewed.song={uid:'u2'};`);
+    p.scroll.set();
+    await p.clickSong('u1');
+    await nextTurn();
+    assert.deepEqual(p.scroll.get(), [320, 480]);
+    p.requests[0].resolve({...song('1'), lines:[{t:1, ruby:'歌詞', rm:'kashi'}]});
+    await nextTurn();
+    assert.deepEqual(p.scroll.get(), [0, 0]);
+    assert.equal(p.run('viewed.mode'), 'normal');
+    assert.equal(p.run('playing.uid'), 'u0');
+    assert.equal(p.run('audio.src'), '/audio/u0');
+    assert.equal(p.run('viewed.current'), -1);
+    assert.match(p.document.getElementById('lyr').innerHTML, /歌詞/);
+    assert.match(p.document.getElementById('rmcol').innerHTML, /kashi/);
+    p.scroll.set();
+    p.run('audio._current=5; audio.ontimeupdate()');
+    assert.deepEqual(p.scroll.get(), [320, 480]);
+    assert.equal(p.run('viewed.current'), -1);
+  });
+}
+
+for (const [tab, reading] of [['rm', 'kashi'], ['ky', 'K A']]) {
+  test(`clicking the same non-playing song preserves both panes in ${tab} mode`, async () => {
+    const p = await player();
+    p.run("playing.uid='u1'; viewed.mode='normal'");
+    p.document.getElementById(`t-${tab}`).onclick();
+    const data = {...song('0'), lines:[{t:1, ruby:'歌詞', rm:'kashi', ky:'K A'}]};
+    const refreshed = p.run("load('u0')");
+    p.requests[0].resolve(data);
+    assert.equal(await refreshed, true);
+    assert.ok(p.document.getElementById('rmcol').innerHTML.includes(reading));
+    p.scroll.set();
+    await p.clickSong('u0');
+    await nextTurn();
+    assert.equal(p.requests.length, 1);
+    assert.deepEqual(p.scroll.get(), [320, 480]);
+    assert.equal(p.run('playing.uid'), 'u1');
+  });
+}
+
+test('clicking the current song supersedes a pending switch to another song', async () => {
+  const p = await player();
+  p.run("playing.uid='u1'; viewed.mode='normal'");
+  p.scroll.set();
+  await p.clickSong('u2');
+  await p.clickSong('u0');
+  p.requests[1].resolve(song('0'));
+  await nextTurn();
+  p.requests[0].resolve(song('2'));
+  await nextTurn();
+  assert.equal(p.run('viewed.song.uid'), 'u0');
+  assert.deepEqual(p.scroll.get(), [320, 480]);
+});
+
+test('refreshing the same non-playing song preserves scrolling and opening it from LRC exits editing', async () => {
+  const p = await player();
+  p.run("playing.uid='u1'; viewed.mode='normal'");
+  p.scroll.set();
+  const refreshed = p.run("load('u0')");
+  p.requests[0].resolve(song('0'));
+  assert.equal(await refreshed, true);
+  assert.deepEqual(p.scroll.get(), [320, 480]);
+  p.run("viewed.mode='lrc'");
+  await p.clickSong('u0');
+  await nextTurn();
+  p.requests[1].resolve(song('0'));
+  await nextTurn();
+  assert.equal(p.run('viewed.mode'), 'normal');
+  assert.deepEqual(p.scroll.get(), [0, 0]);
+});
+
+function playbackRow(index, classes = []) {
+  const active = new Set(classes);
+  const scrolls = [];
+  return {
+    dataset:{n:String(index), i:String(index)},
+    classList:{contains: name => active.has(name), toggle(name, on) {
+      if (on) active.add(name);
+      else active.delete(name);
+    }},
+    active, scrolls,
+    scrollIntoView({block}) { scrolls.push(block); },
+  };
+}
+
+for (const time of [1, 5]) {
+  test(`returning to the paused song synchronizes the lyrics at time ${time}`, async () => {
+    const p = await player();
+    p.run(`viewed.mode='normal'; playing.uid='u1'; playing.item={uid:'u1'}; audio._current=${time}`);
+    p.scroll.set();
+    const lyrics = playbackRow(0), reading = playbackRow(0);
+    p.document.querySelectorAll = selector => selector === '.ln' ? [lyrics] : [];
+    p.document.getElementById('rmcol').querySelectorAll = () => [reading];
+    const returning = p.document.getElementById('backplaying').onclick();
+    p.requests[0].resolve({...song('1'), lines:[{t:4, ruby:'歌詞', rm:'kashi'}]});
+    assert.equal(await returning, true);
+    assert.equal(p.run('audio.paused'), true);
+    assert.equal(p.run('viewed.current'), time<4 ? -1 : 0);
+    assert.deepEqual(p.scroll.get(), time<4 ? [0, 0] : [320, 480]);
+    for (const row of [lyrics, reading]) {
+      assert.equal(row.active.has('on'), time>=4);
+      assert.deepEqual(row.scrolls, time<4 ? [] : ['center']);
+    }
+  });
+}
+
+test('entering the intro clears both reader highlights and resets scroll once', async () => {
+  const p = await player();
+  p.run(`viewed.mode='normal'; playing.uid='u0'; viewed.offset=1;
+    viewed.lines=[{t:2,ruby:'first'},{t:9,ruby:'last'}]; audio.src='/audio/u0'`);
+  await p.run('audio.preload()');
+  const lyrics = [playbackRow(0), playbackRow(1)], reading = [playbackRow(0), playbackRow(1)];
+  p.document.querySelectorAll = selector => selector === '.ln' ? lyrics : [];
+  p.document.getElementById('rmcol').querySelectorAll = () => reading;
+  assert.equal(await p.run('controller.seekSong(10)'), true);
+  assert.equal(p.run('viewed.current'), 1);
+  p.scroll.set();
+  assert.equal(await p.run('controller.seekSong(2.5)'), true);
+  assert.equal(p.run('viewed.current'), -1);
+  assert.deepEqual(p.scroll.get(), [0, 0]);
+  assert.deepEqual([...lyrics[1].active, ...reading[1].active], []);
+  p.scroll.set(80, 90);
+  p.run('audio._current=2.8; audio.ontimeupdate()');
+  assert.deepEqual(p.scroll.get(), [80, 90]);
+  p.run('audio._current=3; audio.ontimeupdate()');
+  assert.equal(p.run('viewed.current'), 0);
+  for (const row of [lyrics[0], reading[0]]) {
+    assert.equal(row.active.has('on'), true);
+    assert.deepEqual(row.scrolls, ['center']);
+  }
+});
+
+test('entering the intro in LRC mode clears only the playback highlight', async () => {
+  const p = await player();
+  p.run(`playing.uid='u0'; viewed.current=1; draft.selected=1; draft.selection.add(1);
+    draft.rows=[{t:3,text:'first'}, {t:9,text:'last'}]; audio._current=0`);
+  const editing = playbackRow(1, ['cur', 'sel', 'picked']);
+  p.document.querySelectorAll = selector => selector === '.lerow' ? [editing] : [];
+  p.scroll.set();
+  p.run('audio.ontimeupdate()');
+  assert.equal(p.run('viewed.current'), -1);
+  assert.equal(p.run('draft.selected'), 1);
+  assert.equal(p.run('draft.selection.has(1)'), true);
+  assert.deepEqual([...editing.active], ['sel', 'picked']);
+  assert.deepEqual(editing.scrolls, []);
+  assert.deepEqual(p.scroll.get(), [320, 480]);
+});
+
+test('opening a song for playback leaves scrolling to its highlight', async () => {
+  const p = await player();
+  p.run("viewed.mode='normal'; playing.uid='u0'; playing.item={uid:'u0'}");
+  p.scroll.set();
+  const opened = p.run("load('u1', true)");
+  p.requests[0].resolve(song('1'));
+  assert.equal(await opened, true);
+  assert.equal(p.run('playing.uid'), 'u1');
+  assert.deepEqual(p.scroll.get(), [320, 480]);
+});
+
+test('pending lyrics reset at the first commit without resetting again on match completion', async () => {
+  const p = await player();
+  p.run("viewed.mode='normal'; playing.uid='u0'; playing.item={uid:'u0'}");
+  p.scroll.set();
+  const pending = p.run("load('u1')");
+  p.requests[0].resolve({...song('1'), pending:true});
+  await nextTurn();
+  assert.deepEqual(p.scroll.get(), [0, 0]);
+  assert.equal(p.document.getElementById('lyr').innerHTML, '');
+  assert.equal(p.document.getElementById('rmcol').innerHTML, '');
+  p.scroll.set();
+  p.requests[1].resolve(song('1'));
+  await nextTurn();
+  p.requests[2].resolve(song('1'));
+  assert.equal(await pending, true);
+  assert.deepEqual(p.scroll.get(), [320, 480]);
+});
+
+test('failed and superseded song loads do not reset scrolling', async () => {
+  const p = await player();
+  p.run("viewed.mode='normal'; playing.uid='u0'; playing.item={uid:'u0'}");
+  p.scroll.set();
+  const stale = p.run("load('u1')");
+  const failed = p.run("api=async()=>{throw new Error('song unavailable')}; load('u2')");
+  assert.equal(await failed, false);
+  p.requests[0].resolve(song('1'));
+  assert.equal(await stale, false);
+  assert.equal(p.run('viewed.song.uid'), 'u0');
+  assert.deepEqual(p.scroll.get(), [320, 480]);
+});
+
 test('a late persist response cannot supersede an in-flight song switch', async () => {
   const p = await player();
   p.run("viewed.mode='normal'; viewed.song.version='v0'; draft.baseVersion='draft-base'");
@@ -323,10 +531,103 @@ test('leaving LRC mode saves before fetching the ordinary lyrics', async () => {
   assert.equal(p.run('viewed.mode===\'lrc\''), false);
 });
 
-test('a failed save keeps the editor open when switching songs or modes', async () => {
-  for (const action of ["load('u1')", "document.getElementById('edit').onclick()"]){
+for (const [tab, reading] of [['rm', 'selected-romaji'], ['ky', 'selected-keys']]) {
+  test(`returning from B's LRC editor highlights the saved line by lid in ${tab} mode`, async () => {
     const p = await player();
+    p.run(`playing.uid='u1'; playing.item={uid:'u1'}; audio._url='/audio/u1'; audio._current=7;
+      draft.rows=[{kind:'metadata',t:null,text:'[ar:artist]'},
+        {kind:'lyric',t:4,text:'duplicate'}, {kind:'lyric',t:4,text:'duplicate',lid:'draft-lid'}];
+      draft.selected=2; markDirty()`);
+    p.document.getElementById(`t-${tab}`).onclick();
+    p.scroll.set();
+    const lyrics = [playbackRow(0), playbackRow(1)], side = [playbackRow(0), playbackRow(1)];
+    p.document.querySelectorAll = selector => selector === '.ln' ? lyrics : [];
+    p.document.getElementById('rmcol').querySelectorAll = () => side;
+    const leaving = p.run("document.getElementById('lrcedit').onclick({})");
+    assert.equal(p.calls[0].body.rows[2].lid, 'draft-lid');
+    p.requests[0].resolve({ok:true, ids:[{i:2, text:'duplicate', lid:'saved-lid'}]});
+    await nextTurn();
+    assert.deepEqual(p.calls.map(call => call.path), ['/api/lrc', '/api/song/u0']);
+    p.requests[1].resolve({...song('0'), lines:[
+      {t:4, text:'duplicate', ruby:'duplicate', lid:'other-lid'},
+      {t:4, text:'duplicate', ruby:'duplicate', lid:'saved-lid', rm:'selected-romaji', ky:'selected-keys'},
+    ]});
+    assert.equal(await leaving, true);
+    assert.equal(p.run('viewed.mode'), 'normal');
+    assert.match(p.document.getElementById('rmcol').innerHTML, new RegExp(reading));
+    p.run('audio.ontimeupdate()');
+    assert.equal(p.run('viewed.current'), 1);
+    for (const rows of [lyrics, side]) {
+      assert.equal(rows[0].active.has('on'), false);
+      assert.equal(rows[1].active.has('on'), true);
+      assert.deepEqual(rows[1].scrolls, ['center']);
+    }
+    assert.equal(p.run('playing.uid'), 'u1');
+    assert.equal(p.run('audio.src'), '/audio/u1');
+    assert.equal(p.run('audio.currentTime'), 7);
+  });
+}
+
+for (const selected of [-1, 0]) {
+  test(`returning from B's LRC editor resets both panes when selection ${selected} has no reader line`, async () => {
+    const p = await player();
+    p.run(`playing.uid='u1'; draft.selected=${selected};
+      draft.rows=[{kind:'lyric',t:null,text:'untimed',lid:'untimed-lid'}]`);
+    p.scroll.set();
+    const leaving = p.run("document.getElementById('lrcedit').onclick({})");
+    await nextTurn();
+    p.requests[0].resolve({...song('0'), lines:[{t:1, ruby:'timed', lid:'timed-lid'}]});
+    assert.equal(await leaving, true);
+    assert.equal(p.run('viewed.current'), -1);
+    assert.deepEqual(p.scroll.get(), [0, 0]);
+  });
+}
+
+for (const [scenario, timeAtCommit, expectedLine] of [
+  ['the loop has returned to the intro', 1, -1],
+  ['playback reached a lyric during loading', 7, 1],
+]) {
+  test(`leaving LRC mode positions the playing song when ${scenario}`, async () => {
+    const p = await player();
+    p.run("playing.uid='u0'; playing.item={uid:'u0'}; viewed.current=35; audio._current=80");
+    p.scroll.set();
+    const highlights = [];
+    const row = (pane, i) => ({
+      dataset:{n:String(i)},
+      classList:{contains:() => false, toggle() {}},
+      scrollIntoView({block}) { highlights.push([pane, i, block]); },
+    });
+    p.document.querySelectorAll = selector => selector === '.ln' ? [row('lyrics', 0), row('lyrics', 1)] : [];
+    p.document.getElementById('rmcol').querySelectorAll = () => [row('reading', 0), row('reading', 1)];
+    const leaving = p.run("document.getElementById('lrcedit').onclick({})");
+    await nextTurn();
+    assert.deepEqual(p.scroll.get(), [320, 480]);
+    p.run(`audio._current=${timeAtCommit}`);
+    p.requests[0].resolve({...song('0'), offset:2, lines:[
+      {t:0, kind:'metadata', ruby:'歌手'}, {t:4, ruby:'歌詞', rm:'kashi'},
+    ]});
+    assert.equal(await leaving, true);
+    assert.equal(p.run('viewed.mode'), 'normal');
+    assert.equal(p.run('viewed.current'), expectedLine);
+    if (expectedLine < 0) {
+      assert.deepEqual(p.scroll.get(), [0, 0]);
+      assert.deepEqual(highlights, []);
+      p.run('audio._current=7; audio.ontimeupdate()');
+      assert.equal(p.run('viewed.current'), 1);
+    } else {
+      assert.deepEqual(p.scroll.get(), [320, 480]);
+    }
+    assert.deepEqual(highlights, [['lyrics', 1, 'center'], ['reading', 1, 'center']]);
+  });
+}
+
+test('a failed save keeps the editor open when switching songs or modes', async () => {
+  for (const action of ["load('u1')", "document.getElementById('edit').onclick()",
+    "document.getElementById('lrcedit').onclick({})"]){
+    const p = await player();
+    p.run("playing.uid='u1'; draft.selected=0");
     p.edit('keep this');
+    p.scroll.set();
     const leaving = p.run(action);
     assert.equal(p.calls[0]?.path, '/api/lrc');
     p.requests[0].resolve({ok: false, error: 'disk full'});
@@ -335,6 +636,7 @@ test('a failed save keeps the editor open when switching songs or modes', async 
     await leaving;
     assert.equal(p.run('viewed.mode===\'lrc\' && draft.dirty && viewed.song.idx === "0"'), true);
     assert.equal(p.run('draft.rows[0].text'), 'keep this');
+    assert.deepEqual(p.scroll.get(), [320, 480]);
     assert.equal(p.document.getElementById('lyr').inert, false);
     p.document.getElementById('lrcadd').onclick();
     assert.equal(p.run('draft.rows.length'), 2);
