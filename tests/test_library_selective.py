@@ -140,15 +140,15 @@ class TestSelectiveLibrary(unittest.TestCase):
                      "stem": a.stem, "key": "k", "group": "g", "has_lyric": False}
             LIB.LAST_MISSING = ["u1"]
             try:
-                with patch.object(LIB, "scan_library", return_value=[entry]), \
-                     patch("momo_player.core.playlists.all_uids", return_value=["u1"]), \
-                     patch.object(LIB.LI, "meta", return_value={}), \
-                     patch.object(LIB.LI, "set_meta") as set_meta, \
-                     patch.object(LIB.LI, "flush"):
+                with patch.object(LIB, "music_dirs", return_value=[root]), \
+                     patch.object(LIB, "load_imports", return_value=[]), \
+                     patch.object(LIB, "_entry", return_value=entry), \
+                     patch.object(LIB.PL, "all_uids", return_value=["u1"]), \
+                     patch.object(LIB, "FP"), patch.object(LIB, "LI") as li:
                     r = LIB.rebuild_library()
                 self.assertEqual(r["recovered"], 1)
                 self.assertEqual(r["missing"], 0)
-                set_meta.assert_called_once()
+                li.set_meta.assert_called_once()
             finally:
                 LIB.LAST_MISSING = old_missing
 

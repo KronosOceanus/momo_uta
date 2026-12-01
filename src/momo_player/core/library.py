@@ -7,6 +7,7 @@ import os
 import threading
 import json
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from momo_yomi.config import LB
@@ -82,6 +83,39 @@ def save_import(audio: str, title: str, artist: str) -> None:
 
 
 _LOCK = threading.RLock()
+_SCAN_LOCK = threading.Lock()
+_SCAN_CHANGES: dict[str, tuple[dict | None, bool]] | None = None
+
+
+@contextmanager
+def _scan_journal(checkpoint):
+    """全量扫描串行；扫描期间只用 _LOCK 记录增量更新，不锁住遍历。"""
+    global _SCAN_CHANGES
+    changes: dict[str, tuple[dict | None, bool]] = {}
+    if checkpoint is None:
+        _SCAN_LOCK.acquire()
+    else:
+        while not _SCAN_LOCK.acquire(timeout=0.1):
+            checkpoint()
+    try:
+        with _LOCK:
+            _SCAN_CHANGES = changes
+        try:
+            yield changes
+        finally:
+            with _LOCK:
+                _SCAN_CHANGES = None
+    finally:
+        _SCAN_LOCK.release()
+
+
+def _note_scan_change(path: str, entry: dict | None, *, replace: bool = True) -> None:
+    # 调用者持有 _LOCK。None 表示已删除，不能被旧扫描结果恢复。
+    if _SCAN_CHANGES is not None:
+        if replace:
+            _SCAN_CHANGES[path] = (entry, True)
+        else:
+            _SCAN_CHANGES.setdefault(path, (entry, False))
 
 
 def _publish(entries: list[dict]) -> None:
@@ -154,72 +188,72 @@ def refresh(uid: str | None = None, *, force_fp: bool = False,
     保存歌词时用 flush=False：只更新内存，退出/扫描时统一落盘。
     """
     global LAST_MISSING
+    if uid is None:
+        return _rescan()
     with _LOCK:
         lost: set[str] = set()
-        if uid is not None:
-            stored = LRC.store_index({str(uid)})
-            for k, v in list(CACHE.items()):
-                if str(v.get("uid")) == str(uid):
-                    e = _entry(Path(v["file"]), v.get("group", ""), stored=stored,
-                               force_fp=force_fp)
-                    old_uid = str(v.get("uid") or "")
-                    if e:
-                        new_uid = str(e["uid"])
-                        CACHE[k] = e
-                        if old_uid:
-                            BY_UID.pop(old_uid, None)
-                            remaining = _live_copy(old_uid, exclude=v["file"])
-                            if remaining:
-                                BY_UID[old_uid] = remaining
-                            elif old_uid != new_uid:
-                                lost.add(old_uid)
-                        BY_UID[new_uid] = e
-                    else:
-                        # 文件已经不在：删掉内存条目，避免库列表显示幽灵歌。
-                        CACHE.pop(k, None)
-                        if old_uid:
-                            BY_UID.pop(old_uid, None)
-                            remaining = _live_copy(old_uid, exclude=v["file"])
-                            if remaining:
-                                BY_UID[old_uid] = remaining
-                            else:
-                                lost.add(old_uid)
-                        LI.prune_paths([v["file"]])
-                        FP.prune_paths([v["file"]])
-                    if lost:
-                        LAST_MISSING = sorted(set(LAST_MISSING) | lost)
-                    if flush:
-                        LI.flush()
-                        FP.flush()
-                    return len(CACHE)
-            found = _resolve_uid(str(uid))
-            if found:
-                p, group = found
-                e = _entry(p, group, stored=stored, force_fp=force_fp)
+        stored = LRC.store_index({str(uid)})
+        for k, v in list(CACHE.items()):
+            if str(v.get("uid")) == str(uid):
+                e = _entry(Path(v["file"]), v.get("group", ""), stored=stored,
+                           force_fp=force_fp)
+                old_uid = str(v.get("uid") or "")
+                _note_scan_change(v["file"], e)
                 if e:
-                    nums = [int(k) for k in CACHE if str(k).isdigit()]
-                    CACHE[str(max(nums) + 1 if nums else 0)] = e
-                    old_uid = str(uid)
                     new_uid = str(e["uid"])
-                    BY_UID.pop(old_uid, None)
-                    remaining = _live_copy(old_uid, exclude=str(p))
-                    if remaining:
-                        BY_UID[old_uid] = remaining
-                    elif old_uid != new_uid:
-                        lost.add(old_uid)
+                    CACHE[k] = e
+                    if old_uid:
+                        BY_UID.pop(old_uid, None)
+                        remaining = _live_copy(old_uid, exclude=v["file"])
+                        if remaining:
+                            BY_UID[old_uid] = remaining
+                        elif old_uid != new_uid:
+                            lost.add(old_uid)
                     BY_UID[new_uid] = e
                 else:
-                    lost.add(str(uid))
-                    LI.prune_paths([str(p)])
-                    FP.prune_paths([str(p)])
-            if lost:
-                LAST_MISSING = sorted(set(LAST_MISSING) | lost)
-            if flush:
-                LI.flush()
-                FP.flush()
-            return len(CACHE)
-        lib = scan_library()
-        _publish(lib)
+                    # 文件已经不在：删掉内存条目，避免库列表显示幽灵歌。
+                    CACHE.pop(k, None)
+                    if old_uid:
+                        BY_UID.pop(old_uid, None)
+                        remaining = _live_copy(old_uid, exclude=v["file"])
+                        if remaining:
+                            BY_UID[old_uid] = remaining
+                        else:
+                            lost.add(old_uid)
+                    LI.prune_paths([v["file"]])
+                    FP.prune_paths([v["file"]])
+                if lost:
+                    LAST_MISSING = sorted(set(LAST_MISSING) | lost)
+                if flush:
+                    LI.flush()
+                    FP.flush()
+                return len(CACHE)
+        found = _resolve_uid(str(uid))
+        if found:
+            p, group = found
+            e = _entry(p, group, stored=stored, force_fp=force_fp)
+            _note_scan_change(str(p), e)
+            if e:
+                nums = [int(k) for k in CACHE if str(k).isdigit()]
+                CACHE[str(max(nums) + 1 if nums else 0)] = e
+                old_uid = str(uid)
+                new_uid = str(e["uid"])
+                BY_UID.pop(old_uid, None)
+                remaining = _live_copy(old_uid, exclude=str(p))
+                if remaining:
+                    BY_UID[old_uid] = remaining
+                elif old_uid != new_uid:
+                    lost.add(old_uid)
+                BY_UID[new_uid] = e
+            else:
+                lost.add(str(uid))
+                LI.prune_paths([str(p)])
+                FP.prune_paths([str(p)])
+        if lost:
+            LAST_MISSING = sorted(set(LAST_MISSING) | lost)
+        if flush:
+            LI.flush()
+            FP.flush()
         return len(CACHE)
 
 
@@ -227,7 +261,7 @@ def add_paths(paths, group: str = "导入") -> list[dict]:
     """只把指定文件加进 CACHE，不动已有 idx，也不扫全库。"""
     out: list[dict] = []
     with _LOCK:
-        seen = {v["file"] for v in CACHE.values()}
+        seen = {v["file"]: v for v in CACHE.values()}
         nums = [int(k) for k in CACHE if str(k).isdigit()]
         nxt = max(nums) + 1 if nums else 0
         for raw in paths:
@@ -235,14 +269,17 @@ def add_paths(paths, group: str = "导入") -> list[dict]:
             if p.suffix.lower() not in tuple(LB["extensions"]) or not p.is_file():
                 continue
             if str(p) in seen:
+                # 路径可能刚登记进 imports，但已在 CACHE；同样保护它不被裁剪。
+                _note_scan_change(str(p), seen[str(p)], replace=False)
                 continue
             e = _entry(p, group)
             if not e or e["file"] in seen:
                 continue
             CACHE[str(nxt)] = e
             BY_UID[str(e["uid"])] = e
+            _note_scan_change(e["file"], e)
             nxt += 1
-            seen.add(e["file"])
+            seen[e["file"]] = e
             out.append(e)
     LI.flush()
     FP.flush()
@@ -277,7 +314,8 @@ def _live_copy(uid: str, exclude: str | None = None) -> dict | None:
 
 
 def _entry(p: Path, group: str, stored=None, force_fp: bool = False, *,
-           pending_fingerprints: dict | None = None) -> dict | None:
+           pending_fingerprints: dict | None = None,
+           pending_entries: dict | None = None) -> dict | None:
     if not p.is_file():
         return None
     stem = p.stem
@@ -311,19 +349,19 @@ def _entry(p: Path, group: str, stored=None, force_fp: bool = False, *,
              "file": str(p), "stem": stem, "orig": title, "group": group,
              "title": title, "artist": artist, "source": "", "lang": "unknown",
              "has_lyric": False, "suspect": False}
-        if pending_fingerprints is None:
-            LI.put(e)
-        return e
-    hit = LY.get_lrc(title, artist, use_cache=True, network=False) or {}
-    e = {"key": hashlib.md5(stem.encode()).hexdigest()[:12],
-         "uid": uid,
-         "has_lyric": True,
-         "file": str(p), "stem": stem, "orig": title, "group": group,
-         "title": hit.get("name") or title,
-         "artist": hit.get("artist") or artist, "source": hit.get("source") or "",
-         "lang": hit.get("lang") or "unknown",
-         "suspect": (hit.get("lang") == "other" and bool(LY.JP.search(stem)))}
-    if pending_fingerprints is None:
+    else:
+        hit = LY.get_lrc(title, artist, use_cache=True, network=False) or {}
+        e = {"key": hashlib.md5(stem.encode()).hexdigest()[:12],
+             "uid": uid,
+             "has_lyric": True,
+             "file": str(p), "stem": stem, "orig": title, "group": group,
+             "title": hit.get("name") or title,
+             "artist": hit.get("artist") or artist, "source": hit.get("source") or "",
+             "lang": hit.get("lang") or "unknown",
+             "suspect": (hit.get("lang") == "other" and bool(LY.JP.search(stem)))}
+    if pending_entries is not None:
+        pending_entries.setdefault(e["file"], e)
+    elif pending_fingerprints is None:
         LI.put(e)
     return e
 
@@ -417,43 +455,35 @@ def should_auto_rebuild() -> bool:
     """有缺失才重建；离线后恢复、或缺失集合变化时重试。"""
     if not roots_available():
         return False
-    if not LAST_MISSING:
-        return False
-    m = LI.meta()
-    if m.get("last_offline"):
-        return True
-    if m.get("last_missing") == LAST_MISSING:
-        return False
-    return True
+    with _LOCK:
+        if not LAST_MISSING:
+            return False
+        m = LI.meta()
+        return bool(m.get("last_offline") or m.get("last_missing") != LAST_MISSING)
 
 
 def rebuild_library(*, checkpoint=None, begin_commit=None) -> dict:
     """全量扫描并裁剪索引；只由缺失触发的自动维护调用。"""
+    return _rescan(rebuild=True, checkpoint=checkpoint, begin_commit=begin_commit)
+
+
+def _rebuild_status(old_missing: set[str]) -> dict:
+    """在发布扫描结果的同一个 _LOCK 区间内更新维护状态。"""
     global LAST_MISSING
-    old = set(LAST_MISSING)
-    if checkpoint is None and begin_commit is None:
-        lib = scan_library()
-    else:
-        lib = scan_library(checkpoint=checkpoint, begin_commit=begin_commit)
-    _publish(lib)
-    loaded = {str(v.get("uid")) for v in CACHE.values()}
-    LAST_MISSING = sorted(str(u) for u in (set(PL.all_uids()) - loaded))
-    recovered = len(old - set(LAST_MISSING))
+    LAST_MISSING = sorted(set(PL.all_uids()) - set(BY_UID))
+    recovered = len(old_missing - set(LAST_MISSING))
     meta = {"last_missing": LAST_MISSING, "last_rebuild": time.time(),
             "last_recovered": recovered}
+    result = {"ok": True, "library": len(CACHE), "missing": len(LAST_MISSING),
+              "recovered": recovered}
     if not roots_available():
-        meta["last_offline"] = True
-        LI.set_meta(meta)
-        if not LI.flush() or not FP.flush():
-            raise JOBS.JobError("cache_write_failed", "曲库索引写入失败")
-        return {"ok": True, "library": len(CACHE), "missing": len(LAST_MISSING),
-                "recovered": recovered, "offline": True}
+        meta["last_offline"] = result["offline"] = True
     LI.set_meta(meta)
     if not LI.flush() or not FP.flush():
         raise JOBS.JobError("cache_write_failed", "曲库索引写入失败")
-    diag.log("library", f"rebuild loaded={len(CACHE)} missing={len(LAST_MISSING)} recovered={recovered}")
-    return {"ok": True, "library": len(CACHE), "missing": len(LAST_MISSING),
-            "recovered": recovered}
+    if not result.get("offline"):
+        diag.log("library", f"rebuild loaded={len(CACHE)} missing={len(LAST_MISSING)} recovered={recovered}")
+    return result
 
 
 def flush_indexes() -> None:
@@ -468,23 +498,35 @@ def load_cache_for_playlists() -> int:
     return len(CACHE)
 
 
+def _rescan(*, rebuild=False, checkpoint=None, begin_commit=None):
+    with _scan_journal(checkpoint) as changes:
+        with _LOCK:
+            old_missing = set(LAST_MISSING)
+        return _scan_and_commit(None, changes, checkpoint=checkpoint, begin_commit=begin_commit,
+                                publish=True, old_missing=old_missing if rebuild else None)
+
+
 def scan_library(folder: Path | None = None, *, checkpoint=None, begin_commit=None) -> list[dict]:
-    out: list[dict] = []
-    seen: set[str] = set()
-    pending = {} if begin_commit is not None else None
+    with _scan_journal(checkpoint) as changes:
+        return _scan_and_commit(folder, changes, checkpoint=checkpoint, begin_commit=begin_commit)
+
+
+def _scan_and_commit(folder, changes, *, checkpoint, begin_commit, publish=False, old_missing=None):
+    entries: dict[str, dict] = {}
+    fingerprints: dict = {}
+    pending_entries: dict = {}
     check = checkpoint if checkpoint is not None else lambda: None
     check()
     stored = LRC.store_index()
 
     def add(p: Path, group: str) -> None:
         check()
-        if p.suffix.lower() not in tuple(LB["extensions"]):
+        if p.suffix.lower() not in tuple(LB["extensions"]) or str(p) in entries:
             return
-        e = (_entry(p, group, stored) if pending is None else
-             _entry(p, group, stored, pending_fingerprints=pending))
-        if e and e["file"] not in seen:
-            seen.add(e["file"])
-            out.append(e)
+        e = _entry(p, group, stored, pending_fingerprints=fingerprints,
+                   pending_entries=pending_entries)
+        if e:
+            entries.setdefault(e["file"], e)
 
     for root in ([folder] if folder else music_dirs()):
         paths = []
@@ -504,12 +546,35 @@ def scan_library(folder: Path | None = None, *, checkpoint=None, begin_commit=No
     check()
     if begin_commit is not None:
         begin_commit()
-        FP.store_records(pending)
-        for entry in out:
-            LI.put(entry)
-    if prune:
-        LI.prune(seen)
-        FP.prune(seen)
-    if not LI.flush() or not FP.flush():
-        raise JOBS.JobError("cache_write_failed", "曲库索引写入失败")
-    return out
+
+    with _LOCK:
+        # 用扫描期间的新条目/删除覆盖旧快照；不让旧指纹/索引反向覆盖这些更新。
+        for path, (entry, replace) in changes.items():
+            if not replace:
+                # 去重的导入只补全快照，扫描已找到该路径时不覆盖扫描结果。
+                if folder is None and entry is not None:
+                    entries.setdefault(path, entry)
+                continue
+            fingerprints.pop(path, None)
+            pending_entries.pop(path, None)
+            if entry is None:
+                entries.pop(path, None)
+            elif folder is None or path in entries:
+                entries[path] = entry
+        FP.store_records(fingerprints)
+        index_entries = entries if begin_commit is not None else pending_entries
+        for path, entry in index_entries.items():
+            if path not in changes or not changes[path][1]:
+                LI.put(entry)
+        if prune:
+            LI.prune(entries)
+            FP.prune(entries)
+        if not LI.flush() or not FP.flush():
+            raise JOBS.JobError("cache_write_failed", "曲库索引写入失败")
+        out = list(entries.values())
+        if not publish:
+            return out
+        _publish(out)
+        if old_missing is not None:
+            return _rebuild_status(old_missing)
+        return len(CACHE)
