@@ -517,7 +517,11 @@ class NativeAudioEngine {
     const loop=restoreLoop && this._loop && end>start;
     return this._call('load',{src:url},current).then(async d=>{
       if(!current()) return null;
-      if(rate!==1 || key!==0){
+      // A freshly spawned helper starts at unity gain. Restore the user's
+      // setting before this load can be played or resumed.
+      const gain=this._muted ? 0 : this._volume;
+      if(gain!==1) await this._call('volume',{value:gain},current);
+      if(current() && (rate!==1 || key!==0)){
         await this._call('transform',{rate, key},current);
       }
       if(loop && current()){
