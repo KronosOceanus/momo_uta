@@ -21,6 +21,7 @@ _lock = threading.RLock()
 _finished = threading.Condition(_lock)
 _local = threading.local()
 _jobs: dict[str, dict] = {}
+_accepting = True
 MAX_DONE = int(JOB["keep_done"])
 
 
@@ -87,6 +88,8 @@ def start(kind: str, key, runner, cancel=None, max_active=None, *, dedupe=True,
     key = str(key)
     now = time.time()
     with _lock:
+        if not _accepting:
+            raise Busy("应用正在退出，不再接受任务")
         if dedupe or block_canceling:
             for job in _jobs.values():
                 if job["kind"] != kind or str(job["key"]) != key:
@@ -132,8 +135,9 @@ def start(kind: str, key, runner, cancel=None, max_active=None, *, dedupe=True,
     try:
         threading.Thread(target=run, daemon=True, name=f"job-{kind}").start()
     except RuntimeError:
-        with _lock:
+        with _finished:
             _jobs.pop(job_id, None)
+            _finished.notify_all()
         raise
     return snapshot
 
@@ -221,6 +225,27 @@ def cancel_all(kind: str | None = None) -> list[dict]:
                if j["state"] in ("queued", "running", "canceling")
                and (kind is None or j["kind"] == kind)]
     return [j for j in (cancel(i) for i in ids) if j]
+
+
+def shutdown(*, grace_s: float = 5.0) -> list[dict]:
+    """Close admission, cancel safe work, and wait for irreversible commits.
+
+    The grace period limits waiting for cancelable workers to clean up. Once
+    entered, a commit must finish even if a local write exceeds that period.
+    Return the workers that have not finished canceling after the grace period.
+    """
+    global _accepting
+    with _finished:
+        _accepting = False
+    deadline = time.monotonic() + max(0, grace_s)
+    cancel_all()
+    with _finished:
+        _finished.wait_for(lambda: not any(
+            job["state"] in _ACTIVE for job in _jobs.values()),
+            timeout=max(0, deadline - time.monotonic()))
+        _finished.wait_for(lambda: not any(
+            job["state"] in _ACTIVE and job.get("_committing") for job in _jobs.values()))
+        return [_copy(job) for job in _jobs.values() if job["state"] in _ACTIVE]
 
 
 def _prune_locked() -> None:
