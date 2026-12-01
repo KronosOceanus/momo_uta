@@ -148,13 +148,12 @@ export function createLyricsDocument({
       paintTicks();
       syncModes();
       showPendingSong(song());
-      onCommit(song());
+      clearLyrics();
+      onCommit(song(), changedSong);
       if(knownNoMatch){                             // 已确认没歌词：不再重跑匹配
         syncModes();
-        clearLyrics();
         return true;
       }
-      clearLyrics();
       busy('匹配歌词中…');
       let refreshed;
       try{
@@ -198,7 +197,7 @@ export function createLyricsDocument({
     syncModes();
     paintTicks();
     if(view.mode==='lrc') renderLrcTable();
-    onCommit(song());
+    onCommit(song(), changedSong);
     showVocals(song());
     if(view.mode!=='lrc') clearWaveform();
     return true;

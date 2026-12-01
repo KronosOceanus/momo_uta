@@ -56,6 +56,7 @@ function rowsForTimeline(){
   return timelineRows;
 }
 const selectedRow = () => rowsForTimeline()[draft.selected];
+const selectedLid = () => draft.rows[draft.selected]?.lid;
 const hasSelection = () => !!draft.selection.size;
 const isLocked = () => draft.locked;
 const isDirty = () => draft.dirty;
@@ -703,7 +704,7 @@ function init(){
 }
 
 return {
-  init, beforeLeave, finishLeave, rowsForTimeline, selectedRow, hasSelection, isLocked, isDirty,
+  init, beforeLeave, finishLeave, rowsForTimeline, selectedRow, selectedLid, hasSelection, isLocked, isDirty,
   hasConflict, isReplacing, selectRow, saveDraft, showSaveStatus,
   updateTextRow, updateTransRow, saveBeforeReplace, setLrcLocked, snapshot, markDirty, beginTextEdit,
   undo, redo, openLrcEditor, renderLrcTable, paintSelection, insertPos, insertLines, addRow, delRows,

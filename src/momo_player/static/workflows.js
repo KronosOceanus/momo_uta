@@ -1,30 +1,50 @@
 export function createViewWorkflows({
-  session, viewMode, viewedSong, isReplacing, beforeLeave, finishLeave, clearToast,
-  loadDocument, playingUid, loadSource, playFromStart, confirm, api, done, flash,
+  session, viewMode, viewedSong, isReplacing, beforeLeave, finishLeave, selectedEditorLid, clearToast,
+  loadDocument, playingUid, loadSource, playFromStart, resetReaderScroll, syncReaderToPlayback,
+  syncReaderToSelection,
+  confirm, api, done, flash,
   refreshLibrary, setVersion, cancelRematch, syncModes,
 }) {
   let loading = null;
   const isLoadTransitioning = () => loading !== null;
-  async function switchViewedSong(ref, autoplay = false, nextMode, {rematchOwner} = {}) {
+  async function switchViewedSong(ref, autoplay = false, nextMode, {rematchOwner, explicitView = false} = {}) {
     if (isReplacing()) return false;
-    const request = loading = session.begin('load');
+    const editing = viewMode() === 'lrc';
+    const current = viewedSong();
+    // A click on the current song can still supersede a switch to a different song.
+    if (explicitView && !autoplay && !editing && nextMode === undefined && current &&
+        String(ref) === String(current.uid) && String(playingUid()) !== String(current.uid) &&
+        (!loading || String(loading.ref) === String(ref))) return true;
+
+    const request = session.begin('load');
+    const transition = loading = {ref};
     cancelRematch(rematchOwner);
     clearToast();
     syncModes();
-    const editing = viewMode() === 'lrc';
     const finish = () => {
       if (editing && session.isCurrent('load', request)) finishLeave();
     };
     try {
       if (editing && !await beforeLeave()) return false;
       if (!session.isCurrent('load', request)) return false;
-      return await loadDocument(ref, nextMode, request, song => {
+      const targetMode = explicitView && editing && nextMode === undefined ? 'normal' : nextMode;
+      const returningFromEditor = editing && targetMode === 'normal' && !autoplay;
+      const selectedLid = returningFromEditor ? selectedEditorLid() : undefined;
+      return await loadDocument(ref, targetMode, request, (song, changedSong) => {
         finish();
-        if (autoplay || playingUid() === null) loadSource(song);
+        const sourceUid = playingUid();
+        if (autoplay || sourceUid === null) loadSource(song);
         if (autoplay) playFromStart(song);
+        if (String(playingUid()) !== String(song.uid)) {
+          if (changedSong) resetReaderScroll();
+          else if (returningFromEditor) syncReaderToSelection(selectedLid);
+        } else if ((changedSong || editing) && viewMode() !== 'lrc' && !autoplay &&
+            sourceUid != null && String(sourceUid) === String(song.uid)) {
+          syncReaderToPlayback();
+        }
       });
     } finally {
-      if (loading === request) {
+      if (loading === transition) {
         loading = null;
         syncModes();
       }

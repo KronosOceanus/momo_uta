@@ -49,7 +49,7 @@ export function createPlayerView({document, viewport, editorHasSelection, paintR
     if(editing){
       document.querySelectorAll('.lerow').forEach(el=>el.classList.toggle('cur', +el.dataset.i===i));
       // 播放中不自动滚动表格，避免换行时画面卡顿。
-      if(!editorHasSelection() && paused)
+      if(i>=0 && !editorHasSelection() && paused)
         document.querySelector(`.lerow[data-i="${i}"]`)?.scrollIntoView({block:'nearest'});
       return;
     }

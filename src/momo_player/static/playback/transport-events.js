@@ -8,7 +8,7 @@ export function createTransportEvents({
     togglePlayPause, syncPlayBtn, paintTransport, paintTicks, seekToClientX, closeValueMenu,
     applySpeed, openKeyPicker, openSpeedPicker, setKeyUI, setSpeedUI, stepPlaying, stepSong, toggleLineLoop,
   },
-  viewedSong, readerLines, viewMode, currentLine, waveformHasData, drawWave, done,
+  viewedSong, readerLines, viewMode, currentLine, resetReaderScroll, waveformHasData, drawWave, done,
   audioSyncStatus = ()=>{}, reportClientError,
   playerConfig = {}, document = globalThis.document,
   schedule = (fn, delay) => setTimeout(fn, delay),
@@ -55,15 +55,19 @@ function bindAudioState(){
   audio.ontimeupdate=()=>{
     const song=viewedSong();
     if(!song || String(playingUid()) !== String(song.uid)) return;
-    const t=controller.currentSongTime();
-    const i=idxAt(t);
-    if(i>=0){
-      const editing=viewMode()==='lrc';
-      const el=editing ? document.querySelector(`.lerow[data-i="${i}"]`)
-                       : document.querySelectorAll('.ln')[i];
-      const lit=el && el.classList.contains(editing ? 'cur' : 'on');
-      if(i!==currentLine() || !lit) highlight(i);
+    const i=idxAt(controller.currentSongTime());
+    const editing=viewMode()==='lrc';
+    if(i<0){
+      if(currentLine()>=0){
+        highlight(-1);
+        if(!editing) resetReaderScroll();
+      }
+      return;
     }
+    const el=editing ? document.querySelector(`.lerow[data-i="${i}"]`)
+                     : document.querySelectorAll('.ln')[i];
+    const lit=el && el.classList.contains(editing ? 'cur' : 'on');
+    if(i!==currentLine() || !lit) highlight(i);
   };
 }
 

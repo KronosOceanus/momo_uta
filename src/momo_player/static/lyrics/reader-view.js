@@ -70,6 +70,13 @@ export function createReader({
   }
   function paint2(index){ paintSide(get('rmcol').querySelectorAll('.ln2'), index, lines()[index]); }
 
+  function resetScroll(){
+    const lyrics = get('lyr');
+    const side = get('rmcol')?.parentElement;
+    if(lyrics) lyrics.scrollTop = 0;
+    if(side) side.scrollTop = 0;
+  }
+
   function showPendingSong(song){
     get('vtitle').textContent = songTitle(song);
     get('rmcol').innerHTML = '';
@@ -192,6 +199,6 @@ export function createReader({
 
   return Object.freeze({
     mount, render, renderSide, paint2, doEdit, flashAt, applyEdit,
-    showPendingSong, clearLyrics, showOffset, clearMenus, lockRematch, showRematchCandidates,
+    resetScroll, showPendingSong, clearLyrics, showOffset, clearMenus, lockRematch, showRematchCandidates,
   });
 }
