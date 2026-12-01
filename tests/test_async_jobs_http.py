@@ -373,6 +373,23 @@ class TestAsyncJobsHttp(unittest.TestCase):
         self.assertEqual(result, {"ok": True, "stem": self.audio.stem,
                                   "candidates": [], "status": "network_error"})
 
+    def test_legacy_pick_endpoint_rejects_invalid_input_with_http_400(self):
+        fields = self.prepare_pick()
+        cases = (
+            ({**fields, "uid": "unknown"}, "没有这首歌"),
+            ({"uid": self.uid, "version": fields["version"]}, "缺少参数：id"),
+            ({**fields, "id": "invalid"}, "无效的候选 id"),
+            ({**fields, "id": 0}, "无效的候选 id"),
+            ({**fields, "id": True}, "字段类型错误：id"),
+            ({**fields, "id": False}, "字段类型错误：id"),
+        )
+        for request, error in cases:
+            with self.subTest(request=request):
+                status, result = self.api_response("/api/pick", request)
+                self.assertEqual((status, result), (400, {"ok": False, "error": error}))
+        self.assertEqual(JOBS.active("pick"), [])
+        self.assert_pick_unchanged()
+
     def test_legacy_pick_endpoint_preserves_version_conflict_http_409(self):
         fields = self.prepare_pick()
         self.lyrics_path.write_text(EDITED_LRC, encoding="utf-8")
