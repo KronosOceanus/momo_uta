@@ -195,7 +195,14 @@ class TestAsyncJobsHttp(unittest.TestCase):
         self.assertEqual(self.lyrics_path.read_text(encoding="utf-8"), OLD_LRC)
         self.assertFalse((LRC.LYRICS / "bak").exists())
         self.assertFalse(self.shared_cache_path.exists())
-        self.assertIs(LIB.resolve(self.uid), self.item)
+        self.assertEqual(LIB.resolve(self.uid), self.item)
+
+    def test_song_payload_does_not_mutate_published_lyric_flags(self):
+        self.prepare_pick()
+        before = LIB.resolve(self.uid)
+        self.assertFalse(before["has_lyric"])
+        self.assertTrue(self.api(f"/api/song/{self.uid}")["lines"])
+        self.assertEqual(LIB.resolve(self.uid), before)
 
     def prepare_match(self):
         self.stub_provider()
@@ -206,7 +213,7 @@ class TestAsyncJobsHttp(unittest.TestCase):
     def assert_match_unchanged(self):
         self.assertEqual(self.shared_cache_path.read_bytes(), self.old_cache)
         self.assertFalse(self.lyrics_path.exists())
-        self.assertIs(LIB.resolve(self.uid), self.item)
+        self.assertEqual(LIB.resolve(self.uid), self.item)
         self.assertNotIn("match_status", self.item)
 
     def prepare_rebuild(self):

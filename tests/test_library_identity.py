@@ -21,23 +21,34 @@ class TestLibraryIdentity(unittest.TestCase):
         a = {"uid": "aaa", "title": "A", "file": "/tmp/a.mp3"}
         b = {"uid": "bbb", "title": "B", "file": "/tmp/b.mp3"}
         LIB._publish([a, b])
-        self.assertIs(LIB.resolve("aaa"), a)
+        self.assertEqual(LIB.resolve("aaa"), a)
         self.assertEqual(LIB.idx_for("aaa"), "0")
 
         LIB._publish([b, a])
-        self.assertIs(LIB.resolve("aaa"), a)
-        self.assertIs(LIB.resolve("bbb"), b)
+        self.assertEqual(LIB.resolve("aaa"), a)
+        self.assertEqual(LIB.resolve("bbb"), b)
         self.assertEqual(LIB.idx_for("aaa"), "1")
         self.assertEqual(LIB.idx_for("bbb"), "0")
         self.assertIsNone(LIB.resolve("0"))     # idx 不再是身份
         self.assertIsNone(LIB.resolve("1"))
+
+    def test_readers_cannot_mutate_published_entries(self):
+        entry = {"uid": "aaa", "title": "A", "file": "/tmp/a.mp3"}
+        LIB._publish([entry])
+        resolved = LIB.resolve("aaa")
+        snapshot = LIB.snapshot()[0][1]
+        resolved["title"] = "other"
+        snapshot["match_status"] = "other"
+        LIB.set_match_status("aaa", "no_match")
+        self.assertEqual(LIB.resolve("aaa"), {**entry, "title": "A", "match_status": "no_match"})
+        self.assertNotIn("match_status", resolved)
 
     def test_idx_is_not_a_song_identity(self):
         a = {"uid": "aaa", "title": "A", "file": "/tmp/a.mp3"}
         b = {"uid": "bbb", "title": "B", "file": "/tmp/b.mp3"}
         LIB._publish([a, b])
         self.assertIsNone(LIB.resolve("0"))
-        self.assertIs(LIB.resolve("aaa"), a)
+        self.assertEqual(LIB.resolve("aaa"), a)
 
     def test_refresh_removes_old_uid_mapping(self):
         from unittest.mock import patch

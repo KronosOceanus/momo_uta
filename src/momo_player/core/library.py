@@ -85,6 +85,7 @@ def save_import(audio: str, title: str, artist: str) -> None:
 _LOCK = threading.RLock()
 _SCAN_LOCK = threading.Lock()
 _SCAN_CHANGES: dict[str, tuple[dict | None, bool]] | None = None
+_SCAN_MATCH_STATUS: dict[str, str] = {}
 
 
 @contextmanager
@@ -100,11 +101,13 @@ def _scan_journal(checkpoint):
     try:
         with _LOCK:
             _SCAN_CHANGES = changes
+            _SCAN_MATCH_STATUS.clear()
         try:
             yield changes
         finally:
             with _LOCK:
                 _SCAN_CHANGES = None
+                _SCAN_MATCH_STATUS.clear()
     finally:
         _SCAN_LOCK.release()
 
@@ -132,11 +135,27 @@ def _publish(entries: list[dict]) -> None:
 
 
 def resolve(uid) -> dict | None:
-    """只按 uid 找歌；idx 不再是身份。"""
+    """按 uid 返回条目快照，不暴露曲库持有的可变对象。"""
     if uid is None:
         return None
     with _LOCK:
-        return BY_UID.get(str(uid))
+        entry = BY_UID.get(str(uid))
+        return dict(entry) if entry is not None else None
+
+
+def set_match_status(uid: str, status: str) -> None:
+    """在曲库锁下更新当前条目的匹配状态，包括同 uid 的副本。"""
+    uid = str(uid)
+    with _LOCK:
+        entry = BY_UID.get(uid)
+        if entry is None:
+            return
+        if _SCAN_CHANGES is not None:
+            _SCAN_MATCH_STATUS[uid] = status
+        entry["match_status"] = status
+        for item in CACHE.values():
+            if item is not entry and str(item.get("uid")) == uid:
+                item["match_status"] = status
 
 
 def idx_for(uid) -> str | None:
@@ -158,7 +177,7 @@ def idx_for(uid) -> str | None:
 
 def snapshot() -> list[tuple[str, dict]]:
     with _LOCK:
-        return list(CACHE.items())
+        return [(idx, dict(entry)) for idx, entry in CACHE.items()]
 
 
 def _resolve_uid(uid: str) -> tuple[Path, str] | None:
@@ -280,7 +299,7 @@ def add_paths(paths, group: str = "导入") -> list[dict]:
             _note_scan_change(e["file"], e)
             nxt += 1
             seen[e["file"]] = e
-            out.append(e)
+            out.append(dict(e))
     LI.flush()
     FP.flush()
     return out
@@ -573,7 +592,11 @@ def _scan_and_commit(folder, changes, *, checkpoint, begin_commit, publish=False
             raise JOBS.JobError("cache_write_failed", "曲库索引写入失败")
         out = list(entries.values())
         if not publish:
-            return out
+            return [dict(e) for e in out]
+        for entry in out:
+            status = _SCAN_MATCH_STATUS.get(str(entry.get("uid")))
+            if status is not None:
+                entry["match_status"] = status
         _publish(out)
         if old_missing is not None:
             return _rebuild_status(old_missing)
