@@ -147,7 +147,6 @@ const editor = createEditorView({
   api, done: ui.done, flash: ui.flash, busy: ui.busy, clearToast: ui.clearToast, uiConfirm: ui.uiConfirm,
   clearMenus: reader.clearMenus, cancelRematch: lyrics.cancelRematch, rematchLocked: ui.isBusy,
   isLoadTransitioning: () => viewWorkflows.isLoadTransitioning(),
-  isLoadTransitioning: () => viewWorkflows.isLoadTransitioning(),
   setMode: lyrics.setMode, setOffset: lyrics.setOffset,
   lineT: row => player.lineT(row), idxAt: time => player.idxAt(time), highlight: i => player.highlight(i),
   currentSongTime: controller.currentSongTime, isSelfPlaying: () => player.isSelfPlaying(),
