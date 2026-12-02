@@ -67,6 +67,9 @@ MOMO_RELEASE_MATRIX=arm64:thin,full make check-release
 x86_64 构建必须使用 x86_64 Python、PyInstaller 和 Swift helper；
 只改 `target_arch` 不会把 arm64 扩展模块变成 x86_64。
 
+Apple Silicon 上交叉构建 x86_64 时，构建脚本自动把 `packaging/rosetta-bin`
+加入 PATH，让 PyInstaller 通过 arm64 lipo 处理 x86_64 二进制。
+
 Apple Silicon + Rosetta 可以运行 x86 Python，但 Swift helper 还需要 x86 Swift 运行库和 SDK。
 只有 arm64 Command Line Tools 时，x86 helper 可能在链接阶段失败；此时使用真实 Intel Mac 或带 x86 SDK 的完整 Xcode。
 

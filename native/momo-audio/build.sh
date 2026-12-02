@@ -10,7 +10,13 @@ case "$ARCH" in
   *) echo "unsupported MOMO_SWIFT_ARCH=$ARCH" >&2; exit 2 ;;
 esac
 TARGET="${ARCH}-apple-macos12.0"
-swiftc -O -target "$TARGET" native/momo-audio/main.swift -o dist/native/momo-audio
+# The arm64 Command Line Tools ship no x86_64 Swift compatibility slice.
+# macOS 12 provides the runtime; skip the unavailable x86 compatibility archive.
+SWIFT_FLAGS=""
+if [ "$ARCH" = "x86_64" ]; then
+  SWIFT_FLAGS="-disable-autolinking-runtime-compatibility"
+fi
+swiftc -O -target "$TARGET" $SWIFT_FLAGS native/momo-audio/main.swift -o dist/native/momo-audio
 got=$(lipo -archs dist/native/momo-audio 2>/dev/null || true)
 case " $got " in
   *" $ARCH "*) ;;

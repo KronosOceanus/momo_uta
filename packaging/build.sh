@@ -15,6 +15,15 @@ case "$ARCH" in
   *) echo "unsupported MOMO_TARGET_ARCH=$ARCH (use arm64 or x86_64)" >&2; exit 2 ;;
 esac
 
+# PyInstaller invokes lipo from the (possibly Rosetta) build process. The
+# arm64 Command Line Tools cannot load libxcrun as x86_64, so build through an
+# arm64 lipo wrapper when cross-building on Apple Silicon.
+HOST_ARCH=$(uname -m)
+if [ "$ARCH" = "x86_64" ] && [ "$HOST_ARCH" = "arm64" ]; then
+  PATH="$(pwd)/packaging/rosetta-bin:$PATH"
+  export PATH
+fi
+
 PYTHON="${MOMO_PYTHON:-.venv/bin/python}"
 PYINSTALLER="${MOMO_PYINSTALLER:-.venv/bin/pyinstaller}"
 NAME="momo-uta-$VARIANT"
