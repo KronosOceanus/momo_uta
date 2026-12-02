@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.6.6] - 2026-12-02
+
+### 打包
+
+- 新增 DMG，按架构和 thin/full 分别生成：
+  `桃歌-<version>-<variant>-<arch>.dmg`。
+- DMG 内包含 `桃歌.app` 和 `Applications` 快捷方式。
+- 打包完成后自动校验 DMG，zip 与 DMG 都进入 `dist/<arch>/`。
+- 增加 Intel x86_64 thin/full 构建链和发布矩阵。
+
+### 验证
+
+- 550 项 Python、204 项 Node。
+- 架构检查、前端检查通过。
+
 ## [1.6.5] - 2026-12-02
 
 ### 歌词缓存

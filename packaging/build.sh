@@ -56,6 +56,7 @@ require_script_arch "$PYINSTALLER" "MOMO_PYINSTALLER"
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)
 OUT="dist/$ARCH/$VARIANT"
 ZIP="dist/$ARCH/桃歌-${VERSION}-${VARIANT}-${ARCH}.zip"
+DMG="dist/$ARCH/桃歌-${VERSION}-${VARIANT}-${ARCH}.dmg"
 
 MOMO_SWIFT_ARCH="$ARCH" ./native/momo-audio/build.sh
 MOMO_VARIANT="$VARIANT" MOMO_TARGET_ARCH="$ARCH" "$PYINSTALLER" --clean --noconfirm \
@@ -90,6 +91,7 @@ else
   (cd "$OUT" && zip -qry "$ZIP_ABS" "桃歌.app")
 fi
 "$PYTHON" scripts/fix_zip_unicode.py "$ZIP"
+./packaging/dmg.sh "$APP" "$DMG"
 
 {
   echo "桃歌 — 打包版本"
@@ -103,6 +105,11 @@ fi
       if [ -f "$z" ]; then
         sum=$(shasum -a 256 "$z" | awk '{print $1}')
         echo "$a/$v  $z  sha256=$sum"
+      fi
+      d="dist/$a/桃歌-${VERSION}-${v}-${a}.dmg"
+      if [ -f "$d" ]; then
+        sum=$(shasum -a 256 "$d" | awk '{print $1}')
+        echo "$a/$v  $d  sha256=$sum"
       fi
     done
   done

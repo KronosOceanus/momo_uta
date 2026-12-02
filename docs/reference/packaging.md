@@ -44,6 +44,8 @@ MOMO_PYINSTALLER=.venv-x86/bin/pyinstaller \
   dist/<arch>/full/桃歌.app              ~860 MB
   dist/<arch>/桃歌-<version>-thin-<arch>.zip    ~97 MB
   dist/<arch>/桃歌-<version>-full-<arch>.zip    ~288 MB
+  dist/<arch>/桃歌-<version>-thin-<arch>.dmg
+  dist/<arch>/桃歌-<version>-full-<arch>.dmg
   dist/VERSIONS.txt
 ```
 
