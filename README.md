@@ -18,7 +18,7 @@
   <br>
   波形图 · 人声分离
   <br>
-  macOS · 本地运行 · Apple Silicon
+  macOS · 本地运行 · Apple Silicon / Intel
 </p>
 
 <p align="center">

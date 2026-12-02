@@ -423,7 +423,7 @@ Dock 重新显示
 3. 没有自动更新
 4. thin 的外部 demucs / ffmpeg 需要用户自己安装
 5. thin / full 共享同一份 Application Support 数据
-6. 尚未做 Intel / universal2
+6. 尚未做 universal2
 7. 尚未做正式首启迁移
 ```
 
