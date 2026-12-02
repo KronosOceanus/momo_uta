@@ -8,15 +8,53 @@ case "$VARIANT" in
   *) echo "usage: $0 thin|full" >&2; exit 2 ;;
 esac
 
+ARCH="${MOMO_TARGET_ARCH:-$(uname -m)}"
+case "$ARCH" in
+  amd64|x86_64) ARCH=x86_64 ;;
+  aarch64|arm64) ARCH=arm64 ;;
+  *) echo "unsupported MOMO_TARGET_ARCH=$ARCH (use arm64 or x86_64)" >&2; exit 2 ;;
+esac
+
+PYTHON="${MOMO_PYTHON:-.venv/bin/python}"
+PYINSTALLER="${MOMO_PYINSTALLER:-.venv/bin/pyinstaller}"
 NAME="momo-uta-$VARIANT"
+
+require_arch() {
+  path=$1
+  label=$2
+  [ -e "$path" ] || { echo "$label 不存在：$path" >&2; exit 2; }
+  got=$(lipo -archs "$path" 2>/dev/null || true)
+  case " $got " in
+    *" $ARCH "*) ;;
+    *) echo "$label 架构为 [$got]，需要 ${ARCH}：$path" >&2; exit 2 ;;
+  esac
+}
+require_script_arch() {
+  path=$1
+  label=$2
+  line=$(head -n 1 "$path" 2>/dev/null || true)
+  case "$line" in
+    "#!/"*)
+      interp=${line#\#!}
+      interp=${interp%% *}
+      require_arch "$interp" "$label interpreter"
+      ;;
+    *) require_arch "$path" "$label" ;;
+  esac
+}
+require_arch "$PYTHON" "MOMO_PYTHON"
+require_script_arch "$PYINSTALLER" "MOMO_PYINSTALLER"
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)
-./native/momo-audio/build.sh
-MOMO_VARIANT="$VARIANT" .venv/bin/pyinstaller --clean --noconfirm \
-  --distpath "dist/$VARIANT" --workpath "build/$VARIANT" \
+OUT="dist/$ARCH/$VARIANT"
+ZIP="dist/桃歌-${VERSION}-${VARIANT}-${ARCH}.zip"
+
+MOMO_SWIFT_ARCH="$ARCH" ./native/momo-audio/build.sh
+MOMO_VARIANT="$VARIANT" MOMO_TARGET_ARCH="$ARCH" "$PYINSTALLER" --clean --noconfirm \
+  --distpath "$OUT" --workpath "build/$ARCH/$VARIANT" \
   packaging/momo_uta.spec
 
-BUILT_APP="dist/$VARIANT/$NAME.app"
-APP="dist/$VARIANT/桃歌.app"
+BUILT_APP="$OUT/$NAME.app"
+APP="$OUT/桃歌.app"
 rm -rf "$APP"
 mv "$BUILT_APP" "$APP"
 mkdir -p "$APP/Contents/Helpers"
@@ -33,14 +71,14 @@ else
   codesign --force --sign - "$HELPER"
   codesign --force --deep --sign - "$APP"
 fi
-ZIP="dist/桃歌-${VERSION}-${VARIANT}.zip"
 rm -f "$ZIP"
 if command -v ditto >/dev/null 2>&1; then
   ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIP"
 else
-  (cd "dist/$VARIANT" && zip -qry "../桃歌-${VERSION}-${VARIANT}.zip" "桃歌.app")
+  ZIP_ABS="$(pwd)/$ZIP"
+  (cd "$OUT" && zip -qry "$ZIP_ABS" "桃歌.app")
 fi
-.venv/bin/python scripts/fix_zip_unicode.py "$ZIP"
+"$PYTHON" scripts/fix_zip_unicode.py "$ZIP"
 
 {
   echo "桃歌 — 打包版本"
@@ -48,12 +86,14 @@ fi
   echo "commit: $(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
   echo "date: $(date '+%Y-%m-%d %H:%M:%S')"
   echo
-  for v in thin full; do
-    z="dist/桃歌-${VERSION}-${v}.zip"
-    if [ -f "$z" ]; then
-      sum=$(shasum -a 256 "$z" | awk '{print $1}')
-      echo "$v  $z  sha256=$sum"
-    fi
+  for a in arm64 x86_64; do
+    for v in thin full; do
+      z="dist/桃歌-${VERSION}-${v}-${a}.zip"
+      if [ -f "$z" ]; then
+        sum=$(shasum -a 256 "$z" | awk '{print $1}')
+        echo "$a/$v  $z  sha256=$sum"
+      fi
+    done
   done
 } > dist/VERSIONS.txt
 if [ -n "${MOMO_NOTARY_PROFILE:-}" ]; then

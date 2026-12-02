@@ -2,7 +2,7 @@
 
 > 已配置 PyInstaller onedir，构建 thin / full 两种 `.app`。
 
-> Intel / x86_64 支持计划见 [Intel Mac 支持](../historical/features/Intel Mac支持.md)。
+> Intel / x86_64 适配方案见 [Intel Mac x86_64 适配方案](<../implementation/Intel Mac x86_64适配方案-2026-12-02.md>)。
 
 ## 0. 当前状态
 
@@ -27,17 +27,48 @@
 ```
 
 ```bash
+# 当前构建机架构
 ./packaging/build.sh thin|full
+
+# 显式指定架构（x86_64 需要 x86_64 Python 环境）
+MOMO_TARGET_ARCH=arm64 ./packaging/build.sh thin
+MOMO_TARGET_ARCH=x86_64 \
+MOMO_PYTHON=.venv-x86/bin/python \
+MOMO_PYINSTALLER=.venv-x86/bin/pyinstaller \
+./packaging/build.sh thin
 ```
 
 ```text
-产物：
-  dist/thin/桃歌.app              ~231 MB
-  dist/full/桃歌.app              ~860 MB
-  dist/桃歌-<version>-thin.zip    ~97 MB
-  dist/桃歌-<version>-full.zip    ~288 MB
+产物（默认按当前构建机架构）：
+  dist/<arch>/thin/桃歌.app              ~231 MB
+  dist/<arch>/full/桃歌.app              ~860 MB
+  dist/桃歌-<version>-thin-<arch>.zip    ~97 MB
+  dist/桃歌-<version>-full-<arch>.zip    ~288 MB
   dist/VERSIONS.txt
 ```
+
+`MOMO_TARGET_ARCH` 默认取 `uname -m`，`amd64` 会归一为 `x86_64`。
+Apple Silicon 与 Intel 的产物互不覆盖。
+
+发布校验默认矩阵：
+
+```text
+arm64: thin, full
+x86_64: thin
+```
+
+```bash
+make check-release
+
+# 开发时只检查 arm64
+MOMO_RELEASE_MATRIX=arm64:thin,full make check-release
+```
+
+x86_64 构建必须使用 x86_64 Python、PyInstaller 和 Swift helper；
+只改 `target_arch` 不会把 arm64 扩展模块变成 x86_64。
+
+Apple Silicon + Rosetta 可以运行 x86 Python，但 Swift helper 还需要 x86 Swift 运行库和 SDK。
+只有 arm64 Command Line Tools 时，x86 helper 可能在链接阶段失败；此时使用真实 Intel Mac 或带 x86 SDK 的完整 Xcode。
 
 thin / full 都随包：
 
@@ -71,8 +102,8 @@ pyproject 不注册 console script，避免安装出一个不可用的 momo-uta 
 
 | 版本 | 文件 | 内容 | 体积 |
 |---|---|---|---|
-| thin | `桃歌.app`（thin 目录） | 播放器 + 歌词 + LRC + 翻译 + 外部 demucs / ffmpeg | ~231 MB |
-| full | `桃歌.app`（full 目录） | thin + demucs + torch + ffmpeg | ~860 MB |
+| thin | `桃歌.app`（`<arch>/thin`） | 播放器 + 歌词 + LRC + 翻译 + 外部 demucs / ffmpeg | ~231 MB |
+| full | `桃歌.app`（`<arch>/full`） | thin + demucs + torch + ffmpeg | ~860 MB |
 
 ```text
 两者共享同一份用户数据：
@@ -111,8 +142,8 @@ Bundle ID 影响系统身份
 可执行文件和脚本路径不需要给用户看
 ```
 
-thin 和 full 使用同一个 App 显示名，分别放在 `dist/thin/`、`dist/full/`。
-zip 文件名带版本和 variant，避免下载时混淆。打包后用 `scripts/fix_zip_unicode.py` 标记 UTF-8 文件名，避免其他解压工具把 `桃歌.app` 显示成乱码。
+thin 和 full 使用同一个 App 显示名，分别放在 `dist/<arch>/thin/`、`dist/<arch>/full/`。
+zip 文件名带版本、variant 和架构，避免下载时混淆。打包后用 `scripts/fix_zip_unicode.py` 标记 UTF-8 文件名，避免其他解压工具把 `桃歌.app` 显示成乱码。
 
 ## 1. 运行结构
 
