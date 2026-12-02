@@ -31,7 +31,7 @@ def archs(path: Path) -> set[str]:
 
 def check(variant: str, arch: str, want: str) -> bool:
     app = DIST / arch / variant / "桃歌.app"
-    z = DIST / f"桃歌-{want}-{variant}-{arch}.zip"
+    z = DIST / arch / f"桃歌-{want}-{variant}-{arch}.zip"
     helper = app / "Contents" / "Helpers" / "momo-audio"
     exe = app / "Contents" / "MacOS" / f"momo-uta-{variant}"
     ffmpeg = app / "Contents" / "Frameworks" / "bin" / "ffmpeg"
