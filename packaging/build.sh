@@ -55,7 +55,7 @@ require_arch "$PYTHON" "MOMO_PYTHON"
 require_script_arch "$PYINSTALLER" "MOMO_PYINSTALLER"
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)
 OUT="dist/$ARCH/$VARIANT"
-ZIP="dist/桃歌-${VERSION}-${VARIANT}-${ARCH}.zip"
+ZIP="dist/$ARCH/桃歌-${VERSION}-${VARIANT}-${ARCH}.zip"
 
 MOMO_SWIFT_ARCH="$ARCH" ./native/momo-audio/build.sh
 MOMO_VARIANT="$VARIANT" MOMO_TARGET_ARCH="$ARCH" "$PYINSTALLER" --clean --noconfirm \
@@ -97,7 +97,7 @@ fi
   echo
   for a in arm64 x86_64; do
     for v in thin full; do
-      z="dist/桃歌-${VERSION}-${v}-${a}.zip"
+      z="dist/$a/桃歌-${VERSION}-${v}-${a}.zip"
       if [ -f "$z" ]; then
         sum=$(shasum -a 256 "$z" | awk '{print $1}')
         echo "$a/$v  $z  sha256=$sum"
