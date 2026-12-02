@@ -1,5 +1,9 @@
 # 虚拟环境
 .venv/
+
+# x86_64 交叉构建环境
+.python-x86/
+.venv-x86/
 __pycache__/
 *.pyc
 
