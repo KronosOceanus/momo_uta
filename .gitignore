@@ -4,6 +4,8 @@
 # x86_64 交叉构建环境
 .python-x86/
 .venv-x86/
+.python-x86-311/
+.venv-x86-311/
 __pycache__/
 *.pyc
 

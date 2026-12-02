@@ -34,6 +34,7 @@ def check(variant: str, arch: str, want: str) -> bool:
     z = DIST / f"桃歌-{want}-{variant}-{arch}.zip"
     helper = app / "Contents" / "Helpers" / "momo-audio"
     exe = app / "Contents" / "MacOS" / f"momo-uta-{variant}"
+    ffmpeg = app / "Contents" / "Frameworks" / "bin" / "ffmpeg"
     ok = True
     if not app.is_dir():
         print(f"✗ {arch}/{variant}: 缺少 {app}")
@@ -56,7 +57,10 @@ def check(variant: str, arch: str, want: str) -> bool:
     if not exe.is_file():
         print(f"✗ {arch}/{variant}: 缺少可执行文件 {exe}")
         ok = False
-    for label, path in (("app", exe), ("helper", helper)):
+    tools = [("app", exe), ("helper", helper)]
+    if variant == "full":
+        tools.append(("ffmpeg", ffmpeg))
+    for label, path in tools:
         got_archs = archs(path) if path.is_file() else set()
         if arch not in got_archs:
             print(f"✗ {arch}/{variant}: {label} 架构 {sorted(got_archs) or '未知'} != {arch}")
@@ -85,8 +89,8 @@ def check(variant: str, arch: str, want: str) -> bool:
 
 
 def matrix() -> list[tuple[str, list[str]]]:
-    """默认发布矩阵：arm64 thin/full，x86_64 先只要求 thin。"""
-    raw = os.environ.get("MOMO_RELEASE_MATRIX", "arm64:thin,full;x86_64:thin")
+    """默认发布矩阵：arm64 与 x86_64 都提供 thin/full。"""
+    raw = os.environ.get("MOMO_RELEASE_MATRIX", "arm64:thin,full;x86_64:thin,full")
     out: list[tuple[str, list[str]]] = []
     for item in raw.split(";"):
         item = item.strip()
