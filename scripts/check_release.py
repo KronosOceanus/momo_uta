@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""检查已构建的 thin/full 发布包：版本、helper、签名、zip 完整性。"""
+"""检查已构建的 thin/full 发布包：版本、架构、helper、签名、zip。"""
 from __future__ import annotations
 
+import os
 import plistlib
 import re
 import shutil
@@ -21,52 +22,93 @@ def version() -> str:
     return m.group(1)
 
 
-def check(variant: str, want: str) -> bool:
-    app = DIST / variant / "桃歌.app"
-    z = DIST / f"桃歌-{want}-{variant}.zip"
+def archs(path: Path) -> set[str]:
+    r = subprocess.run(["lipo", "-archs", str(path)], capture_output=True, text=True)
+    if r.returncode:
+        return set()
+    return set(r.stdout.split())
+
+
+def check(variant: str, arch: str, want: str) -> bool:
+    app = DIST / arch / variant / "桃歌.app"
+    z = DIST / f"桃歌-{want}-{variant}-{arch}.zip"
     helper = app / "Contents" / "Helpers" / "momo-audio"
+    exe = app / "Contents" / "MacOS" / f"momo-uta-{variant}"
     ok = True
     if not app.is_dir():
-        print(f"✗ {variant}: 缺少 {app}")
+        print(f"✗ {arch}/{variant}: 缺少 {app}")
         return False
     if not z.is_file():
-        print(f"✗ {variant}: 缺少 {z}")
+        print(f"✗ {arch}/{variant}: 缺少 {z}")
         return False
     with (app / "Contents" / "Info.plist").open("rb") as fh:
         info = plistlib.load(fh)
     got = info.get("CFBundleShortVersionString")
     if got != want:
-        print(f"✗ {variant}: plist 版本 {got} != {want}")
+        print(f"✗ {arch}/{variant}: plist 版本 {got} != {want}")
         ok = False
     if info.get("CFBundleDisplayName") != "桃歌" or info.get("CFBundleName") != "桃歌":
-        print(f"✗ {variant}: Info.plist 显示名不是桃歌")
+        print(f"✗ {arch}/{variant}: Info.plist 显示名不是桃歌")
         ok = False
     if not helper.is_file() or not helper.stat().st_mode & 0o111:
-        print(f"✗ {variant}: helper 不存在或不可执行")
+        print(f"✗ {arch}/{variant}: helper 不存在或不可执行")
         ok = False
+    if not exe.is_file():
+        print(f"✗ {arch}/{variant}: 缺少可执行文件 {exe}")
+        ok = False
+    for label, path in (("app", exe), ("helper", helper)):
+        got_archs = archs(path) if path.is_file() else set()
+        if arch not in got_archs:
+            print(f"✗ {arch}/{variant}: {label} 架构 {sorted(got_archs) or '未知'} != {arch}")
+            ok = False
     if shutil.which("codesign"):
         r = subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)],
                            capture_output=True, text=True)
         if r.returncode:
-            print(f"✗ {variant}: codesign 失败\n{r.stderr.strip()}")
+            print(f"✗ {arch}/{variant}: codesign 失败\n{r.stderr.strip()}")
             ok = False
     with zipfile.ZipFile(z) as zf:
         bad = zf.testzip()
         if bad:
-            print(f"✗ {variant}: zip 损坏 {bad}")
+            print(f"✗ {arch}/{variant}: zip 损坏 {bad}")
             ok = False
         names = set(zf.namelist())
         if not any(n.endswith("Contents/Helpers/momo-audio") for n in names):
-            print(f"✗ {variant}: zip 内没有 Helpers/momo-audio")
+            print(f"✗ {arch}/{variant}: zip 内没有 Helpers/momo-audio")
+            ok = False
+        if not any(n.endswith(f"Contents/MacOS/momo-uta-{variant}") for n in names):
+            print(f"✗ {arch}/{variant}: zip 内没有可执行文件")
             ok = False
     if ok:
-        print(f"✓ {variant}: {want} / helper / codesign / zip")
+        print(f"✓ {arch}/{variant}: {want} / {arch} / helper / codesign / zip")
     return ok
+
+
+def matrix() -> list[tuple[str, list[str]]]:
+    """默认发布矩阵：arm64 thin/full，x86_64 先只要求 thin。"""
+    raw = os.environ.get("MOMO_RELEASE_MATRIX", "arm64:thin,full;x86_64:thin")
+    out: list[tuple[str, list[str]]] = []
+    for item in raw.split(";"):
+        item = item.strip()
+        if not item:
+            continue
+        if ":" not in item:
+            raise SystemExit(f"bad MOMO_RELEASE_MATRIX item: {item}")
+        arch, variants = item.split(":", 1)
+        arch = arch.strip()
+        if arch not in ("arm64", "x86_64"):
+            raise SystemExit(f"unsupported arch: {arch}")
+        names = [v.strip() for v in variants.split(",") if v.strip()]
+        bad = [v for v in names if v not in ("thin", "full")]
+        if bad:
+            raise SystemExit(f"unsupported variant: {', '.join(bad)}")
+        out.append((arch, names))
+    return out
 
 
 def main() -> int:
     want = version()
-    results = [check(v, want) for v in ("thin", "full")]
+    results = [check(v, a, want) for a, variants in matrix() for v in variants]
     return 0 if all(results) else 1
 
 

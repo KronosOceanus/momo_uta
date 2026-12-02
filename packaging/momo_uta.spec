@@ -15,8 +15,10 @@ ROOT = Path(SPECPATH).resolve().parent
 VERSION = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"),
                     re.M).group(1)
 VARIANT = os.environ.get("MOMO_VARIANT", "thin")
+TARGET_ARCH = os.environ.get("MOMO_TARGET_ARCH", "arm64")
 IDENTITY = os.environ.get("MOMO_CODESIGN_IDENTITY") or ""
 assert VARIANT in ("thin", "full"), VARIANT
+assert TARGET_ARCH in ("arm64", "x86_64"), TARGET_ARCH
 NAME = f"momo-uta-{VARIANT}"
 
 datas = [
@@ -116,7 +118,7 @@ exe = EXE(
     upx=False,
     console=False,
     argv_emulation=False,
-    target_arch="arm64",
+    target_arch=TARGET_ARCH,
     codesign_identity=IDENTITY or None,
     entitlements_file=(str(ROOT / "packaging" / "entitlements.plist")
                        if IDENTITY else None),
