@@ -66,6 +66,8 @@ BUILT_APP="$OUT/$NAME.app"
 APP="$OUT/桃歌.app"
 rm -rf "$APP"
 mv "$BUILT_APP" "$APP"
+# COLLECT leaves a raw onedir beside the .app; it is not part of the package.
+rm -rf "$OUT/$NAME"
 mkdir -p "$APP/Contents/Helpers"
 cp dist/native/momo-audio "$APP/Contents/Helpers/momo-audio"
 IDENTITY="${MOMO_CODESIGN_IDENTITY:-}"
@@ -105,6 +107,8 @@ fi
     done
   done
 } > dist/VERSIONS.txt
+# The native helper is a build intermediate; the signed copy is in the app.
+rm -rf dist/native
 if [ -n "${MOMO_NOTARY_PROFILE:-}" ]; then
   xcrun notarytool submit "$ZIP" --keychain-profile "$MOMO_NOTARY_PROFILE" --wait
   xcrun stapler staple "$APP"
