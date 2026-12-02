@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.6.7] - 2026-12-02
+
+### 打包
+
+- 增加 GitHub Actions tag 自动发布流程。
+- 自动构建 arm64 / x86_64 的 thin / full DMG 和 ZIP。
+- GitHub Release 自动上传 4 个 DMG、4 个 ZIP 和 checksums。
+
+### 验证
+
+- 通过 `v1.6.7` tag 实际触发一次自动发布。
+
 ## [1.6.6] - 2026-12-02
 
 ### 打包
