@@ -153,6 +153,34 @@ Bundle ID 影响系统身份
 thin 和 full 使用同一个 App 显示名，分别放在 `dist/<arch>/thin/`、`dist/<arch>/full/`。
 zip 文件名带版本、variant 和架构，避免下载时混淆。打包后用 `scripts/fix_zip_unicode.py` 标记 UTF-8 文件名，避免其他解压工具把 `桃歌.app` 显示成乱码。
 
+## 0.2 自动发版
+
+`.github/workflows/release.yml` 在推送 `v*` tag 时自动构建：
+
+```text
+arm64 thin / full
+x86_64 thin / full
+```
+
+矩阵：
+
+```text
+arm64  → macos-15（Apple Silicon）
+x86_64 → macos-15-intel（Intel）
+```
+
+每个 job 生成 DMG + ZIP，最后 release job 统一上传。
+GitHub 会去掉资产名中的中文，因此 release 资产名使用 `Taoge-...`；
+App、窗口和文件名内部仍是「桃歌」。
+
+```text
+git tag v1.6.7
+git push origin v1.6.7
+```
+
+只有 tag 会触发，普通 `push main` 不会。
+当前仍是 ad-hoc 签名，未做 Developer ID / 公证。
+
 ## 1. 运行结构
 
 ```text
