@@ -54,7 +54,7 @@ Apple Silicon 与 Intel 的产物互不覆盖。
 
 ```text
 arm64: thin, full
-x86_64: thin
+x86_64: thin, full
 ```
 
 ```bash
@@ -66,6 +66,9 @@ MOMO_RELEASE_MATRIX=arm64:thin,full make check-release
 
 x86_64 构建必须使用 x86_64 Python、PyInstaller 和 Swift helper；
 只改 `target_arch` 不会把 arm64 扩展模块变成 x86_64。
+
+Intel full 使用 Python 3.11 + torch 2.0.0 + torchaudio 2.0.1 + demucs 4.0.1；
+x86_64 ffmpeg 通过 `MOMO_FFMPEG` 显式传入。
 
 Apple Silicon 上交叉构建 x86_64 时，构建脚本自动把 `packaging/rosetta-bin`
 加入 PATH，让 PyInstaller 通过 arm64 lipo 处理 x86_64 二进制。
