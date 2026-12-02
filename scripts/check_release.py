@@ -32,6 +32,7 @@ def archs(path: Path) -> set[str]:
 def check(variant: str, arch: str, want: str) -> bool:
     app = DIST / arch / variant / "桃歌.app"
     z = DIST / arch / f"桃歌-{want}-{variant}-{arch}.zip"
+    dmg = DIST / arch / f"桃歌-{want}-{variant}-{arch}.dmg"
     helper = app / "Contents" / "Helpers" / "momo-audio"
     exe = app / "Contents" / "MacOS" / f"momo-uta-{variant}"
     ffmpeg = app / "Contents" / "Frameworks" / "bin" / "ffmpeg"
@@ -41,6 +42,9 @@ def check(variant: str, arch: str, want: str) -> bool:
         return False
     if not z.is_file():
         print(f"✗ {arch}/{variant}: 缺少 {z}")
+        return False
+    if not dmg.is_file():
+        print(f"✗ {arch}/{variant}: 缺少 {dmg}")
         return False
     with (app / "Contents" / "Info.plist").open("rb") as fh:
         info = plistlib.load(fh)
@@ -70,6 +74,11 @@ def check(variant: str, arch: str, want: str) -> bool:
                            capture_output=True, text=True)
         if r.returncode:
             print(f"✗ {arch}/{variant}: codesign 失败\n{r.stderr.strip()}")
+            ok = False
+    if shutil.which("hdiutil"):
+        r = subprocess.run(["hdiutil", "verify", str(dmg)], capture_output=True, text=True)
+        if r.returncode:
+            print(f"✗ {arch}/{variant}: DMG 校验失败")
             ok = False
     with zipfile.ZipFile(z) as zf:
         bad = zf.testzip()
