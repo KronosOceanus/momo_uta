@@ -1,6 +1,6 @@
 # 打包
 
-> 已配置 PyInstaller onedir，构建 thin / full 两种 `.app`。
+> 已配置 PyInstaller onedir，构建 arm64 / x86_64 的 thin / full `.app`。
 
 > Intel / x86_64 适配方案见 [Intel Mac x86_64 适配方案](<../implementation/Intel Mac x86_64适配方案-2026-12-02.md>)。
 
@@ -13,15 +13,14 @@
 ```
 
 ```text
-2026-11-30 v1.5.0 已重建：
-  thin / full 两种 .app
+2026-12-02 v1.6.7：
+  arm64 / x86_64 的 thin / full .app
+  每个架构都有 DMG + ZIP
   具体 commit / sha256 见 dist/VERSIONS.txt
-  thin / full 两种 zip
-  VERSIONS.txt（commit + sha256）
 ```
 
 ```text
-已配置 PyInstaller onedir，两种 .app 都能构建：
+已配置 PyInstaller onedir，两种版本、两种架构都能构建：
   thin  薄壳版（外部 demucs / ffmpeg）
   full  完整版（内置 demucs + torch + ffmpeg）
 ```
@@ -303,8 +302,8 @@ full 的体积主要来自 torch、torch 依赖和 ffmpeg。
 ```text
 PyInstaller onedir
   → .app
-  → zip（当前）
-  → DMG（未做）
+  → DMG
+  → ZIP
 ```
 
 ```text
@@ -449,12 +448,11 @@ Dock 重新显示
 
 ```text
 1. 没有签名 / 公证
-2. 没有 .dmg 构建脚本
-3. 没有自动更新
-4. thin 的外部 demucs / ffmpeg 需要用户自己安装
-5. thin / full 共享同一份 Application Support 数据
-6. 尚未做 universal2
-7. 尚未做正式首启迁移
+2. 没有自动更新
+3. thin 的外部 demucs / ffmpeg 需要用户自己安装
+4. thin / full 共享同一份 Application Support 数据
+5. 尚未做 universal2
+6. 尚未做正式首启迁移
 ```
 
 ## 13. 相关
