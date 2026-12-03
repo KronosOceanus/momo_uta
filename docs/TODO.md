@@ -166,17 +166,13 @@
 
 ### 5. 打包与分发工程
 
-- 状态：⬜ 未做
 - 优先级：低到中（看是否对外分发）
 - 现状：
   - ad-hoc 签名
-  - arm64 only
-  - 无公证
-  - 无 DMG
+  - 未公证
 - 目标：
   - Developer ID + notarization
   - 可选 universal2
-  - DMG
-  - 发布校验脚本（已有 `make check-release`）
+  - 正式首启迁移
 - 注意：
   - 不要和代码重构混在一起

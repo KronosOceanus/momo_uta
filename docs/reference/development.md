@@ -190,8 +190,8 @@ demo 模式按需发布 window.__MOMO_DEMO_API__。
 ```
 
 ```text
-产物：dist/<variant>/
-zip：dist/
+产物：dist/<arch>/<variant>/桃歌.app
+DMG / ZIP：dist/<arch>/
 包校验：make check-release
 ```
 
