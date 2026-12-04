@@ -114,8 +114,8 @@ fi
     done
   done
 } > dist/VERSIONS.txt
-# The native helper is a build intermediate; the signed copy is in the app.
-rm -rf dist/native
+# Keep dist/native/momo-audio: the development app loads it at runtime.
+# The signed package contains its own copy under Contents/Helpers.
 if [ -n "${MOMO_NOTARY_PROFILE:-}" ]; then
   xcrun notarytool submit "$ZIP" --keychain-profile "$MOMO_NOTARY_PROFILE" --wait
   xcrun stapler staple "$APP"
