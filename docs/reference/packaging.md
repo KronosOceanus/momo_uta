@@ -13,7 +13,7 @@
 ```
 
 ```text
-2026-12-02 v1.6.7：
+2026-12-06 v1.6.8：
   arm64 / x86_64 的 thin / full .app
   每个架构都有 DMG + ZIP
   具体 commit / sha256 见 dist/VERSIONS.txt
@@ -173,8 +173,8 @@ GitHub 会去掉资产名中的中文，因此 release 资产名使用 `Taoge-..
 App、窗口和文件名内部仍是「桃歌」。
 
 ```text
-git tag v1.6.7
-git push origin v1.6.7
+git tag v1.6.8
+git push origin v1.6.8
 ```
 
 只有 tag 会触发，普通 `push main` 不会。
