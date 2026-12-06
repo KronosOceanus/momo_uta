@@ -13,9 +13,10 @@
 ```
 
 ```text
-2026-12-06 v1.6.9：
+2026-12-06 v1.6.10：
   arm64 / x86_64 的 thin / full .app
-  每个架构都有 DMG + ZIP
+  GitHub Release 只发布 DMG
+  本地构建默认输出 .app + ZIP，不生成 DMG
   具体 commit / sha256 见 dist/VERSIONS.txt
 ```
 
@@ -26,8 +27,11 @@
 ```
 
 ```bash
-# 当前构建机架构
+# 本地构建（默认 .app + ZIP，不生成 DMG）
 ./packaging/build.sh thin|full
+
+# GitHub 发布（只生成 DMG）
+MOMO_PACKAGE_FORMAT=dmg ./packaging/build.sh thin|full
 
 # 显式指定架构（x86_64 需要 x86_64 Python 环境）
 MOMO_TARGET_ARCH=arm64 ./packaging/build.sh thin
@@ -38,18 +42,27 @@ MOMO_PYINSTALLER=.venv-x86/bin/pyinstaller \
 ```
 
 ```text
-产物（默认按当前构建机架构）：
+产物（默认本地格式，按当前构建机架构）：
   dist/<arch>/thin/桃歌.app              ~231 MB
   dist/<arch>/full/桃歌.app              ~860 MB
   dist/<arch>/桃歌-<version>-thin-<arch>.zip    ~97 MB
   dist/<arch>/桃歌-<version>-full-<arch>.zip    ~288 MB
+  dist/VERSIONS.txt
+
+MOMO_PACKAGE_FORMAT=dmg 时改为：
   dist/<arch>/桃歌-<version>-thin-<arch>.dmg
   dist/<arch>/桃歌-<version>-full-<arch>.dmg
-  dist/VERSIONS.txt
 ```
 
 `MOMO_TARGET_ARCH` 默认取 `uname -m`，`amd64` 会归一为 `x86_64`。
 Apple Silicon 与 Intel 的产物互不覆盖。
+
+本地默认校验 ZIP；检查 GitHub 产物时设置环境变量：
+
+```bash
+MOMO_PACKAGE_FORMAT=zip make check-release   # 本地默认
+MOMO_PACKAGE_FORMAT=dmg make check-release   # GitHub DMG
+```
 
 发布校验默认矩阵：
 
@@ -168,13 +181,13 @@ arm64  → macos-15（Apple Silicon）
 x86_64 → macos-15-intel（Intel）
 ```
 
-每个 job 生成 DMG + ZIP，最后 release job 统一上传。
+每个 job 只生成 DMG，最后 release job 统一上传 DMG 和 checksums。
 GitHub 会去掉资产名中的中文，因此 release 资产名使用 `Taoge-...`；
 App、窗口和文件名内部仍是「桃歌」。
 
 ```text
-git tag v1.6.9
-git push origin v1.6.9
+git tag v1.6.10
+git push origin v1.6.10
 ```
 
 只有 tag 会触发，普通 `push main` 不会。
@@ -302,8 +315,8 @@ full 的体积主要来自 torch、torch 依赖和 ffmpeg。
 ```text
 PyInstaller onedir
   → .app
-  → DMG
-  → ZIP
+  → 本地：ZIP
+  → GitHub：DMG
 ```
 
 ```text

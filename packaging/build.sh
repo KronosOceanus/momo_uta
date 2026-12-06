@@ -24,6 +24,12 @@ if [ "$ARCH" = "x86_64" ] && [ "$HOST_ARCH" = "arm64" ]; then
   export PATH
 fi
 
+PACKAGE_FORMAT="${MOMO_PACKAGE_FORMAT:-zip}"
+case "$PACKAGE_FORMAT" in
+  zip|dmg|both) ;;
+  *) echo "unsupported MOMO_PACKAGE_FORMAT=$PACKAGE_FORMAT (use zip, dmg or both)" >&2; exit 2 ;;
+esac
+
 PYTHON="${MOMO_PYTHON:-.venv/bin/python}"
 PYINSTALLER="${MOMO_PYINSTALLER:-.venv/bin/pyinstaller}"
 NAME="momo-uta-$VARIANT"
@@ -83,15 +89,19 @@ else
   codesign --force --sign - "$HELPER"
   codesign --force --deep --sign - "$APP"
 fi
-rm -f "$ZIP"
-if command -v ditto >/dev/null 2>&1; then
-  ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIP"
-else
-  ZIP_ABS="$(pwd)/$ZIP"
-  (cd "$OUT" && zip -qry "$ZIP_ABS" "桃歌.app")
+if [ "$PACKAGE_FORMAT" = "zip" ] || [ "$PACKAGE_FORMAT" = "both" ]; then
+  rm -f "$ZIP"
+  if command -v ditto >/dev/null 2>&1; then
+    ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIP"
+  else
+    ZIP_ABS="$(pwd)/$ZIP"
+    (cd "$OUT" && zip -qry "$ZIP_ABS" "桃歌.app")
+  fi
+  "$PYTHON" scripts/fix_zip_unicode.py "$ZIP"
 fi
-"$PYTHON" scripts/fix_zip_unicode.py "$ZIP"
-./packaging/dmg.sh "$APP" "$DMG"
+if [ "$PACKAGE_FORMAT" = "dmg" ] || [ "$PACKAGE_FORMAT" = "both" ]; then
+  ./packaging/dmg.sh "$APP" "$DMG"
+fi
 
 {
   echo "桃歌 — 打包版本"
@@ -117,8 +127,13 @@ fi
 # Keep dist/native/momo-audio: the development app loads it at runtime.
 # The signed package contains its own copy under Contents/Helpers.
 if [ -n "${MOMO_NOTARY_PROFILE:-}" ]; then
-  xcrun notarytool submit "$ZIP" --keychain-profile "$MOMO_NOTARY_PROFILE" --wait
-  xcrun stapler staple "$APP"
+  if [ -f "$DMG" ]; then
+    xcrun notarytool submit "$DMG" --keychain-profile "$MOMO_NOTARY_PROFILE" --wait
+    xcrun stapler staple "$DMG"
+  elif [ -f "$ZIP" ]; then
+    xcrun notarytool submit "$ZIP" --keychain-profile "$MOMO_NOTARY_PROFILE" --wait
+    xcrun stapler staple "$APP"
+  fi
 fi
 echo "built $APP"
 echo "built $ZIP"

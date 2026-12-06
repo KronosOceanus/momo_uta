@@ -74,16 +74,15 @@ jobs:
           if [ "${{ matrix.variant }}" = "full" ]; then
             export MOMO_FFMPEG="$(command -v ffmpeg)"
           fi
+          export MOMO_PACKAGE_FORMAT=dmg
           ./packaging/build.sh "${{ matrix.variant }}"
 
-      - name: Upload DMG and ZIP
+      - name: Upload DMG
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.arch }}-${{ matrix.variant }}
           if-no-files-found: error
-          path: |
-            dist/${{ matrix.arch }}/*.dmg
-            dist/${{ matrix.arch }}/*.zip
+          path: dist/${{ matrix.arch }}/*.dmg
 
   release:
     name: publish GitHub Release
@@ -104,7 +103,7 @@ jobs:
           set -euo pipefail
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)
           mkdir -p release
-          find artifacts -type f \( -name '*.dmg' -o -name '*.zip' \) -print0 |
+          find artifacts -type f -name '*.dmg' -print0 |
             while IFS= read -r -d '' f; do
               base=$(basename "$f")
               # GitHub drops non-ASCII release asset names; keep the public

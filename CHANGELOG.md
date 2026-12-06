@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.6.10] - 2026-12-06
+
+### 打包
+
+- GitHub Release 只生成和上传 DMG，不再生成 ZIP。
+- 本地构建默认只生成 `.app` 和 ZIP，不再生成 DMG；可用 `MOMO_PACKAGE_FORMAT` 显式选择格式。
+- `check-release` 按 `MOMO_PACKAGE_FORMAT` 校验对应产物。
+
+### 验证
+
+- 599 项 Python、208 项 Node。
+- 架构检查、前端检查、pyflakes 和 `git diff --check` 通过。
+
 ## [1.6.9] - 2026-12-06
 
 ### 界面

@@ -5,7 +5,7 @@
 <h1 align="center">桃歌 · momo uta</h1>
 
 <p align="center">
-  <strong>v1.6.9</strong>
+  <strong>v1.6.10</strong>
   <br>
 
   日语歌练习神器
@@ -93,7 +93,7 @@
 
 ## 安装包
 
-提供 macOS 12+ 的 DMG 和 ZIP：
+提供 macOS 12+ 的安装包：GitHub Release 为 DMG；本地构建为 .app + ZIP：
 
 ```text
 Apple Silicon：arm64

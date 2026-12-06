@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""检查已构建的 thin/full 发布包：版本、架构、helper、签名、zip。"""
+"""检查已构建的 thin/full 发布包：版本、架构、helper、签名和选定格式。"""
 from __future__ import annotations
 
 import os
@@ -22,6 +22,13 @@ def version() -> str:
     return m.group(1)
 
 
+def package_format() -> str:
+    value = os.environ.get("MOMO_PACKAGE_FORMAT", "zip")
+    if value not in ("zip", "dmg", "both"):
+        raise SystemExit(f"unsupported MOMO_PACKAGE_FORMAT={value} (use zip, dmg or both)")
+    return value
+
+
 def archs(path: Path) -> set[str]:
     r = subprocess.run(["lipo", "-archs", str(path)], capture_output=True, text=True)
     if r.returncode:
@@ -33,6 +40,8 @@ def check(variant: str, arch: str, want: str) -> bool:
     app = DIST / arch / variant / "桃歌.app"
     z = DIST / arch / f"桃歌-{want}-{variant}-{arch}.zip"
     dmg = DIST / arch / f"桃歌-{want}-{variant}-{arch}.dmg"
+    want_zip = package_format() in ("zip", "both")
+    want_dmg = package_format() in ("dmg", "both")
     helper = app / "Contents" / "Helpers" / "momo-audio"
     exe = app / "Contents" / "MacOS" / f"momo-uta-{variant}"
     ffmpeg = app / "Contents" / "Frameworks" / "bin" / "ffmpeg"
@@ -40,10 +49,10 @@ def check(variant: str, arch: str, want: str) -> bool:
     if not app.is_dir():
         print(f"✗ {arch}/{variant}: 缺少 {app}")
         return False
-    if not z.is_file():
+    if want_zip and not z.is_file():
         print(f"✗ {arch}/{variant}: 缺少 {z}")
         return False
-    if not dmg.is_file():
+    if want_dmg and not dmg.is_file():
         print(f"✗ {arch}/{variant}: 缺少 {dmg}")
         return False
     with (app / "Contents" / "Info.plist").open("rb") as fh:
@@ -75,25 +84,26 @@ def check(variant: str, arch: str, want: str) -> bool:
         if r.returncode:
             print(f"✗ {arch}/{variant}: codesign 失败\n{r.stderr.strip()}")
             ok = False
-    if shutil.which("hdiutil"):
+    if want_dmg and shutil.which("hdiutil"):
         r = subprocess.run(["hdiutil", "verify", str(dmg)], capture_output=True, text=True)
         if r.returncode:
             print(f"✗ {arch}/{variant}: DMG 校验失败")
             ok = False
-    with zipfile.ZipFile(z) as zf:
-        bad = zf.testzip()
-        if bad:
-            print(f"✗ {arch}/{variant}: zip 损坏 {bad}")
-            ok = False
-        names = set(zf.namelist())
-        if not any(n.endswith("Contents/Helpers/momo-audio") for n in names):
-            print(f"✗ {arch}/{variant}: zip 内没有 Helpers/momo-audio")
-            ok = False
-        if not any(n.endswith(f"Contents/MacOS/momo-uta-{variant}") for n in names):
-            print(f"✗ {arch}/{variant}: zip 内没有可执行文件")
-            ok = False
+    if want_zip:
+        with zipfile.ZipFile(z) as zf:
+            bad = zf.testzip()
+            if bad:
+                print(f"✗ {arch}/{variant}: zip 损坏 {bad}")
+                ok = False
+            names = set(zf.namelist())
+            if not any(n.endswith("Contents/Helpers/momo-audio") for n in names):
+                print(f"✗ {arch}/{variant}: zip 内没有 Helpers/momo-audio")
+                ok = False
+            if not any(n.endswith(f"Contents/MacOS/momo-uta-{variant}") for n in names):
+                print(f"✗ {arch}/{variant}: zip 内没有可执行文件")
+                ok = False
     if ok:
-        print(f"✓ {arch}/{variant}: {want} / {arch} / helper / codesign / zip")
+        print(f"✓ {arch}/{variant}: {want} / {arch} / helper / codesign / {package_format()}")
     return ok
 
 
