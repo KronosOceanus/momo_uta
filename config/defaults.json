@@ -77,7 +77,7 @@
       ".aac",
       ".ogg"
     ],
-    "max_import_paths": 200,
+    "max_import_paths": 5000,
     "max_scan_files": 5000
   },
   "http": {

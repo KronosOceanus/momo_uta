@@ -18,7 +18,7 @@ from .lyrics import normalize
 
 AUDIO_EXT = set(LB["extensions"])
 LYRIC_EXT = {".lrc", ".nhlrc"}
-MAX_IMPORT_PATHS = int(LB.get("max_import_paths", 200) or 200)
+MAX_IMPORT_PATHS = int(LB.get("max_import_paths", 5000) or 5000)
 MAX_SCAN_FILES = int(LB.get("max_scan_files", 5000) or 5000)
 
 
