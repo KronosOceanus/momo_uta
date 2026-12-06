@@ -140,7 +140,7 @@ export function createReader({
       });
       if(status){
         const notice = document.createElement('div');
-        notice.className = 'rematch-failure';
+        notice.className = info?.status === 'partial' ? 'rematch-partial' : 'rematch-failure';
         notice.textContent = status;
         box.appendChild(notice);
       }
