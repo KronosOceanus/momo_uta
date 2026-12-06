@@ -8,6 +8,7 @@ import json
 
 from momo_yomi.config import CFG, LOCAL_CONFIG_WARNING, PUI
 from .core import tools as TOOLS
+from .version import __version__
 
 STATIC = Path(__file__).parent / "static"
 
@@ -29,6 +30,7 @@ def _frontend_cfg() -> dict:
 
 def page(nonce: str = "") -> str:
     html = (STATIC / "player.html").read_text(encoding="utf-8")
+    html = html.replace("<title>桃歌</title>", f"<title>桃歌 v{__version__}</title>", 1)
     cfg = json.dumps(_frontend_cfg(), ensure_ascii=False).replace("</", "<\\/")
     theme = "light" if PUI.get("theme") == "light" else "dark"
     html = html.replace('<html lang="ja" data-theme="dark">',

@@ -24,6 +24,7 @@ from momo_player.http.routes import TOKEN
 from momo_player.core import cache_cleanup as CACHE_CLEAN
 from momo_player.core import jobs as JOBS
 from momo_player.core import tools as TOOLS
+from momo_player.version import __version__
 
 from momo_uta_app import logsetup
 from momo_uta_app.desktop_bridge import momo_app_call
@@ -277,7 +278,7 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
             pass
 
     window = webview.create_window(
-        "桃歌", f"http://127.0.0.1:{port}/#token={TOKEN}",
+        f"桃歌 v{__version__}", f"http://127.0.0.1:{port}/#token={TOKEN}",
         width=APP["window_width"], height=APP["window_height"],
         min_size=tuple(APP["window_min"]), js_api=Api(),
     )
