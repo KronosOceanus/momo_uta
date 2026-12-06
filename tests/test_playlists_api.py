@@ -181,7 +181,7 @@ class TestMatchAction(unittest.TestCase):
         from momo_player.core import library as LIB
         from momo_player.core.library import CACHE
         from momo_player.service import playlist as SVC
-        from momo_player.service import song as SONG
+        from momo_player.service import lyrics as LYRICS
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -194,7 +194,7 @@ class TestMatchAction(unittest.TestCase):
             old = PL.FILE
             PL.set_file(root / "playlists.json")
             try:
-                with patch.object(SONG, "lazy_match") as lazy:
+                with patch.object(LYRICS, "lazy_match") as lazy:
                     res = SVC.playlists_action({"action": "match", "uid": "fp1"})
             finally:
                 PL.set_file(old)

@@ -210,7 +210,8 @@ trans 是稀疏行属性，不存时间戳。
 ## 7. 自动匹配
 
 ```python
-auto_match(title, artist, duration)
+automatic.auto_match_status(title, artist, duration)
+# 返回 (hit, status)
 ```
 
 ```text
@@ -228,7 +229,7 @@ auto_match(title, artist, duration)
 
 ## 8. 重新匹配
 
-页面通过 `rematch` job 并发搜索网易云和 QQ 音乐的候选元数据，保留成功来源的候选并提示失败来源。歌词缓存和 nhlrc 保持原样。自动匹配继续使用网易云。 [手动搜索接口](http-api.md#29-apijobs)
+页面通过 `rematch` job 搜索候选元数据。正式入口默认只查网易云；QQ 适配器保留为后续备用来源，当前不提供页面入口。歌词缓存和 nhlrc 保持原样。自动匹配同样使用网易云。 [手动搜索接口](http-api.md#29-apijobs)
 
 ```text
 候选列表不标“当前正在用的是哪条”。
@@ -297,7 +298,7 @@ lazy_match(item)
 
 ```text
 disabled 直接跳过
-  → get_lrc(force=True)
+  → automatic.get_lrc_status(..., force=True)
   → LIB.refresh(uid)
 ```
 
@@ -326,24 +327,7 @@ rematch 本身不读写歌词缓存。
 缓存键、TTL、删除和清理归 cache.md。
 ```
 
-## 12. 扫描 CLI
-
-```bash
-python -m momo_player.core.lyrics_fetch --scan <folder>
-```
-
-```text
-只扫描日文名文件
-is_likely_song 排除 BGM/伴奏
-逐首 get_lrc
-写覆盖报告
-```
-
-```text
-开发/评测工具，不是播放器主路径。
-```
-
-## 13. 已知限制
+## 12. 已知限制
 
 ```text
 1. 歌手不是硬过滤，只参与打分。
@@ -356,7 +340,7 @@ is_likely_song 排除 BGM/伴奏
 8. 手动候选不显示“当前使用中”。
 ```
 
-## 14. 测试
+## 13. 测试
 
 ```text
 tests/test_lyrics.py
@@ -378,7 +362,7 @@ disabled 跳过懒匹配
 负缓存 TTL
 ```
 
-## 15. 不做
+## 14. 不做
 
 ```text
 不做音乐识别
@@ -388,7 +372,7 @@ disabled 跳过懒匹配
 不在匹配阶段改写 nhlrc（pick 除外）
 ```
 
-## 16. 相关
+## 15. 相关
 
 ```text
 nhlrc 格式 → nhlrc.md

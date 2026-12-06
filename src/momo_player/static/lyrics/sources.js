@@ -2,13 +2,23 @@ const SOURCE_LABELS = new Map([['netease', '网易云音乐'], ['qq', 'QQ 音乐
 
 export const sourceLabel = source => SOURCE_LABELS.get(source) ?? source ?? '';
 
+export function sourceStatusText(source){
+  switch(source?.status){
+    case 'timeout': return '搜索超时';
+    case 'rate_limited': return '请求频率受限';
+    case 'bad_response': return '返回异常';
+    case 'network_error': return '搜索失败';
+    case 'partial': return '部分结果不可用，结果可能不完整';
+    default: return '';
+  }
+}
+
 export function sourceFailures(sources){
   const failures = [];
   for(const source of sources ?? []){
     const label = sourceLabel(source?.name);
-    if(!label) continue;
-    if(source.status==='timeout') failures.push(`${label}超时`);
-    else if(source.status==='network_error' || source.status==='bad_response') failures.push(`${label}搜索失败`);
+    const text = sourceStatusText(source);
+    if(label && text) failures.push(`${label}${text}`);
   }
   return failures;
 }

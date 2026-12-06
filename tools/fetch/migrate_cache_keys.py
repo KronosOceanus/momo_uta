@@ -9,8 +9,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from momo_player.core import lyrics as LY
-from momo_player.core.lyrics_cache import CACHE
+from momo_player.core.lyrics.cache import CACHE, cache_path
+from momo_player.core.lyrics.normalize import clean_artist
 
 
 def main() -> None:
@@ -25,8 +25,8 @@ def main() -> None:
         if not title:
             kept += 1
             continue
-        artist = LY.clean_artist(artist) if artist else artist   # 歌手去重后键会变
-        target = LY.cache_path(title, artist)
+        artist = clean_artist(artist) if artist else artist   # 歌手去重后键会变
+        target = cache_path(title, artist)
         if target.name == p.name:
             kept += 1
             continue

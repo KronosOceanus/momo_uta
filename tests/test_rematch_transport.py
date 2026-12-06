@@ -10,11 +10,31 @@ from threading import Event, Thread
 from time import monotonic
 from unittest.mock import patch
 
-from momo_player.core import lyrics_fetch as LF
-from momo_player.core import lyrics_http as HTTP
+from momo_player.core.lyrics import http as HTTP
+from momo_player.core.lyrics.sources import netease
+from momo_player.core.lyrics.sources import qq as QQ
 
 
 _HEADERS = {"User-Agent": "momo-test", "Referer": "https://example.test/", "X-Provider": "test"}
+
+
+class TestProviderCandidateIds(unittest.TestCase):
+    def test_netease_ids_preserve_http_integer_and_string_rules(self):
+        for value in (1, 10**20 - 1, "1", "00042", "9" * 20):
+            with self.subTest(value=value):
+                self.assertTrue(netease.valid_id(value))
+        for value in (0, -1, 10**20, "", "0", "-1", "1" * 21,
+                      "１２３", True, 1.0, None):
+            with self.subTest(value=value):
+                self.assertFalse(netease.valid_id(value))
+
+    def test_qq_ids_remain_case_sensitive_strings(self):
+        for value in ("aBc123", "0a", "A" * 32):
+            with self.subTest(value=value):
+                self.assertTrue(QQ.valid_id(value))
+        for value in ("", "A" * 33, "x-y", 123, True):
+            with self.subTest(value=value):
+                self.assertFalse(QQ.valid_id(value))
 
 
 class TestSearchBudget(unittest.TestCase):
@@ -27,7 +47,7 @@ class TestSearchBudget(unittest.TestCase):
 
         with patch.object(HTTP, "fetch_text", side_effect=response) as get:
             with self.assertRaises(HTTP.ManualSearchCanceled):
-                LF.search_candidates("曲", "歌手", deadline=monotonic() + 5, cancel_event=cancel)
+                netease.search_candidate_records("曲", "歌手", deadline=monotonic() + 5, cancel_event=cancel)
         self.assertEqual(get.call_count, 1)
 
     def test_request_timeout_retries_with_same_deadline(self):
@@ -36,21 +56,21 @@ class TestSearchBudget(unittest.TestCase):
         cancel = Event()
         with patch.object(HTTP, "fetch_text", side_effect=[
                 HTTP.LyricsNetworkError("上游请求超时"), json.dumps(result), "not JSON"]) as get:
-            rows = LF.search_candidates("曲", "歌手", deadline=deadline, cancel_event=cancel)
-        self.assertEqual(rows[0]["id"], 12)
-        self.assertEqual(rows[0]["duration"], 59.8)
+            records = netease.search_candidate_records("曲", "歌手", deadline=deadline, cancel_event=cancel)
+        self.assertEqual(records[0].id, 12)
+        self.assertEqual(records[0].duration, 59.8)
         self.assertEqual(get.call_count, 3)
         self.assertTrue(all(c.kwargs == {"deadline": deadline, "cancel_event": cancel,
-                                          "headers": LF.UA, "https_only": False}
+                                          "headers": netease.UA, "https_only": False}
                             for c in get.call_args_list))
 
     def test_all_invalid_responses_and_valid_empty_are_distinct(self):
         with patch.object(HTTP, "fetch_text", side_effect=[
                 HTTP.LyricsNetworkError("down"), "not JSON", '{"result":{"songs":null}}']):
-            with self.assertRaises(LF.ManualSearchNetworkError):
-                LF.search_candidates("曲", "歌手", deadline=monotonic() + 5)
+            with self.assertRaises(netease.ManualSearchNetworkError):
+                netease.search_candidate_records("曲", "歌手", deadline=monotonic() + 5)
         with patch.object(HTTP, "fetch_text", return_value='{"result":{"songs":[]}}'):
-            self.assertEqual(LF.search_candidates("曲", "歌手", deadline=monotonic() + 5), [])
+            self.assertEqual(netease.search_candidate_records("曲", "歌手", deadline=monotonic() + 5), [])
 
     def test_deadline_after_read_overrides_an_earlier_valid_response(self):
         current = 1.0
@@ -66,7 +86,7 @@ class TestSearchBudget(unittest.TestCase):
         with patch.object(HTTP, "monotonic", side_effect=lambda: current), \
              patch.object(HTTP, "fetch_text", side_effect=response) as get:
             with self.assertRaises(HTTP.ManualSearchTimeout):
-                LF.search_candidates("曲", "歌手", deadline=2.0)
+                netease.search_candidate_records("曲", "歌手", deadline=2.0)
         self.assertEqual(get.call_count, 2)
 
 
@@ -76,8 +96,14 @@ class _DripHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.received_headers = dict(self.headers.items())
+        path = self.path.partition("?")[0]
+        if path in ("/limited", "/unavailable"):
+            self.send_response(429 if path == "/limited" else 500)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         self.send_response(200)
-        if self.path.partition("?")[0] == "/complete":
+        if path == "/complete":
             body = b'{"result":{"songs":[]}}'
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -112,8 +138,8 @@ class TestBoundedTransport(unittest.TestCase):
         self.enterContext(patch.object(HTTP, "_curl_env", return_value=dict(os.environ, no_proxy="*")))
 
     def test_complete_response_reaches_candidate_parser(self):
-        with patch.object(LF, "_SEARCH_URL", self.url + "complete?"):
-            self.assertEqual(LF.search_candidates("曲", "歌手", deadline=monotonic() + 5), [])
+        with patch.object(netease, "_SEARCH_URL", self.url + "complete?"):
+            self.assertEqual(netease.search_candidate_records("曲", "歌手", deadline=monotonic() + 5), [])
 
     def test_fetch_forwards_provider_headers(self):
         body = HTTP.fetch_text(self.url + "complete", deadline=monotonic() + 5,
@@ -121,6 +147,16 @@ class TestBoundedTransport(unittest.TestCase):
         self.assertEqual(body, '{"result":{"songs":[]}}')
         self.assertEqual(self.server.received_headers["X-Provider"], "test")
         self.assertEqual(self.server.received_headers["User-Agent"], "momo-test")
+
+    def test_http_429_is_reported_as_rate_limited(self):
+        with self.assertRaises(HTTP.LyricsRateLimited):
+            HTTP.fetch_text(self.url + "limited", deadline=monotonic() + 5,
+                            cancel_event=None, headers=_HEADERS, https_only=False)
+
+    def test_http_500_is_reported_as_transient(self):
+        with self.assertRaisesRegex(HTTP.LyricsTransientError, "HTTP 500"):
+            HTTP.fetch_text(self.url + "unavailable", deadline=monotonic() + 5,
+                            cancel_event=None, headers=_HEADERS, https_only=False)
 
     def test_continuous_response_cannot_outlast_search_deadline(self):
         started = monotonic()

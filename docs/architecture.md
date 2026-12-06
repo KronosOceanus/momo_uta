@@ -53,7 +53,9 @@ service            × http / app
 http               × app
 ```
 
-检查器只做 Python 静态 import 前缀检查：
+歌词实现还有模块级的静态导入检查。匹配器、缓存、来源和自动匹配按各自的依赖范围引用实现子模块。曲库、导入和服务层也直接依赖所需的子模块，歌词包入口不再转发函数。
+
+检查器分析 Python 静态导入：
 
 ```text
 · 不检查运行时动态 import
@@ -137,7 +139,7 @@ annotate / romaji / render / kana / counters / invariants / thresholds
 
 | 数据 | 身份键 | 写入者 | 删除后的行为 |
 |---|---|---|---|
-| `data/cache/lyrics/*.json` | 标题 + 歌手 | `lyrics_fetch` | 重新联网匹配 |
+| `data/cache/lyrics/*.json` | 标题 + 歌手 | `lyrics.cache`（由 `lyrics.automatic` 调用） | 重新联网匹配 |
 | `data/cache/annotations/*.json` | 版本 + 行文本 + stored | `annotation_cache` | 重新注音 |
 | `data/cache/wave/*.json` | 音频 + source + 参数 | `waveform` | 重新算峰值 |
 | `data/cache/library_index.json` | 文件路径 | `library_index` | 重新扫库 |
@@ -245,7 +247,7 @@ llm            可选 LLM 消歧
 
 ```text
 曲库     library / library_index / fingerprint
-歌词     lyrics / lyrics_fetch / lyrics_text / lyrics_cache
+歌词     lyrics/ · 类型、规范化、匹配、文档、缓存、传输和来源适配器
 格式     lyric_rows（nhlrc rows）/ lrc_doc（旧解析）/ lrc_files（权威写入）
 注音     annotation / annotation_cache
 歌单     playlists
@@ -260,7 +262,8 @@ llm            可选 LLM 消歧
 ### service
 
 ```text
-song       载荷、旧保存兼容、改读音、匹配、pick
+song       单曲载荷、歌词持久化、读音编辑
+lyrics     手动搜索、候选选用、懒匹配
 lyric_document  nhlrc rows 读写、播放派生、按 lid 改读音
 lrc        编辑、导入导出、备份、nhlrc/旧 API
 playlist   歌单动作、导入、ui_offset
@@ -377,12 +380,12 @@ disabled 分支：直接返回空歌词，不注音、不联网。
 
 ```text
 POST /api/jobs {kind:rematch, uid, duration}
-  → service.jobs → service.song.search_manual_candidates
+  → service.jobs → service.lyrics.search_manual_candidates
   → 搜索并筛选候选元数据
   → GET /api/jobs/<id> 读取候选
 ```
 
-候选正文和时间轴在 `pick` 阶段校验。同步 `/api/rematch` 和 `/api/pick` 仅支持网易云音乐。QQ 音乐通过正式 job 搜索和应用。同步 `pick` 进入不可逆提交后可返回 `pending:true` 和 job ID。
+候选正文和时间轴在 `pick` 阶段校验。正式手动重搜默认只查网易云音乐；QQ 适配器保留为备用来源，页面不提供入口。同步 `/api/rematch` 和 `/api/pick` 仅支持网易云音乐。同步 `pick` 进入不可逆提交后可返回 `pending:true` 和 job ID。
 
 ### 4.3 应用候选 `pick`
 

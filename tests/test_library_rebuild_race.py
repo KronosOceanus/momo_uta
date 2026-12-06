@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from momo_player.core import library as LIB
+from momo_player.core.lyrics import automatic
 
 
 class TestRebuildRace(unittest.TestCase):
@@ -25,7 +26,7 @@ class TestRebuildRace(unittest.TestCase):
         self.enterContext(patch.multiple(LIB.PL, FILE=self.root / "playlists.json",
                                          LOCK=self.root / "playlists.lock"))
         self.enterContext(patch.object(LIB.LRC, "store_index", return_value={}))
-        self.enterContext(patch.object(LIB.LY, "_cached", return_value=False))
+        self.enterContext(patch.object(automatic, "get_lrc", return_value=None))
         self.enterContext(patch.object(LIB.diag, "log"))
 
     def audio(self, folder, name, content):

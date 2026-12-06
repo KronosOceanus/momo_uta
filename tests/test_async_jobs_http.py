@@ -17,15 +17,16 @@ from momo_player.core import jobs as JOBS
 from momo_player.core import library as LIB
 from momo_player.core import library_index as LI
 from momo_player.core import lrc_files as LRC
-from momo_player.core import lyrics_cache as LC
-from momo_player.core import lyrics_fetch as LF
-from momo_player.core import lyrics_http as LH
+from momo_player.core.lyrics import cache as LC
+from momo_player.core.lyrics.sources import netease
+from momo_player.core.lyrics import http as LH
+from momo_player.core.lyrics.http import ManualSearchNetworkError
 from momo_player.core import waveform as WAVE
 from momo_player.http import routes as HTTP
 from momo_player.http.routes import TOKEN
 from momo_player.http.server import make_server
 from momo_player.service import jobs as SERVICE
-from momo_player.service import song as SONG
+from momo_player.service import lyrics as LYRICS
 
 
 OLD_LRC = "[00:01.00]古い歌詞\n[00:02.00]静かな海\n[00:03.00]遠い空\n"
@@ -182,7 +183,7 @@ class TestAsyncJobsHttp(unittest.TestCase):
                 pause.block()
             return json.dumps({"lrc": {"lyric": NEW_LRC}, "tlyric": {"lyric": TRANSLATION}})
 
-        self.enterContext(patch.object(LF, "_get_lyrics", side_effect=get))
+        self.enterContext(patch.object(netease, "_get_lyrics", side_effect=get))
 
     def prepare_pick(self, fetch_pause=None):
         self.stub_provider(fetch_pause)
@@ -262,19 +263,24 @@ class TestAsyncJobsHttp(unittest.TestCase):
             self.assertIn(f"songmid={mid}&", url)
             return json.dumps({"retcode": 0, "lyric": NEW_LRC, "trans": TRANSLATION})
 
-        with patch.object(LH, "fetch_text", side_effect=qq) as get:
+        with patch.object(LH, "fetch_text", side_effect=qq):
+            # 正式 rematch 默认只查网易云。
             search = self.wait_terminal(self.start("rematch", uid=self.uid, duration=60))
             self.assertEqual(search["state"], "done", search)
             candidates = search["result"]["candidates"]
             self.assertEqual([(c["source"], c["id"]) for c in candidates],
-                             [("netease", CANDIDATE_ID), ("qq", mid)])
-            candidate = candidates[1]
+                             [("netease", CANDIDATE_ID)])
+            # QQ 仍保留为内部备用来源；页面不暴露入口，直接调用服务验证。
+            direct = LYRICS.search_manual_candidates(
+                self.item, 60, deadline=time.monotonic() + 10, cancel_event=None,
+                multi_source=True)
+            candidate = next(c for c in direct["candidates"] if c["source"] == "qq")
             path = self.start("pick", uid=self.uid, id=candidate["id"],
                               source=candidate["source"], version=before["version"])
             self.wait_terminal(path)
             result = self.assert_outcome(path, "done")
-            self.assertEqual((result["source"], result["source_id"]), ("qq", mid))
-            self.assertEqual(get.call_count, 2)
+            self.assertEqual(result, {"ok": True, "uid": self.uid, "idx": "0", "lines": 3,
+                                      "source": "qq", "source_id": mid})
         after = self.api('/api/lrc', {"uid": self.uid})
         self.assertNotEqual(after["version"], before["version"])
         lyrics = [row for row in after["rows"] if row["kind"] == "lyric"]
@@ -419,7 +425,7 @@ class TestAsyncJobsHttp(unittest.TestCase):
         self.assert_rebuild_unchanged()
 
     def test_legacy_rematch_endpoint_keeps_sync_response_and_error_mapping(self):
-        self.enterContext(patch.object(SONG, "search_manual_candidates", return_value={
+        self.enterContext(patch.object(LYRICS, "search_manual_candidates", return_value={
             "stem": self.audio.stem, "candidates": [{"id": CANDIDATE_ID}], "status": "ok"
         }))
         status, result = self.api_response("/api/rematch", {"uid": self.uid, "duration": 60})
@@ -428,8 +434,8 @@ class TestAsyncJobsHttp(unittest.TestCase):
                                   "candidates": [{"id": CANDIDATE_ID}], "status": "ok"})
         self.assertEqual(JOBS.active("rematch"), [])
 
-        self.enterContext(patch.object(SONG, "search_manual_candidates",
-                                       side_effect=SONG.ManualSearchNetworkError("offline")))
+        self.enterContext(patch.object(LYRICS, "search_manual_candidates",
+                                       side_effect=ManualSearchNetworkError("offline")))
         status, result = self.api_response("/api/rematch", {"uid": self.uid, "duration": 60})
         self.assertEqual(status, 200)
         self.assertEqual(result, {"ok": True, "stem": self.audio.stem,
@@ -444,7 +450,7 @@ class TestAsyncJobsHttp(unittest.TestCase):
             pause.block()
             return {"stem": self.audio.stem, "candidates": [], "status": "no_match"}
 
-        self.enterContext(patch.object(SONG, "search_manual_candidates", side_effect=search))
+        self.enterContext(patch.object(LYRICS, "search_manual_candidates", side_effect=search))
         self.enterContext(patch.object(HTTP.SVC_AUDIO, "action", return_value={"ok": True}))
         req = {"uid": self.uid}
         thread = threading.Thread(target=lambda: result.append(self.api_response("/api/rematch", req)),
@@ -504,7 +510,7 @@ class TestAsyncJobsHttp(unittest.TestCase):
             item["match_status"] = "ok"
             return "ok"
 
-        with patch.object(SONG, "lazy_match", side_effect=lazy_match):
+        with patch.object(LYRICS, "lazy_match", side_effect=lazy_match):
             thread = threading.Thread(target=lambda: response.setdefault(
                 "value", self.api_response("/api/pl", {"action": "match", "uid": self.uid})),
                 daemon=True)

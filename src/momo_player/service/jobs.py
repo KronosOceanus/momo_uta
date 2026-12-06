@@ -11,6 +11,9 @@ from ..core import jobs as JOBS
 from ..core import library as LIB
 from ..core import vocals as VOC
 from ..core import waveform as WAVE
+from ..core.lyrics import http as LYRIC_HTTP
+from ..core.lyrics.sources import netease, qq as QQ
+from . import lyrics as LYRICS
 from . import song as SONGS
 
 KINDS = {"vocals", "match", "rebuild", "rematch", "waveform", "pick"}
@@ -71,15 +74,16 @@ def start(kind: str, uid=None, *, duration=None, source=None, candidate_id=None,
 
         def run_rematch():
             try:
-                return SONGS.search_manual_candidates(
+                # QQ 搜索保留为后续备用来源；正式重搜默认只查网易云。
+                return LYRICS.search_manual_candidates(
                     item, duration, deadline=deadline, cancel_event=cancel_event,
-                    multi_source=True, on_stage=JOBS.set_stage,
+                    on_stage=JOBS.set_stage,
                 )
-            except SONGS.ManualSearchCanceled as e:
+            except LYRIC_HTTP.ManualSearchCanceled as e:
                 raise JOBS.JobError("canceled", str(e)) from e
-            except SONGS.ManualSearchTimeout as e:
+            except LYRIC_HTTP.ManualSearchTimeout as e:
                 raise JOBS.JobError("timeout", str(e)) from e
-            except SONGS.ManualSearchNetworkError as e:
+            except LYRIC_HTTP.ManualSearchNetworkError as e:
                 raise JOBS.JobError("network_error", str(e)) from e
 
         return JOBS.start(kind, uid, run_rematch, cancel=cancel_event.set,
@@ -138,7 +142,8 @@ def start(kind: str, uid=None, *, duration=None, source=None, candidate_id=None,
         source = "netease" if source is None else source
         if source not in ("netease", "qq"):
             raise ValueError("无效的歌词来源")
-        if not SONGS.valid_candidate_id(source, candidate_id):
+        valid_id = QQ.valid_id if source == "qq" else netease.valid_id
+        if not valid_id(candidate_id):
             raise ValueError("无效的候选 id")
         if not isinstance(version, str) or not version:
             raise ValueError("缺少候选展示时的歌词版本")
@@ -147,12 +152,15 @@ def start(kind: str, uid=None, *, duration=None, source=None, candidate_id=None,
 
         def run_pick():
             try:
-                result = SONGS.pick(uid, candidate_id, version, source=source, deadline=deadline,
-                                    cancel_event=cancel_event, on_stage=JOBS.set_stage,
-                                    begin_commit=lambda: JOBS.begin_commit(deadline, "saving"))
-            except SONGS.ManualSearchTimeout as e:
+                result = LYRICS.pick(
+                    uid, candidate_id, version, source=source, deadline=deadline,
+                    cancel_event=cancel_event, on_stage=JOBS.set_stage,
+                    begin_commit=lambda: JOBS.begin_commit(deadline, "saving"),
+                    song_payload=SONGS.song_payload,
+                )
+            except LYRIC_HTTP.ManualSearchTimeout as e:
                 raise JOBS.JobError("timeout", str(e)) from e
-            except SONGS.ManualSearchCanceled as e:
+            except LYRIC_HTTP.ManualSearchCanceled as e:
                 raise JOBS.JobError("canceled", str(e)) from e
             if result.get("conflict"):
                 raise JOBS.JobError("version_conflict", result.get("error") or "歌词版本已变更",
@@ -185,15 +193,15 @@ def start(kind: str, uid=None, *, duration=None, source=None, candidate_id=None,
     if kind == "match":
         def run_match():
             try:
-                status = SONGS.lazy_match(
+                status = LYRICS.lazy_match(
                     item, deadline=deadline, cancel_event=cancel_event,
                     checkpoint=lambda: JOBS.checkpoint(deadline),
                     on_stage=JOBS.set_stage,
                     begin_commit=lambda: JOBS.begin_commit(deadline, "saving"),
                 )
-            except SONGS.ManualSearchTimeout as e:
+            except LYRIC_HTTP.ManualSearchTimeout as e:
                 raise JOBS.JobError("timeout", str(e)) from e
-            except SONGS.ManualSearchCanceled as e:
+            except LYRIC_HTTP.ManualSearchCanceled as e:
                 raise JOBS.JobError("canceled", str(e)) from e
             return {"uid": str(uid), "status": status}
 

@@ -190,7 +190,7 @@ async function player(checkBridge, nativeState = () => ({})) {
   return {calls, requests, run, edit, dispatch, document, clickSong, scroll};
 }
 
-async function rematchDocument({createJob, transitioning = false, onPick, searchResult} = {}) {
+async function rematchDocument({createJob, transitioning = false, onPick, searchResult, searchState} = {}) {
   let chooseCandidate;
   let menuCandidates, menuSources;
   const messages=[], flashes=[];
@@ -204,7 +204,7 @@ async function rematchDocument({createJob, transitioning = false, onPick, search
     calls.push({path, body, opts});
     if(path==='/api/jobs') return createJob ? createJob(body) : body?.kind==='pick'
       ? {id:'p1',state:'running'} : {id:'j1', state:'running', stage:'searching'};
-    if(path==='/api/jobs/j1') return {id:'j1', state:'done', result:searchResult || {status:'ok', candidates:[{source:'netease', id:42, name:'Candidate', artist:'Artist', duration:120, score:9}], sources:[{name:'netease',status:'ok'},{name:'qq',status:'no_match'}]}};
+    if(path==='/api/jobs/j1') return searchState ?? {id:'j1', state:'done', result:searchResult || {status:'ok', candidates:[{source:'netease', id:42, name:'Candidate', artist:'Artist', duration:120, score:9}], sources:[{name:'netease',status:'ok'},{name:'qq',status:'no_match'}]}};
     if(path==='/api/jobs/p1'){
       pickPolls++;
       return onPick ? onPick(pickPolls) : {id:'p1', state:'done', result:{ok:true,uid:'u0',lines:4}};
@@ -995,7 +995,7 @@ test('rematch applies candidates through pick jobs and captures uid/id/version',
 });
 
 test('rematch keeps flat candidates, reports partial provider failure, and sends QQ source on pick', async () => {
-  const result={status:'ok',candidates:[
+  const result={status:'partial',candidates:[
     {source:'qq',id:'001Ccan43JWRdJ',name:'QQ Track',artist:'QQ Artist',duration:121,score:9},
     {source:'netease',id:42,name:'Netease Track',artist:'Netease Artist',duration:120,score:8},
   ],sources:[{name:'netease',status:'timeout'},{name:'extra',status:'bad_response'},{name:'qq',status:'ok'}]};
@@ -1003,7 +1003,7 @@ test('rematch keeps flat candidates, reports partial provider failure, and sends
   await p.doc.openRematchMenu();
   assert.deepEqual(p.menuCandidates().map(candidate=>candidate.source), ['qq','netease']);
   assert.deepEqual(p.menuSources(), result.sources);
-  assert.deepEqual(p.flashes, ['找到 2 个候选（网易云音乐超时、extra搜索失败）']);
+  assert.deepEqual(p.flashes, ['找到 2 个候选（结果可能不完整）']);
   await p.choose()(p.menuCandidates()[0]);
   const pick=p.calls.find(call=>call.path==='/api/jobs' && call.body?.kind==='pick');
   assert.deepEqual(JSON.parse(JSON.stringify(pick.body)), {
@@ -1011,13 +1011,20 @@ test('rematch keeps flat candidates, reports partial provider failure, and sends
   });
 });
 
-test('partial rematch with no candidates reports failed source', async () => {
-  const p=await rematchDocument({searchResult:{status:'partial',candidates:[],sources:[
+test('no-match rematch with one successful empty source reports no candidates', async () => {
+  const p=await rematchDocument({searchResult:{status:'no_match',candidates:[],sources:[
     {name:'netease',status:'network_error'},{name:'qq',status:'no_match'},
   ]}});
   await p.doc.openRematchMenu();
-  assert.match(p.messages[0], /搜索未完整/);
-  assert.match(p.messages[0], /网易云音乐搜索失败/);
+  assert.deepEqual(p.messages, ['没找到候选，可以试试手动导入 lrc']);
+});
+
+test('failed rematch reports a QQ rate limit separately from a network failure', async () => {
+  const p=await rematchDocument({searchState:{id:'j1',state:'failed',error_code:'network_error',result:{sources:[
+    {name:'netease',status:'network_error'}, {name:'qq',status:'rate_limited'},
+  ]}}});
+  await p.doc.openRematchMenu();
+  assert.deepEqual(p.messages, ['网易云音乐搜索失败、QQ 音乐请求频率受限']);
 });
 
 test('candidate menu follows result source order, appends unlisted sources, and bounds scrolling', async () => {
@@ -1051,7 +1058,7 @@ test('candidate menu follows result source order, appends unlisted sources, and 
     'QQ 音乐','QQ',unknownSource,'<b>Track</b>','网易云音乐','Netease','zeta','Zeta','Zeta later','alpha','Alpha',
   ]);
   assert.deepEqual(box.children.filter(node=>node.className==='rematch-failure').map(node=>node.textContent), [
-    `${unknownSource}超时，结果可能不完整`,'网易云音乐搜索失败，结果可能不完整',
+    '搜索超时', '搜索失败',
   ]);
   assert.ok(parseFloat(box.style.top)>=12);
   assert.ok(parseFloat(box.style.maxHeight)<=616);
@@ -1065,6 +1072,29 @@ test('candidate menu follows result source order, appends unlisted sources, and 
   ],()=>{},()=>{});
   assert.deepEqual(body.children[1].children.filter(node=>node.className==='rematch-source')
     .map(node=>node.textContent), ['QQ 音乐','网易云音乐']);
+});
+
+test('empty failed source keeps its own group instead of warning under the previous source', async () => {
+  const {createReader}=await loadModule(vm.createContext({}), 'lyrics/reader-view.js');
+  const makeNode=(tag)=>({tag,style:{},children:[],className:'',textContent:'',offsetWidth:300,offsetHeight:300,
+    set innerHTML(value){ assert.fail(`Candidate menu wrote HTML: ${value}`); },
+    appendChild(child){this.children.push(child);},remove(){this.removed=true;},
+  });
+  const rem=makeNode('button');
+  rem.getBoundingClientRect=()=>({left:20,right:50,top:20,bottom:50});
+  const body=makeNode('body');
+  const document={getElementById:()=>rem,createElement:makeNode,body};
+  const reader=createReader({document,viewport:()=>({width:800,height:640})});
+  reader.showRematchCandidates([
+    {source:'netease',id:2,name:'Netease',artist:'Artist',duration:60,score:1},
+  ],()=>{},()=>{},[
+    {name:'netease',status:'ok'},{name:'qq',status:'network_error'},
+  ]);
+  const box=body.children[0];
+  assert.deepEqual(box.children.filter(node=>node.className==='rematch-source')
+    .map(node=>node.textContent), ['网易云音乐','QQ 音乐']);
+  const failures=box.children.filter(node=>node.className==='rematch-failure');
+  assert.deepEqual(failures.map(node=>node.textContent), ['搜索失败']);
 });
 
 test('editing a repeated word highlights its own merged reading span', async () => {

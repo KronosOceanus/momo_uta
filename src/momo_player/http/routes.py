@@ -16,6 +16,7 @@ from ..core import diag
 from ..core import library as LIB
 from ..web import page
 from ..service import jobs as SVC_JOBS
+from ..service import lyrics as SVC_LYRICS
 from ..service import native_audio as SVC_AUDIO
 from ..service import lrc as SVC_LRC
 from ..service import playlist as SVC_PL
@@ -523,7 +524,7 @@ class H(BaseHTTPRequestHandler):
         return self._json(SVC_SONG.edit_line_action(req))
 
     def _post_rematch(self, req):
-        return self._json(SVC_SONG.rematch(req.get("uid"), req.get("duration")))
+        return self._json(SVC_LYRICS.rematch(req.get("uid"), req.get("duration")))
 
     def _post_pick(self, req):
         try:

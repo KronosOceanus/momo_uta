@@ -183,7 +183,7 @@ uid / line / start / reading
 
 ### 2.4 `/api/pick`（同步兼容）
 
-传入 `uid` 和网易云音乐候选 `id`，可选 `version`。同步 `/api/rematch` 和 `/api/pick` 只支持网易云音乐。QQ 音乐通过 `POST /api/jobs` 的 `rematch` 搜索，并用 `kind:"pick"`、`source:"qq"` 应用候选。
+传入 `uid` 和网易云音乐候选 `id`，可选 `version`。同步 `/api/rematch` 和 `/api/pick` 只支持网易云音乐。正式 `rematch` job 默认也只搜索网易云音乐。QQ 适配器和 `kind:"pick"` + `source:"qq"` 路径保留为后续备用，当前页面不提供入口。
 
 同步 `pick` 获取候选的 `lrc` 和 `tlyric`，验证正文与时间轴、对齐新翻译，然后备份并替换 nhlrc。旧读音和旧翻译随原文档被替换。
 

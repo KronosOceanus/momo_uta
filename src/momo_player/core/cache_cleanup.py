@@ -14,8 +14,8 @@ from momo_yomi.paths import CACHE
 
 from . import annotation_cache as ANNO
 from . import diag
-from . import lyrics_cache as LYC
 from . import waveform as WAVE
+from .lyrics import cache as LYC
 
 WAVE_MAX_AGE = 30 * 86400
 ANNO_MAX_AGE = 90 * 86400

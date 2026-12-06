@@ -1,4 +1,4 @@
-import {groupCandidates, sourceFailures, sourceLabel} from './sources.js';
+import {groupCandidates, sourceLabel, sourceStatusText} from './sources.js';
 import {isMetaLine} from './timeline.js';
 
 const SIDE_MODES = ['rm', 'ky'];
@@ -108,7 +108,17 @@ export function createReader({
     hint.className = 'rematch-hint';
     hint.textContent = '选一个（分数越高越可能是同一版）· 候选来自网络，不读本地缓存';
     box.appendChild(hint);
-    groupCandidates(candidates, sources).forEach(([source, rows]) => {
+    const groups = new Map(groupCandidates(candidates, sources));
+    const sourceInfo = new Map((sources ?? []).map(source => [source.name, source]));
+    const names = [...new Set([...(sources ?? []).map(source => source.name), ...groups.keys()])];
+    names.forEach(source => {
+      const rows = groups.get(source) ?? [];
+      const info = sourceInfo.get(source);
+      const status = sourceStatusText(info);
+      // Do not create an empty group when the source simply has no match.
+      // A failed/partial source still gets its own heading so the warning
+      // cannot look like it belongs to the previous source.
+      if(!rows.length && !status) return;
       const heading = document.createElement('div');
       heading.className = 'rematch-source';
       heading.textContent = sourceLabel(source);
@@ -128,12 +138,12 @@ export function createReader({
         };
         box.appendChild(button);
       });
-    });
-    sourceFailures(sources).forEach(failure => {
-      const notice = document.createElement('div');
-      notice.className = 'rematch-failure';
-      notice.textContent = `${failure}，结果可能不完整`;
-      box.appendChild(notice);
+      if(status){
+        const notice = document.createElement('div');
+        notice.className = 'rematch-failure';
+        notice.textContent = status;
+        box.appendChild(notice);
+      }
     });
     document.body.appendChild(box);
     const anchor = get('rem').getBoundingClientRect();

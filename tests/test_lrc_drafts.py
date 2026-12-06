@@ -4,7 +4,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from momo_player.core import lrc_files as lrcio, library, lyrics_cache
+from momo_player.core import lrc_files as lrcio, library
+from momo_player.core.lyrics import audio as AUDIO
+from momo_player.core.lyrics import automatic
+from momo_player.core.lyrics import cache as lyrics_cache
 from tests import _rows as H
 
 
@@ -21,7 +24,7 @@ class TestLrcDrafts(unittest.TestCase):
             audio.touch()
             with patch.object(lyrics_cache, "CACHE", root / "cache"), \
                  patch.object(lrcio, "LYRICS", Path(tmp) / "lyrics"), \
-                 patch.object(lrcio.LY, "audio_duration", return_value=60), \
+                 patch.object(AUDIO, "audio_duration", return_value=60), \
                  patch.object(library, "load_imports", return_value=[]):
                 self.assertTrue(H.save(lrcio, audio, rows)["ok"])
                 self.assertEqual(H.load(lrcio, audio)["lines"], rows)
@@ -39,7 +42,7 @@ class TestLrcDrafts(unittest.TestCase):
             audio = root / "歌手 - 曲.mp3"
             audio.touch()
             with patch.object(lrcio, "LYRICS", root / "lyrics"), \
-                 patch.object(lrcio.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 self.assertTrue(H.save(lrcio, audio, rows)["ok"])
                 raw = lrcio.store_path(audio).read_text(encoding="utf-8")
                 self.assertIn("[00:00.00]作詞: X", raw)
@@ -107,7 +110,7 @@ class TestLrcDrafts(unittest.TestCase):
             lrc = "[00:00.00]作詞: 某人\n[00:01.00]君\n[00:02.00]花\n"
             tlyric = "[00:01.00]你\n[00:02.00]花\n"
             with patch.object(lrcio, "LYRICS", root / "lyrics"), \
-                 patch.object(lrcio.LY, "get_lrc",
+                 patch.object(automatic, "get_lrc",
                               return_value={"lrc": lrc, "tlyric": tlyric,
                                             "source": "test"}), \
                  patch.object(SVC.LIB, "refresh", return_value={}):
@@ -126,7 +129,7 @@ class TestLrcDrafts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             audio = Path(tmp) / "歌手 - 曲.mp3"
             with patch.object(lrcio, "LYRICS", Path(tmp) / "lyrics"), \
-                 patch.object(lrcio.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 store = lrcio.store_path(audio)
                 store.parent.mkdir(parents=True, exist_ok=True)
                 store.write_text(raw, encoding="utf-8")
@@ -147,9 +150,8 @@ class TestLrcDrafts(unittest.TestCase):
         raw = "[ar:歌手]\n[00:05.00]あの日\n"
         with tempfile.TemporaryDirectory() as tmp, \
              patch.object(lrcio, "LYRICS", Path(tmp) / "lyrics"), \
-             patch.object(lrcio.LY, "_cached", return_value=True), \
-             patch.object(lrcio.LY, "get_lrc", return_value={"lrc": raw}), \
-             patch.object(lrcio.LY, "audio_duration", return_value=60):
+             patch.object(automatic, "get_lrc", return_value={"lrc": raw}), \
+             patch.object(AUDIO, "audio_duration", return_value=60):
             audio = Path(tmp) / "歌手 - 曲.mp3"
             draft = H.load(lrcio, audio)
             self.assertEqual(draft["kind"], "cache")

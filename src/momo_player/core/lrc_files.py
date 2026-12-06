@@ -15,12 +15,13 @@ import threading
 import time
 from pathlib import Path
 
+from momo_yomi.config import LY as LY_CFG
 from momo_yomi.paths import LYRICS
 
 from . import diag
 from . import fsio as FS
 from . import fingerprint as FP
-from . import lyrics as LY
+from .lyrics import automatic, document, normalize
 from .lyric_rows import parse_rows as parse_v2_rows, render_rows as render_v2_rows
 from .lrc_doc import (NHLRC_MARK, GEN, _split_nhlrc,
                       new_token_ids, tokens_with_spans,
@@ -37,7 +38,7 @@ def uid_of(audio: str | Path) -> str:
 
 
 BAD_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
-MAX_NAME_BYTES = int(LY.CFG.get("max_name_bytes", 120) or 120)
+MAX_NAME_BYTES = int(LY_CFG.get("max_name_bytes", 120) or 120)
 
 
 def _version(text: str) -> str:
@@ -168,7 +169,7 @@ def store_path(audio: str | Path, uid: str | None = None,
     if found:
         return found
     if title is None or artist is None:
-        a_artist, a_title = LY.split_name(Path(audio).stem)
+        a_artist, a_title = normalize.split_name(Path(audio).stem)
         title = title if title is not None else a_title
         artist = artist if artist is not None else a_artist
     return LYRICS / store_name(title or "", artist or "", u)
@@ -306,8 +307,8 @@ def load_rows(audio: str | Path, uid: str | None = None,
                     "trans_lang": "zh"}
 
     # 没有本地文档，或 V2 损坏：走歌词缓存。
-    artist, title = LY.split_name(audio.stem)
-    hit = LY.get_lrc(title, artist, network=network) or {}
+    artist, title = normalize.split_name(audio.stem)
+    hit = automatic.get_lrc(title, artist, network=network) or {}
     text = hit.get("lrc") or ""
     rows = plain_lrc_rows(text, annotate=False)
     if hit.get("tlyric"):
@@ -540,9 +541,9 @@ def valid_import(text: str) -> tuple[bool, str]:
     if v2 and (tail.get("lines") or tail.get("trans")):
         return True, ""
     # 非 V2（含 V1、坏尾部）按普通 LRC 校验正文。
-    n = LY.content_lines(body)
-    if n < int(LY.CFG["min_content_lines"]):
-        return False, f"有效歌词不足 {LY.CFG['min_content_lines']} 行"
+    n = document.content_lines(body)
+    if n < int(LY_CFG["min_content_lines"]):
+        return False, f"有效歌词不足 {LY_CFG['min_content_lines']} 行"
     return True, ""
 
 

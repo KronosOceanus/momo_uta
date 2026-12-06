@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from momo_player.core import fingerprint as FP
 from momo_player.core import lrc_files as LRF
+from momo_player.core.lyrics import audio as AUDIO
 from tests import _rows as H
 
 
@@ -83,7 +84,7 @@ class TestStoreUsesFingerprint(unittest.TestCase):
             ann = {0: [["君", "きみ", "A"]]}
             with patch.object(FP, "INDEX", root / "fp.json"), \
                  patch.object(LRF, "LYRICS", root / "lyrics"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=1.0):
+                 patch.object(AUDIO, "audio_duration", return_value=1.0):
                 H.save(LRF, audio, [{"t": 1.0, "text": "君"}], ann)
                 fp = LRF.uid_of(audio)
                 store = LRF.store_path(audio)

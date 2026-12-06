@@ -8,9 +8,12 @@ from unittest.mock import patch
 from momo_player.core import importing as IMP
 from momo_player.core import library as LIB
 from momo_player.core import lrc_files as LRF
-from momo_player.core import lyrics as LY
-from momo_player.core import lyrics_cache as LC
+from momo_player.core.lyrics import audio as AUDIO
+from momo_player.core.lyrics import automatic
+from momo_player.core.lyrics.sources import netease
+from momo_player.core.lyrics import cache as LC
 from momo_player.core.library import CACHE
+from momo_player.service import lyrics as LYRICS
 from momo_player.service import song as SONG
 from tests import _rows as H
 
@@ -43,7 +46,7 @@ class TestAuthority(unittest.TestCase):
             audio, it = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 seed_cache("[00:01.00]君の名前\n[00:05.00]呼んでくれた\n[00:09.00]また会おう\n")
                 d = SONG.song_payload(it["uid"])
                 self.assertGreaterEqual(len(d["lines"]), 2)
@@ -55,7 +58,7 @@ class TestAuthority(unittest.TestCase):
             audio, it = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 seed_cache("[00:01.00]君の名前\n[00:05.00]呼んでくれた\n[00:09.00]また会おう\n")
                 H.save(LRF, audio, rows(), {})
                 res = LRF.delete_store(audio)
@@ -76,7 +79,7 @@ class TestAuthority(unittest.TestCase):
             root = Path(tmp)
             audio, _ = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 first = H.save(LRF, audio, rows(), {})
                 old = first["version"]
                 second = H.save(LRF, audio, [{"t": 2.0, "text": "新版"}], {})
@@ -91,7 +94,7 @@ class TestAuthority(unittest.TestCase):
             audio, _ = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 H.save(LRF, audio, rows(), {})
                 self.assertFalse((root / "cache").exists())
 
@@ -100,7 +103,7 @@ class TestAuthority(unittest.TestCase):
             root = Path(tmp)
             audio, _ = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 H.save(LRF, audio, rows(), {})
                 self.assertTrue(LRF.store_path(audio).is_file())
                 self.assertEqual(list((root / "lyrics").glob(".*tmp*")), [])
@@ -110,7 +113,7 @@ class TestAuthority(unittest.TestCase):
             root = Path(tmp)
             audio, _ = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 H.save(LRF, audio, rows(), {})
                 self.assertTrue(LRF.delete_store(audio)["ok"])
                 self.assertTrue(H.load(LRF, audio)["disabled"])
@@ -125,18 +128,18 @@ class TestAuthority(unittest.TestCase):
             audio, it = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60), \
-                 patch.object(LY, "get_lrc") as get_lrc:
+                 patch.object(AUDIO, "audio_duration", return_value=60), \
+                 patch.object(automatic, "get_lrc_status") as match:
                 LRF.delete_store(audio)
-                SONG.lazy_match(it)
-            self.assertFalse(get_lrc.called)
+                self.assertEqual(LYRICS.lazy_match(it), "disabled")
+            match.assert_not_called()
 
     def test_none_version_blocks_old_draft_after_disable(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             audio, _ = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 old = H.load(LRF, audio)["version"]
                 self.assertEqual(old, "none")
                 self.assertTrue(LRF.delete_store(audio, expected_version=old)["ok"])
@@ -150,7 +153,7 @@ class TestAuthority(unittest.TestCase):
             root = Path(tmp)
             audio, _ = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 LRF.delete_store(audio)                 # 无旧歌词，写 disabled
                 self.assertTrue(H.save(LRF, audio, rows(), {})["ok"])
                 self.assertFalse(LRF.store_backup(audio).exists())
@@ -166,7 +169,7 @@ class TestAuthority(unittest.TestCase):
                 "[00:01.00]君の名前\n[00:05.00]呼んでくれた\n[00:09.00]また会おう\n", encoding="utf-8")
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 res = IMP.import_paths([str(audio), str(root / "歌手 - 曲.lrc")],
                                        with_lrc=True)
                 self.assertEqual(len(res["added"]), 1)
@@ -184,7 +187,7 @@ class TestSnapshotsAndPickVersion(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
         from momo_player.core import lrc_files as LRF
-        from momo_player.core import lyrics_cache as LC
+        from momo_player.core.lyrics import cache as LC
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -202,10 +205,9 @@ class TestSnapshotsAndPickVersion(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
         from momo_player.core import lrc_files as LRF
-        from momo_player.core import lyrics_cache as LC
+        from momo_player.core.lyrics import cache as LC
         from momo_player.core import library as LIB
         from momo_player.core.library import CACHE
-        from momo_player.service import song as SONG
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -221,10 +223,11 @@ class TestSnapshotsAndPickVersion(unittest.TestCase):
                  patch.object(LC, "CACHE", root / "cache"):
                 LRF.import_text(audio, text)
                 before = LRF.store_path(audio).read_text(encoding="utf-8")
-                with patch.object(SONG.LY, "fetch_lyrics_by_id",
+                with patch.object(netease, "fetch_lyrics_by_id",
                                   return_value={"lrc": "[00:01.00]新\n[00:02.00]歌\n[00:03.00]詞\n",
                                                 "tlyric": ""}):
-                    res = SONG.pick(uid, 123, expected_version="stale")
+                    res = LYRICS.pick(uid, 123, expected_version="stale",
+                                      song_payload=SONG.song_payload)
                 after = LRF.store_path(audio).read_text(encoding="utf-8")
             self.assertTrue(res.get("conflict"))
             self.assertEqual(before, after)

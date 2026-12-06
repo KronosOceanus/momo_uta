@@ -1,37 +1,16 @@
 #!/usr/bin/env python3
-"""单曲业务：载荷装配、改读音、重新匹配、选候选、懒匹配。
-
-只依赖 core 与引擎；不碰 HTTP。
-"""
+"""单曲载荷装配、读音编辑和歌词持久化。"""
 from __future__ import annotations
 
-import re
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
-from functools import partial
-from threading import Event
-from time import monotonic
-
-from momo_yomi.config import JOB
-
 from ..core import annotation_cache as ANN_CACHE
-from ..core import jobs as JOBS
 from ..core import library as LIB
 from ..core import lrc_files as LRC
-from ..core import lrc_doc as DOC
 from ..core import diag
-from ..core import lyrics as LY
-from ..core import lyrics_qq as QQ
 from ..core import song_meta as META
 from ..core import vocals as VOC
 from ..core.annotation import annotate_line_with_notes, segs_of
 from ..core.lrc_doc import new_token_ids, tokens_with_spans, METADATA
-
-KANA_RE = re.compile(r"[\u3040-\u30ff]")
-HAN_RE = re.compile(r"[\u4e00-\u9fff]")
-LAT_RE = re.compile(r"[A-Za-z]")
-
-
+from ..core.lyrics import audio
 
 
 def load_lyrics(item: dict) -> tuple[dict, bool]:
@@ -127,7 +106,7 @@ def _payload_base(item: dict, idx, uid, doc: dict) -> dict:
         "title": item["title"],
         "artist": item.get("artist", ""),
         "version": doc.get("version"),
-        "duration": LY.audio_duration(item["file"]),
+        "duration": audio.audio_duration(item["file"]),
         "audio": f"/audio/{uid}",
         "offset": float(META.get(uid, "offset", 0.0) or 0.0),
         "vocals": VOC.status(uid),
@@ -251,217 +230,6 @@ def edit_line(uid, li, start, reading, lid=None, expected_version=None):
             "version": saved.get("version")}
 
 
-ManualSearchCanceled = LY.ManualSearchCanceled
-ManualSearchNetworkError = LY.ManualSearchNetworkError
-ManualSearchTimeout = LY.ManualSearchTimeout
-
-
-def _manual_rows(cands, source, title, artist, duration, *, deadline, cancel_event):
-    seen, rows = set(), []
-    for c in cands:
-        LY.check_search_budget(deadline, cancel_event)
-        if not c or not c.get("id") or c["id"] in seen:
-            continue
-        comparison = c
-        if source == "qq":
-            comparison = QQ.comparison_candidate(title, artist, duration, c)
-            if comparison is None:
-                continue
-        elif not LY.accept_candidate(comparison, title, artist, duration):
-            continue
-        delta = (round(c["duration"] - duration, 1)
-                 if c.get("duration") and duration else None)
-        seen.add(c["id"])
-        rows.append({"id": c["id"], "name": c.get("name", ""), "artist": c.get("artist", ""),
-                     "duration": c.get("duration") or 0, "delta": delta, "source": source,
-                     "score": LY.score_candidate(comparison, title, artist, duration)})
-    rows.sort(key=lambda r: -r["score"])
-    return rows[:int(LY.CFG["manual_limit"])]
-
-
-def _search_source(source, search, title, artist, duration, *, deadline, cancel_event):
-    try:
-        cands = search(title, artist, deadline=deadline, cancel_event=cancel_event)
-        rows = _manual_rows(cands, source, title, artist, duration,
-                            deadline=deadline, cancel_event=cancel_event)
-        return rows, "ok" if rows else "no_match"
-    except (LY.ManualSearchTimeout, LY.LyricsRequestTimeout):
-        return [], "timeout"
-    except QQ.BadResponse:
-        return [], "bad_response"
-    except LY.LyricsNetworkError:
-        return [], "network_error"
-
-
-def search_manual_candidates(item: dict, duration: float | None, *, deadline: float,
-                             cancel_event: Event | None, multi_source: bool = False,
-                             on_stage: Callable[[str], None] | None = None) -> dict:
-    """搜索并筛选元数据。歌词正文由 pick 抓取和校验。"""
-    def check():
-        LY.check_search_budget(deadline, cancel_event)
-
-    def stage(name: str):
-        check()
-        if on_stage is not None:
-            on_stage(name)
-        check()
-
-    check()
-    artist, title = LY.split_name(item["stem"])
-    duration = float(duration or 0)
-    if not duration:
-        check()
-        duration = LY.audio_duration(item["file"])
-        check()
-
-    stage("searching")
-    if not multi_source:
-        cands = LY.search_candidates(title, artist, deadline=deadline, cancel_event=cancel_event)
-        stage("filtering")
-        rows = _manual_rows(cands, "netease", title, artist, duration,
-                            deadline=deadline, cancel_event=cancel_event)
-        status = LY.MATCH_OK if rows else (LY.MATCH_NO_LYRICS if cands else LY.MATCH_NO_MATCH)
-        check()
-        return {"stem": item["stem"], "candidates": rows, "status": status}
-
-    providers = (("netease", LY.search_candidates),
-                 ("qq", partial(QQ.search, duration=duration)))
-    # Each transfer shares the cancellation signal and absolute deadline. Join
-    # both workers before releasing the parent job's active slot.
-    with ThreadPoolExecutor(max_workers=len(providers), thread_name_prefix="lyric-search") as pool:
-        futures = [pool.submit(_search_source, name, search, title, artist, duration,
-                               deadline=deadline, cancel_event=cancel_event)
-                   for name, search in providers]
-        outcomes = [future.result() for future in futures]
-    if cancel_event is not None and cancel_event.is_set():
-        raise ManualSearchCanceled("歌词搜索已取消")
-
-    sources = [{"name": name, "status": status}
-               for (name, _), (_, status) in zip(providers, outcomes)]
-    rows = [row for batch, _ in outcomes for row in batch]
-    statuses = [source["status"] for source in sources]
-    result = {"stem": item["stem"], "candidates": rows, "sources": sources}
-    if rows:
-        result["status"] = LY.MATCH_OK
-    elif all(status == LY.MATCH_NO_MATCH for status in statuses):
-        result["status"] = LY.MATCH_NO_MATCH
-    elif LY.MATCH_NO_MATCH in statuses:
-        result["status"] = "partial"
-    elif all(status == "timeout" for status in statuses):
-        raise JOBS.JobError("timeout", "歌词搜索超时", result=result)
-    else:
-        raise JOBS.JobError("network_error", "歌词来源请求失败", result=result)
-    return result
-
-
-def rematch(ref, duration):
-    """旧同步入口保留原有返回结构。"""
-    deadline = monotonic() + float(JOB["rematch_timeout_s"])
-    item = LIB.resolve(ref)
-    if not item:
-        return {"stem": "", "candidates": []}
-    try:
-        return search_manual_candidates(item, duration, deadline=deadline, cancel_event=None)
-    except (ManualSearchNetworkError, ManualSearchTimeout):
-        return {"stem": item["stem"], "candidates": [], "status": LY.MATCH_NETWORK}
-
-
-def valid_candidate_id(source, candidate_id) -> bool:
-    if source == "qq":
-        return QQ.valid_id(candidate_id)
-    return source == "netease" and (
-        (type(candidate_id) is int and 0 < candidate_id < 10**20) or
-        (isinstance(candidate_id, str) and 0 < len(candidate_id) <= 20
-         and candidate_id.isascii() and candidate_id.isdecimal() and int(candidate_id) > 0))
-
-
-def pick(uid, song_id, expected_version=None, *, source="netease", deadline=None, cancel_event=None,
-         on_stage=None, begin_commit=None) -> dict:
-    """用户选定候选：用网络歌词替换当前歌词（重写 data/lyrics，读音全部重来）。"""
-    item = LIB.resolve(uid)
-    if not item or not valid_candidate_id(source, song_id):
-        return {"ok": False, "error": "缺少歌曲或无效的候选 id"}
-    if deadline is None:
-        deadline = monotonic() + JOB["pick_timeout_s"]
-    if on_stage:
-        on_stage("fetching")
-    try:
-        fetch = QQ.fetch if source == "qq" else LY.fetch_lyrics_by_id
-        hit = fetch(song_id, deadline=deadline, cancel_event=cancel_event)
-    except QQ.BadResponse:
-        return {"ok": False, "error": "QQ 歌词响应异常，请稍后重试", "error_code": "bad_response"}
-    except LY.LyricsRequestTimeout:
-        return {"ok": False, "error": "获取歌词超时", "error_code": "timeout"}
-    except LY.LyricsNetworkError:
-        return {"ok": False, "error": "网络请求失败，请稍后重试", "error_code": "network_error"}
-    except ManualSearchTimeout:
-        if begin_commit is not None:
-            raise
-        return {"ok": False, "error": "获取歌词超时"}
-    if hit.get("network_error"):
-        return {"ok": False, "error": "网络请求失败，请稍后重试", "error_code": "network_error"}
-    if on_stage:
-        on_stage("validating")
-    lrc = hit.get("lrc") or ""
-    if not LY.valid_lrc(lrc):
-        return {"ok": False, "error": "这个候选没有带时间轴的可用歌词", "error_code": "invalid_lyrics"}
-    lrc_rows = LRC.plain_lrc_rows(lrc, annotate=False)
-    lyric_rows = [r for r in lrc_rows
-                  if r.get("kind") == "lyric" and (r.get("text") or "").strip()]
-    trans = DOC.translations_from_lrc(
-        hit.get("tlyric") or "",
-        [{"t": r.get("t"), "text": r.get("text") or ""} for r in lyric_rows])
-    # 重写当前歌曲的 nhlrc 正文（备份旧文件），旧读音不保留
-    try:
-        res = LRC.import_text(item["file"], lrc, item.get("uid"),
-                              item["title"], item.get("artist", ""),
-                              expected_version=expected_version,
-                              translations=trans, begin_commit=begin_commit)
-        if res.get("ok"):
-            try:
-                LIB.refresh(item.get("uid"), flush=False)
-                res["refresh_ok"] = True
-            except Exception as e:
-                res["refresh_ok"] = False
-                res["refresh_error"] = str(e)
-    except JOBS.JobError:
-        raise
-    except Exception as e:
-        return {"ok": False, "error": "写歌词失败：" + str(e)}
-    if not res.get("ok"):
-        if res.get("conflict"):
-            return res
-        return {"ok": False, "error": res.get("error") or "写歌词失败"}
-    d = song_payload(None, item)   # 用刚保存的同一份条目回读，不再回查 idx
-    return {"ok": True, "uid": item.get("uid"), "idx": d.get("idx"),
-            "lines": len(d.get("lines") or []), "source": source, "source_id": song_id}
-
-def lazy_match(item: dict, *, deadline=None, cancel_event=None, checkpoint=None,
-               on_stage=None, begin_commit=None) -> str:
-    """按需抓歌词；返回 ok/no_match/no_lyrics/network_error。"""
-    if checkpoint:
-        checkpoint()
-    if LRC.load_rows(item["file"], item.get("uid"), item.get("title"), item.get("artist", "")).get("disabled"):
-        if begin_commit:
-            begin_commit()
-        LIB.set_match_status(item.get("uid"), "disabled")
-        return "disabled"
-    artist, title = LY.split_name(item["stem"])
-    duration = LY.audio_duration(item["file"])
-    if checkpoint:
-        checkpoint()
-    controls = ({} if deadline is None else dict(deadline=deadline, cancel_event=cancel_event,
-                                                on_stage=on_stage, begin_commit=begin_commit))
-    _hit, status = LY.get_lrc_status(title, artist, duration=duration, force=True, **controls)
-    if status == LY.MATCH_NETWORK:
-        if begin_commit:
-            raise JOBS.JobError("network_error", "网络请求失败，请稍后重试")
-    LIB.refresh(item.get("uid"), flush=False)
-    LIB.set_match_status(item.get("uid"), status)
-    return status
-
-
-# ── HTTP 用得着的两个封装 ─────────────────────────────
 def edit_line_action(req) -> dict:
     """改一处读音（HTTP 用）：优先用 lid 重新定位，避免旧 line 顺序。"""
     line = int(req.get("line", -1))

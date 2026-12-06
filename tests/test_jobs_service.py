@@ -7,9 +7,10 @@ from unittest.mock import patch
 from momo_player.core import jobs as JOBS
 from momo_player.core import library as LIB
 from momo_player.core import vocals as VOC
+from momo_player.core.lyrics import http as LYRIC_HTTP
 from momo_player.core.library import CACHE
 from momo_player.service import jobs as SJ
-from momo_player.service import song as SONG
+from momo_player.service import lyrics as LYRICS
 
 
 def wait(job_id, timeout=3):
@@ -35,7 +36,7 @@ class TestJobService(unittest.TestCase):
         CACHE.update(self.old)
 
     def test_match_job(self):
-        with patch.object(SONG, "lazy_match", return_value="ok") as lazy:
+        with patch.object(LYRICS, "lazy_match", return_value="ok") as lazy:
             job = SJ.start("match", "u-test")
             done = wait(job["id"])
         lazy.assert_called_once()
@@ -46,8 +47,8 @@ class TestJobService(unittest.TestCase):
         release = threading.Event()
         events = []
 
-        def search(item, duration, *, deadline, cancel_event, multi_source, on_stage):
-            self.assertTrue(multi_source)
+        def search(item, duration, *, deadline, cancel_event, multi_source=False, on_stage):
+            self.assertFalse(multi_source)
             self.assertGreater(deadline, time.monotonic())
             self.assertEqual(duration, 123.5)
             events.append(cancel_event)
@@ -56,7 +57,7 @@ class TestJobService(unittest.TestCase):
             release.wait(3)
             return {"stem": "x", "status": "no_match", "candidates": []}
 
-        with patch.object(SONG, "search_manual_candidates", side_effect=search), \
+        with patch.object(LYRICS, "search_manual_candidates", side_effect=search), \
              patch.object(SJ, "MAX_ACTIVE_REMATCH", 2):
             first = SJ.start("rematch", "u-test", duration=123.5)
             second = SJ.start("rematch", "u-test", duration=123.5)
@@ -74,11 +75,11 @@ class TestJobService(unittest.TestCase):
             self.assertEqual(wait(second["id"])["result"]["status"], "no_match")
 
     def test_rematch_maps_search_failures(self):
-        failures = ((SONG.ManualSearchTimeout, "timeout"),
-                    (SONG.ManualSearchNetworkError, "network_error"))
+        failures = ((LYRIC_HTTP.ManualSearchTimeout, "timeout"),
+                    (LYRIC_HTTP.ManualSearchNetworkError, "network_error"))
         for exception, code in failures:
             with self.subTest(code=code), \
-                 patch.object(SONG, "search_manual_candidates", side_effect=exception("失败")):
+                 patch.object(LYRICS, "search_manual_candidates", side_effect=exception("失败")):
                 out = wait(SJ.start("rematch", "u-test")["id"])
                 self.assertEqual((out["state"], out["error_code"]), ("failed", code))
                 self.assertIsNone(out["result"])
