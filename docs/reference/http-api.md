@@ -216,6 +216,8 @@ paths
 import 可带 with_lrc；缺省只收音频
 显式歌词在只导入音乐时拒绝并返回 rejected_lrc
 显式歌词在 +LRC 时写 nhlrc
+一次最多 5000 个路径条目；一个文件夹算一个路径
+实际扫描条目最多 5000
 返回 import_paths 结果 + lists
 ```
 

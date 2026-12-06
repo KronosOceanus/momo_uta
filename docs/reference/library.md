@@ -291,16 +291,30 @@ data/curated/imports.json
 导入音乐+LRC
   import_paths(paths, with_lrc=True)
   → 收音频和显式/目录里的 .lrc / .nhlrc
-  → 按 stem / 同目录唯一配对
-  → nhlrc 优先
-  → 校验 valid_import
-  → LRC.import_text 写 nhlrc
-  → V1 / 其他文件按正文读取
+  → 本批音频 + 合格 pool 音频 + 候选歌词统一构图
+  → 按同目录精确 / 同目录归一化 / 全局精确 / 全局归一化分层
+  → 只有 1:1 自动配对
+  → 1:N / N:1 / N:M 整体判歧义并 consumed
+  → 校验选中的歌词正文
+  → 使用目标版本 baseline 写入 nhlrc
 ```
+
+同 base 的 `.lrc` / `.nhlrc` 不是歧义，按以下顺序选择：
+
+```text
+显式 nhlrc
+显式 lrc
+自动 nhlrc
+自动 lrc
+```
+
+自动候选无效时，只继续尝试同 base 的下一文件；显式候选无效不回退。
+明确无歌词的 V2 文档不回退。
 
 ```text
 已有 data/lyrics 下的 nhlrc 仍然按 uid 优先；
-导入音频不会动它。
+自动发现的 LRC 不覆盖已有歌词；
+显式 LRC 覆盖必须通过目标版本 check。
 ```
 
 ```text
@@ -310,8 +324,37 @@ data/curated/imports.json
 ```text
 配对、校验失败：
   音频仍可加入曲库
-  但歌词不写
+  本地已有可用歌词时保持原歌词，不进入 pending
+  没有可用歌词且写入失败时进入 pending
 ```
+
+导入限制：
+
+```text
+max_import_paths = 5000
+  最多 5000 个路径条目
+  一个文件夹算一个路径
+
+max_scan_files = 5000
+  实际扫描的文件/目录条目上限
+```
+
+返回字段保持：
+
+```text
+added
+pending
+overwritten
+unpaired
+ambiguous
+rejected_lrc
+failed
+failed_count
+audio_found
+lrc_found
+```
+
+不新增诊断字段；歧义范围用 `ambiguous` 和 `failed[]` 表达。
 
 ## 12. offset
 
