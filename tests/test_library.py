@@ -9,29 +9,24 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from momo_player.core import library as LIB  # noqa: E402
 from momo_player.core import lrc_files as LRF  # noqa: E402
+from momo_player.core.lyrics import audio as AUDIO  # noqa: E402
+from momo_player.core.lyrics import automatic, cache as lyric_cache  # noqa: E402
 from tests import _rows as H
 
 
 class TestLibrary(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.dir = Path(self.tmp.name)
+        self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (self.dir / "歌手A - 曲A.mp3").write_bytes(b"x")
         (self.dir / "歌手B - 曲B.mp3").write_bytes(b"x")
         (self.dir / "english only.mp3").write_bytes(b"x")      # 非日文名 → 跳过
-        self.cache = Path(self.tmp.name) / "cache"
+        self.cache = self.dir / "cache"
         self.cache.mkdir()
-        LIB.LY.set_cache_dir(self.cache)
-        self.old_lyrics = LRF.LYRICS
-        LRF.LYRICS = self.dir / "lyrics"
-
-    def tearDown(self):
-        LIB.LY.set_cache_dir(Path.home() / "Documents" / "momo_uta" / "data" / "cache" / "lyrics")
-        LRF.LYRICS = self.old_lyrics
-        self.tmp.cleanup()
+        self.enterContext(patch.object(lyric_cache, "CACHE", self.cache))
+        self.enterContext(patch.object(LRF, "LYRICS", self.dir / "lyrics"))
 
     def _write_hit(self, title, artist, lrc="[00:01.00]あ\n[00:02.00]い\n[00:03.00]う"):
-        p = LIB.LY.cache_path(title, artist)
+        p = lyric_cache.cache_path(title, artist)
         p.write_text(json.dumps({"lrc": lrc, "name": title, "artist": artist,
                                  "lang": "ja"}), encoding="utf-8")
 
@@ -44,7 +39,7 @@ class TestLibrary(unittest.TestCase):
     def test_nhlrc_without_cache_counts_as_lyric(self):
         audio = self.dir / "歌手A - 曲A.mp3"
         with patch.object(LRF, "LYRICS", self.dir / "lyrics"), \
-             patch.object(LRF.LY, "audio_duration", return_value=60):
+             patch.object(AUDIO, "audio_duration", return_value=60):
             H.save(LRF, audio, [{"t": 1.0, "text": "あの日"},
                              {"t": 2.0, "text": "今も"},
                              {"t": 3.0, "text": "空を"}], {})
@@ -55,7 +50,7 @@ class TestLibrary(unittest.TestCase):
     def test_nhlrc_scan_never_uses_network(self):
         audio = self.dir / "歌手A - 曲A.mp3"
         seen = []
-        orig = LIB.LY.get_lrc
+        orig = automatic.get_lrc
 
         def fake(title, artist, use_cache=True, duration=0.0, force=False, network=True):
             seen.append(network)
@@ -63,8 +58,8 @@ class TestLibrary(unittest.TestCase):
                         force=force, network=False)
 
         with patch.object(LRF, "LYRICS", self.dir / "lyrics"), \
-             patch.object(LRF.LY, "audio_duration", return_value=60), \
-             patch.object(LIB.LY, "get_lrc", side_effect=fake):
+             patch.object(AUDIO, "audio_duration", return_value=60), \
+             patch.object(automatic, "get_lrc", side_effect=fake):
             H.save(LRF, audio, [{"t": 1.0, "text": "あの日"},
                              {"t": 2.0, "text": "今も"},
                              {"t": 3.0, "text": "空を"}], {})
@@ -77,7 +72,7 @@ class TestLibrary(unittest.TestCase):
     def test_refresh_keeps_v2_has_lyric(self):
         audio = self.dir / "歌手A - 曲A.mp3"
         with patch.object(LRF, "LYRICS", self.dir / "lyrics"), \
-             patch.object(LRF.LY, "audio_duration", return_value=60):
+             patch.object(AUDIO, "audio_duration", return_value=60):
             H.save(LRF, audio, [{"t": 1.0, "text": "あの日"},
                              {"t": 2.0, "text": "今も"},
                              {"t": 3.0, "text": "空を"}], {})
@@ -106,7 +101,7 @@ class TestLibrary(unittest.TestCase):
     def test_display_artist_format_keeps_query_cache_identity(self):
         audio = self.dir / "MC 몽, 白智英 - New York.mp3"
         audio.write_bytes(b"x")
-        cache = LIB.LY.cache_path("New York", "MC 몽,白智英")
+        cache = lyric_cache.cache_path("New York", "MC 몽,白智英")
         cache.write_text(json.dumps({
             "lrc": "[00:01.00]one\n[00:02.00]two\n[00:03.00]three",
             "name": "New York (平台歌名)", "artist": "MC 몽, 白智英",
@@ -140,13 +135,23 @@ class TestLibrary(unittest.TestCase):
     def test_untimed_network_cache_is_not_lyric(self):
         self._write_hit("曲A", "歌手A", "[00:01.00]あ\n[00:02.00]い\n[00:03.00]う")
         # 网络缓存必须带时间轴
-        p = LIB.LY.cache_path("曲A", "歌手A")
+        p = lyric_cache.cache_path("曲A", "歌手A")
         import json
         d = json.loads(p.read_text(encoding="utf-8"))
         d["lrc"] = "あ\nい\nう"
         p.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
         rows = [r for r in LIB.scan_library(self.dir) if r["stem"].endswith("曲A")]
         self.assertFalse(rows[0]["has_lyric"])
+
+    def test_negative_cache_with_lyrics_is_not_a_hit(self):
+        path = lyric_cache.cache_path("曲A", "歌手A")
+        path.write_text(json.dumps({
+            "miss": True,
+            "lrc": "[00:01.00]あ\n[00:02.00]い\n[00:03.00]う",
+        }), encoding="utf-8")
+        audio = self.dir / "歌手A - 曲A.mp3"
+        row = next(r for r in LIB.scan_library(self.dir) if r["file"] == str(audio))
+        self.assertFalse(row["has_lyric"])
 
     def test_scan_picks_up_cached(self):
         self._write_hit("曲A", "歌手A")
@@ -219,12 +224,11 @@ class TestEmptyNhlrcFallback(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             audio = root / "歌手 - 曲.mp3"; audio.write_bytes(b"audio")
-            cache = root / "cache"; cache.mkdir(); LIB.LY.set_cache_dir(cache)
-            old_lyrics = LRF.LYRICS
-            LRF.LYRICS = root / "lyrics"
-            try:
+            cache = root / "cache"
+            cache.mkdir()
+            with patch.object(lyric_cache, "CACHE", cache), patch.object(LRF, "LYRICS", root / "lyrics"):
                 title, artist = "曲", "歌手"
-                p = LIB.LY.cache_path(title, artist)
+                p = lyric_cache.cache_path(title, artist)
                 p.write_text(json.dumps({"lrc": "[00:01.00]缓存歌词\n[00:02.00]第二句\n[00:03.00]第三句",
                                          "name": title, "artist": artist}), encoding="utf-8")
                 uid = LIB.FP.fingerprint(audio)
@@ -234,9 +238,6 @@ class TestEmptyNhlrcFallback(unittest.TestCase):
                 doc = H.load(LRF, audio, uid, title, artist)
                 self.assertEqual(doc["kind"], "cache")
                 self.assertTrue(doc["lines"])
-            finally:
-                LRF.LYRICS = old_lyrics
-                LIB.LY.set_cache_dir(Path.home() / "Documents" / "momo_uta" / "data" / "cache" / "lyrics")
 
 
 class TestBrokenV2Fallback(unittest.TestCase):
@@ -244,13 +245,11 @@ class TestBrokenV2Fallback(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             audio = root / "歌手 - 曲.mp3"; audio.write_bytes(b"audio")
-            cache = root / "cache"; cache.mkdir()
-            LIB.LY.set_cache_dir(cache)
-            old_lyrics = LRF.LYRICS
-            LRF.LYRICS = root / "lyrics"
-            try:
+            cache = root / "cache"
+            cache.mkdir()
+            with patch.object(lyric_cache, "CACHE", cache), patch.object(LRF, "LYRICS", root / "lyrics"):
                 title, artist = "曲", "歌手"
-                LIB.LY.cache_path(title, artist).write_text(
+                lyric_cache.cache_path(title, artist).write_text(
                     json.dumps({"lrc": "[00:01.00]缓存\n[00:02.00]第二句\n[00:03.00]第三句",
                                 "name": title, "artist": artist}), encoding="utf-8")
                 uid = LIB.FP.fingerprint(audio)
@@ -266,6 +265,3 @@ class TestBrokenV2Fallback(unittest.TestCase):
                     doc = LRF.load_rows(audio, uid, title, artist)
                 self.assertEqual(doc["kind"], "cache")
                 self.assertTrue(doc["rows"])
-            finally:
-                LRF.LYRICS = old_lyrics
-                LIB.LY.set_cache_dir(Path.home() / "Documents" / "momo_uta" / "data" / "cache" / "lyrics")

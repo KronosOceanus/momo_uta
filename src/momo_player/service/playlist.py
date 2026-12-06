@@ -10,6 +10,7 @@ from ..core import fingerprint as FP
 from ..core import library as LIB
 from ..core import song_meta as META
 from ..core import playlists as PL
+from ..core.lyrics.normalize import split_name
 from . import jobs as JOBS
 from . import song as SONGS
 
@@ -130,7 +131,7 @@ def import_to_list(req) -> dict:
     # 再只把新增文件加进 CACHE，不动已有 idx、不扫全库。
     for f in res["added"]:
         p = Path(str(f))
-        artist, title = LIB.LY.split_name(p.stem)
+        artist, title = split_name(p.stem)
         LIB.save_import(str(p), title, artist)
     LIB.add_paths(res["added"], "导入")
 

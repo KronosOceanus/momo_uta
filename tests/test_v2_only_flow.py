@@ -6,7 +6,8 @@ from unittest.mock import patch
 
 from momo_player.core import library as LIB
 from momo_player.core import lrc_files as LRF
-from momo_player.core import lyrics as LY
+from momo_player.core.lyrics import audio as AUDIO
+from momo_player.core.lyrics import automatic
 from momo_player.service import lrc as SVC_LRC
 
 
@@ -21,7 +22,7 @@ class TestV2OnlyFlow(unittest.TestCase):
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LIB, "resolve", return_value=item), \
                  patch.object(LIB, "refresh", return_value={}), \
-                 patch.object(LY, "get_lrc", return_value={
+                 patch.object(automatic, "get_lrc", return_value={
                      "lrc": ("[00:00.00]作词 : A\n"
                              "[00:01.00]作曲 : B\n"
                              "[00:17.27]Wake up\n"
@@ -89,9 +90,9 @@ class TestV2OnlyFlow(unittest.TestCase):
             item = {"uid": "u1", "file": str(audio), "key": "k",
                     "title": "曲", "artist": "歌手"}
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
-                 patch.object(LY, "get_lrc", return_value={"lrc": "だけの歌詞\n"}), \
+                 patch.object(automatic, "get_lrc", return_value={"lrc": "だけの歌詞\n"}), \
                  patch.object(SONG.LIB, "idx_for", return_value="0"), \
-                 patch.object(SONG.LY, "audio_duration", return_value=60), \
+                 patch.object(AUDIO, "audio_duration", return_value=60), \
                  patch.object(SONG.META, "get", return_value=None), \
                  patch.object(SONG.VOC, "status", return_value={}):
                 d = SONG.song_payload(None, item)

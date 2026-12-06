@@ -10,7 +10,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from momo_yomi.config import LB
+from momo_yomi.config import LB, LY as LY_CFG
 from momo_yomi.paths import ROOT
 
 from . import diag
@@ -20,7 +20,7 @@ from . import jobs as JOBS
 from . import library_index as LI
 from . import lrc_files as LRC
 from . import playlists as PL
-from . import lyrics as LY
+from .lyrics import automatic, document, normalize
 
 MUSIC = Path.home() / "Music" / "网易云音乐"
 IMPORTS = ROOT / "data" / "curated" / "imports.json"     # 导入的音频路径（不在 music_dirs 里也能列）
@@ -308,11 +308,11 @@ def add_paths(paths, group: str = "导入") -> list[dict]:
 def _has_lyric(title: str, artist: str, uid=None, stored=None) -> bool:
     if uid is not None and stored is not None and str(uid) in stored:
         return bool(stored[str(uid)])
-    if not LY._cached(title, artist):
+    hit = automatic.get_lrc(title, artist, use_cache=True, network=False) or {}
+    if hit.get("miss"):
         return False
-    hit = LY.get_lrc(title, artist, use_cache=True, network=False) or {}
     lrc = hit.get("lrc") or ""
-    return (LY.content_lines(lrc) >= int(LY.CFG["min_content_lines"]) and LY.has_timed(lrc))
+    return (document.content_lines(lrc) >= int(LY_CFG["min_content_lines"]) and document.has_timed(lrc))
 
 
 def _live_copy(uid: str, exclude: str | None = None) -> dict | None:
@@ -339,25 +339,25 @@ def _entry(p: Path, group: str, stored=None, force_fp: bool = False, *,
         return None
     stem = p.stem
     # 不再按"像不像日文歌"过滤：进了歌单就应该看得见。
-    # 过滤只用于歌词匹配时的判断（is_likely_song 仍被匹配流程使用）。
+    # 歌词匹配时再按候选标题和时长筛选。
     rec = LI.get(p)
     forced_uid = FP.fingerprint(p, force=True) if force_fp else None
     if forced_uid and rec and str(rec.get("uid")) != forced_uid:
         rec = None
     if rec:
-        rec_artist, rec_title = LY.split_name(rec.get("stem") or stem)
+        rec_artist, rec_title = normalize.split_name(rec.get("stem") or stem)
         return {"key": rec.get("key") or hashlib.md5(stem.encode()).hexdigest()[:12],
                 "uid": rec["uid"], "file": str(p), "stem": rec.get("stem") or stem,
                 "orig": rec.get("orig") or rec.get("title") or stem,
                 "group": group or rec.get("group", ""),
                 "title": rec.get("title") or stem,
-                "artist": LY.format_artist(rec.get("artist", "")),
+                "artist": normalize.format_artist(rec.get("artist", "")),
                 "source": rec.get("source", ""),
                 "lang": rec.get("lang") or "unknown",
                 "has_lyric": _has_lyric(rec_title, rec_artist,
                                         uid=rec["uid"], stored=stored),
                 "suspect": bool(rec.get("suspect"))}
-    artist, title = LY.split_name(stem)
+    artist, title = normalize.split_name(stem)
     uid = forced_uid or (FP.fingerprint(p) if pending_fingerprints is None else
                          FP.fingerprint(p, pending=pending_fingerprints))
     if stored is None:
@@ -369,16 +369,16 @@ def _entry(p: Path, group: str, stored=None, force_fp: bool = False, *,
              "title": title, "artist": artist, "source": "", "lang": "unknown",
              "has_lyric": False, "suspect": False}
     else:
-        hit = LY.get_lrc(title, artist, use_cache=True, network=False) or {}
+        hit = automatic.get_lrc(title, artist, use_cache=True, network=False) or {}
         e = {"key": hashlib.md5(stem.encode()).hexdigest()[:12],
              "uid": uid,
              "has_lyric": True,
              "file": str(p), "stem": stem, "orig": title, "group": group,
              "title": hit.get("name") or title,
-             "artist": LY.format_artist(hit.get("artist") or artist),
+             "artist": normalize.format_artist(hit.get("artist") or artist),
              "source": hit.get("source") or "",
              "lang": hit.get("lang") or "unknown",
-             "suspect": (hit.get("lang") == "other" and bool(LY.JP.search(stem)))}
+             "suspect": (hit.get("lang") == "other" and bool(document.JP.search(stem)))}
     if pending_entries is not None:
         pending_entries.setdefault(e["file"], e)
     elif pending_fingerprints is None:

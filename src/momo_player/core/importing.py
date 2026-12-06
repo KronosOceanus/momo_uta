@@ -13,7 +13,7 @@ from momo_yomi.config import LB
 
 from . import fingerprint as FP
 from . import lrc_files as LRC
-from . import lyrics as LY
+from .lyrics import normalize
 
 AUDIO_EXT = set(LB["extensions"])
 LYRIC_EXT = {".lrc", ".nhlrc"}
@@ -57,7 +57,7 @@ def _stem_key(s: str) -> str:
     """用来配对的主干：去扩展名式的后缀、去编号、去符号、小写。"""
     s = JUNK.sub("", s)
     s = re.sub(r"^[\s\d._\-]+", "", s)
-    return LY._norm(s)
+    return normalize.normalize_name(s)
 
 
 def _unique_paths(items):
@@ -247,7 +247,7 @@ def import_paths(paths: list[str], pool_audio: list[str] | None = None,
             pending.append(str(a))                  # ③ 只给音频 → 也进歌单，懒匹配
             added.append(str(a))
             continue
-        artist, title = LY.split_name(a.stem)
+        artist, title = normalize.split_name(a.stem)
         raw = lrc.read_text(encoding="utf-8", errors="ignore")
         ok, _why = LRC.valid_import(raw)
         if not ok:
@@ -298,7 +298,7 @@ def import_paths(paths: list[str], pool_audio: list[str] | None = None,
             unpaired += 1
             continue
         used_audio.add(target)
-        artist, title = LY.split_name(target.stem)
+        artist, title = normalize.split_name(target.stem)
         raw = lrc.read_text(encoding="utf-8", errors="ignore")
         ok, _why = LRC.valid_import(raw)
         if not ok:

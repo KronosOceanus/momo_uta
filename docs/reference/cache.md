@@ -40,7 +40,7 @@ data/curated、data/lyrics、data/config.json
 
 | 路径 | 键 | 写入者 | 失效方式 | 删除后 |
 |---|---|---|---|---|
-| `data/cache/lyrics/*.json` | title\|artist | `lyrics_fetch` | force / re-match / 7 天负缓存 / 180 天正缓存 / 删 | 重新联网 |
+| `data/cache/lyrics/*.json` | title\|artist | `lyrics.cache` | force / re-match / 7 天负缓存 / 180 天正缓存 / 删 | 重新联网 |
 | `data/cache/annotations/*.json` | version + text + stored | `annotation_cache` | 源码变化 / 90 天 / 删 | 重新注音 |
 | `data/cache/wave/*.json` | path + source + rate + step | `waveform` | size/mtime / 参数 / 30 天 / 删 | 重新 ffmpeg |
 | `data/cache/library_index.json` | 文件路径 | `library_index` | size/mtime / 删 | 重新扫库 |

@@ -8,7 +8,8 @@ from momo_player.core import importing as IMP
 from momo_player.core import library as LIB
 from momo_player.core import lyric_rows as R
 from momo_player.core import lrc_files as LRF
-from momo_player.core import lyrics_cache as LC
+from momo_player.core.lyrics import audio as AUDIO
+from momo_player.core.lyrics import cache as LC
 from momo_player.core.library import CACHE
 from momo_player.service import lrc as SVC_LRC
 from momo_player.service import song as SONG
@@ -39,7 +40,7 @@ class TestV2Integration(unittest.TestCase):
             lrc.write_text("[00:01.00]君\n[00:02.00]花\n[00:03.00]夜\n",
                            encoding="utf-8")
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 res = IMP.import_paths([str(audio), str(lrc)], with_lrc=True)
                 self.assertEqual(len(res["added"]), 1)
                 raw = LRF.store_path(audio).read_text(encoding="utf-8")
@@ -65,7 +66,7 @@ class TestV2Integration(unittest.TestCase):
             ]
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 saved = LRF.save_rows(audio, rows)
                 self.assertTrue(saved["ok"], saved)
                 load = SVC_LRC.lrc_action({"action": "load", "uid": item["uid"]})

@@ -12,7 +12,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from momo_player.core import diag                  # noqa: E402
 from momo_player.core import library as LIB        # noqa: E402
-from momo_player.core import lyrics as LY         # noqa: E402
+from momo_player.core.lyrics import audio as AUDIO         # noqa: E402
+from momo_player.core.lyrics import automatic         # noqa: E402
 from momo_player.core import lrc_files as LRF     # noqa: E402
 from momo_player.core import user_config as UC    # noqa: E402
 from momo_yomi.config import PUI                  # noqa: E402
@@ -44,8 +45,8 @@ class TestPlayerHttp(unittest.TestCase):
         CACHE["0"] = CACHE_ITEM
         LIB.BY_UID[CACHE_ITEM["uid"]] = CACHE_ITEM
         # 让 song_payload 拿到固定歌词，不走网络
-        cls._orig_get = LY.get_lrc
-        LY.get_lrc = lambda *a, **k: {"lrc": FAKE_LRC, "tlyric": "", "name": "テスト曲",
+        cls._orig_get = automatic.get_lrc
+        automatic.get_lrc = lambda *a, **k: {"lrc": FAKE_LRC, "tlyric": "", "name": "テスト曲",
                                         "artist": "テスト", "lang": "ja"}
         cls.srv = make_server(0)
         cls.port = cls.srv.server_address[1]
@@ -56,7 +57,7 @@ class TestPlayerHttp(unittest.TestCase):
         cls.srv.shutdown()
         cls._lyr_patch.stop()
         cls._lyr_tmp.cleanup()
-        LY.get_lrc = cls._orig_get
+        automatic.get_lrc = cls._orig_get
 
     def setUp(self):
         # 每个用例重新放一份固定 CACHE，避免上一条写歌词/refresh 污染下一条。
@@ -87,15 +88,15 @@ class TestPlayerHttp(unittest.TestCase):
         entered = threading.Event()
         release = threading.Event()
 
-        def search(item, duration, *, deadline, cancel_event, multi_source, on_stage):
-            self.assertTrue(multi_source)
+        def search(item, duration, *, deadline, cancel_event, multi_source=False, on_stage):
+            self.assertFalse(multi_source)
             on_stage("searching")
             entered.set()
             release.wait(5)
             return {"stem": item["stem"], "candidates": [], "status": "no_match"}
 
         request = {"kind": "rematch", "uid": CACHE_ITEM["uid"], "duration": 60}
-        with patch.object(ROUTES.SVC_SONG, "search_manual_candidates", side_effect=search), \
+        with patch.object(ROUTES.SVC_LYRICS, "search_manual_candidates", side_effect=search), \
              patch.object(ROUTES.SVC_JOBS, "MAX_ACTIVE_REMATCH", 1):
             try:
                 with self.post("/api/jobs", request) as response:
@@ -366,7 +367,7 @@ class TestPlayerHttp(unittest.TestCase):
             self.assertFalse(first["nhlrc"])
             # Keep the target text and playback index, but change another line.
             changed = FAKE_LRC.replace("砂の上に刻んだ言葉", "新しい歌詞")
-            with patch.object(LY, "get_lrc", return_value={"lrc": changed}):
+            with patch.object(automatic, "get_lrc", return_value={"lrc": changed}):
                 edited = json.load(self.post("/api/line", {
                     "uid": uid, "line": 0, "lid": first["lines"][0]["lid"],
                     "start": 2, "reading": "か", "version": first["version"],
@@ -534,7 +535,7 @@ class TestSongPayloadVocals(unittest.TestCase):
         for state in ("none", "queued", "running", "done", "failed"):
             with patch.object(SVC.VOC, "status",
                               return_value={"state": state, "has_vocals": state == "done"}), \
-                 patch.object(SVC.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 base = SVC._payload_base(item, "0", "u0", {})
             self.assertEqual(base["vocals"]["state"], state)
 

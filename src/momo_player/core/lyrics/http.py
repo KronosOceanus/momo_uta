@@ -1,6 +1,7 @@
 """Bounded HTTP transport shared by lyrics providers."""
 from __future__ import annotations
 
+import math
 import os
 import selectors
 import shutil
@@ -22,6 +23,14 @@ _CANCEL_POLL_S = 0.05
 
 class LyricsNetworkError(RuntimeError):
     pass
+
+
+class LyricsTransientError(LyricsNetworkError):
+    """An interrupted transfer or a temporary upstream server failure."""
+
+
+class LyricsRateLimited(LyricsNetworkError):
+    """The upstream server returned HTTP 429."""
 
 
 class LyricsRequestTimeout(LyricsNetworkError):
@@ -68,14 +77,14 @@ def _curl_env(url: str) -> dict[str, str] | None:
 
 
 def fetch_text(url: str, *, deadline: float, cancel_event: Event | None,
-               headers: Mapping[str, str], https_only: bool = True) -> str:
+               headers: Mapping[str, str], https_only: bool = True, timeout_s: float = math.inf) -> str:
     """Fetch one UTF-8 response within the request and absolute search deadlines.
 
     macOS supplies curl. Supervising it also bounds a blocked DNS resolver or a
     server trickling bytes, and lets cancellation close the socket before we return.
     By default only HTTPS is allowed and redirects are not followed.
     """
-    request_deadline = min(deadline, monotonic() + float(CFG["http_timeout_s"]))
+    request_deadline = min(deadline, monotonic() + min(float(CFG["http_timeout_s"]), timeout_s))
     curl = "/usr/bin/curl" if sys.platform == "darwin" else shutil.which("curl")
     if not curl:
         raise LyricsNetworkError("找不到 curl")
@@ -92,14 +101,14 @@ def fetch_text(url: str, *, deadline: float, cancel_event: Event | None,
     transport = (["--proto", "=https"] if https_only else
                  ["--location", "--max-redirs", "5", "--proto", "=http,https",
                   "--proto-redir", "=http,https"])
-    args = [curl, "-q", "--silent", "--fail", *transport]
+    args = [curl, "-q", "--silent", "--fail", "--write-out", "%{stderr}%{http_code}", *transport]
     for name, value in headers.items():
         args.extend(("--header", f"{name}: {value}"))
     args.extend(("--max-time", f"{max(0.001, remaining_time()):.3f}", "--globoff", "--url", url))
     body = bytearray()
     try:
         with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, env=env) as transfer:
+                              stderr=subprocess.PIPE, env=env) as transfer:
             try:
                 assert transfer.stdout is not None
                 fd = transfer.stdout.fileno()
@@ -131,7 +140,18 @@ def fetch_text(url: str, *, deadline: float, cancel_event: Event | None,
                 if transfer.returncode == 28:
                     raise LyricsRequestTimeout("上游请求超时")
                 if transfer.returncode:
-                    raise LyricsNetworkError(f"上游请求失败 (curl {transfer.returncode})")
+                    # In silent mode stderr carries only the fixed-size write-out status.
+                    assert transfer.stderr is not None
+                    code = transfer.returncode
+                    if code == 22:
+                        status = transfer.stderr.read(3)
+                        if status == b"429":
+                            raise LyricsRateLimited("上游请求频率受限")
+                        if status in (b"500", b"502", b"503", b"504"):
+                            raise LyricsTransientError(f"上游请求失败 (HTTP {status.decode('ascii')})")
+                    if code in (18, 52, 55, 56, 92):
+                        raise LyricsTransientError(f"上游连接中断 (curl {code})")
+                    raise LyricsNetworkError(f"上游请求失败 (curl {code})")
             finally:
                 if transfer.poll() is None:
                     transfer.kill()

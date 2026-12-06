@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from momo_player.core import lrc_files as LRF
+from momo_player.core.lyrics import automatic
 from momo_player.service import song as SONG
 from tests import _rows as H
 
@@ -41,10 +42,9 @@ if __name__ == "__main__":
 
 class TestCacheTranslation(unittest.TestCase):
     def test_cache_tlyric_is_paired_on_load(self):
-        from momo_player.core import lyrics as LY
         with tempfile.TemporaryDirectory() as tmp:
             with patch.object(LRF, "LYRICS", Path(tmp) / "lyrics"), \
-                 patch.object(LY, "get_lrc", return_value={
+                 patch.object(automatic, "get_lrc", return_value={
                      "lrc": "[00:01.00]君\n[00:02.00]花\n",
                      "tlyric": "[00:01.00]你\n[00:02.00]花\n"}):
                 doc = H.load(LRF, Path(tmp) / "曲.mp3", "u1", "曲", "歌手")
@@ -66,10 +66,9 @@ class TestPayloadTranslation(unittest.TestCase):
 
 class TestCacheTimedCreditAlignment(unittest.TestCase):
     def test_cache_rows_align_translation_after_timed_credits(self):
-        from momo_player.core import lyrics as LY
         with tempfile.TemporaryDirectory() as tmp:
             with patch.object(LRF, "LYRICS", Path(tmp) / "lyrics"), \
-                 patch.object(LY, "get_lrc", return_value={
+                 patch.object(automatic, "get_lrc", return_value={
                      "lrc": ("[00:00.00]作词 : A\n"
                              "[00:01.00]作曲 : B\n"
                              "[00:17.27]Wake up\n"

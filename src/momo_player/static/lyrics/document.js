@@ -322,10 +322,13 @@ export function createLyricsDocument({
       if(!isRematchCurrent(instance)) return;
       clearRematchDeadline(instance);
       if(state.state==='canceled' || state.error_code==='canceled') return;
-      if(state.state==='failed'){ done(rematchError(state.error_code, state.error)); return; }
       const result = state.result;
       const sources = result?.sources ?? [];
       const failures = sourceFailures(sources);
+      if(state.state==='failed'){
+        done(failures.length ? failures.join('、') : rematchError(state.error_code, state.error));
+        return;
+      }
       if(!result?.candidates?.length){
         done(result?.status==='partial'
           ? `搜索未完整，${failures.join('、') || '部分来源失败'}；没找到候选`
@@ -333,7 +336,7 @@ export function createLyricsDocument({
         return;
       }
       const version = instance.song.version;
-      flash(`找到 ${result.candidates.length} 个候选${failures.length ? `（${failures.join('、')}）` : ''}`);
+      flash(`找到 ${result.candidates.length} 个候选${result.status==='partial' ? '（结果可能不完整）' : ''}`);
       instance.closeMenu = showRematchCandidates(result.candidates, async candidate => {
         if(!isRematchCurrent(instance) || instance.locked) return;
         if(!candidate.id){ flash('当前用的就是这条'); return; }

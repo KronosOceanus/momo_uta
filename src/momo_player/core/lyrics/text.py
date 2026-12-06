@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""歌词标题排除策略。"""
+from __future__ import annotations
+
+import json
+from momo_yomi.paths import ROOT
+
+from .normalize import normalize_name
+
+
+EXCLUDE_FILE = ROOT / "data" / "curated" / "lyrics_exclude.json"
+
+
+def _exclude_patterns() -> list[str]:
+    try:
+        return [x.lower() for x in json.loads(EXCLUDE_FILE.read_text(encoding="utf-8")).get("patterns", [])]
+    except Exception:
+        return []
+
+
+_PATTERNS = None
+
+
+def is_excluded(name: str) -> bool:
+    """歌名/歌词名里含伴奏、卡拉OK 之类 → 排除。"""
+    global _PATTERNS
+    if _PATTERNS is None:
+        _PATTERNS = _exclude_patterns()
+    n = normalize_name(name)
+    return any(normalize_name(x) in n for x in _PATTERNS)

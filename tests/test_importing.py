@@ -4,7 +4,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from momo_player.core import importing, lrc_files as LRF, lyrics_cache, lyric_rows as R
+from momo_player.core import importing, lrc_files as LRF, lyric_rows as R
+from momo_player.core.lyrics import audio as AUDIO
+from momo_player.core.lyrics import cache as lyrics_cache
 from tests import _rows as H
 
 
@@ -31,7 +33,7 @@ class TestImportPreferNhlrc(unittest.TestCase):
             (root / "歌手 - 曲.nhlrc").write_text(R.render_rows(rows), encoding="utf-8")
             with patch.object(lyrics_cache, "CACHE", root / "cache"), \
                  patch.object(LRF, "LYRICS", root / "lyrics"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 res = importing.import_paths([str(audio)], with_lrc=True)
                 self.assertEqual(len(res["added"]), 1)
                 doc = H.load(LRF, audio)            # 只读缓存，没有本地 .lrc/.nhlrc 冲突
@@ -49,7 +51,7 @@ class TestImportPreferNhlrc(unittest.TestCase):
                 "[00:05.00]本地歌词\n[00:10.00]第二句\n[00:15.00]第三句\n",
                 encoding="utf-8")
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 res = importing.import_paths([str(audio)])
                 self.assertEqual(res["lrc_found"], 0)
                 self.assertEqual(res["pending"], [str(audio)])
@@ -64,7 +66,7 @@ class TestImportPreferNhlrc(unittest.TestCase):
             lrc.write_text("[00:05.00]君\n[00:10.00]花\n[00:15.00]夜\n",
                            encoding="utf-8")
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 res = importing.import_paths([str(audio), str(lrc)])
                 self.assertEqual(res["rejected_lrc"], 1)
                 self.assertFalse(LRF.store_path(audio).is_file())
@@ -78,7 +80,7 @@ class TestImportPreferNhlrc(unittest.TestCase):
             lrc.write_text("[00:05.00]君\n[00:10.00]花\n[00:15.00]夜\n",
                            encoding="utf-8")
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 first = importing.import_paths([str(audio), str(lrc)], with_lrc=True)
                 second = importing.import_paths([str(audio), str(lrc)], with_lrc=True)
                 self.assertEqual(first["overwritten"], 0)
@@ -93,7 +95,7 @@ class TestImportPreferNhlrc(unittest.TestCase):
             lrc.write_text("[00:05.00]君\n[00:10.00]花\n[00:15.00]夜\n",
                            encoding="utf-8")
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 res = importing.import_paths([str(audio), str(root)], with_lrc=True)
                 self.assertEqual(res["added"], [str(audio)])
                 self.assertEqual(res["overwritten"], 0)
@@ -107,7 +109,7 @@ class TestImportPreferNhlrc(unittest.TestCase):
                                    "tokens": [{"tid": "t_aaa", "start": 0, "end": 1,
                                                "base": "君", "ruby": "きみ", "level": "A"}]}])
             with patch.object(LRF, "LYRICS", Path(tmp) / "lyrics"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 res = LRF.import_text(audio, text)
                 self.assertTrue(res["ok"])
                 raw = LRF.store_path(audio).read_text(encoding="utf-8")

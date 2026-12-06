@@ -6,7 +6,8 @@ from unittest.mock import patch
 
 from momo_player.core import library as LIB
 from momo_player.core import lrc_files as LRF
-from momo_player.core import lyrics_cache as LC
+from momo_player.core.lyrics import audio as AUDIO
+from momo_player.core.lyrics import cache as LC
 from momo_player.core.library import CACHE
 from momo_player.service import song as SONG
 from tests import _rows as H
@@ -25,7 +26,7 @@ class TestStoreLocation(unittest.TestCase):
             audio.touch()
             ann = {0: [["君", "きみ", "A"], ["の名前", None, None]]}
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 H.save(LRF, audio, rows(), ann)
                 self.assertTrue(LRF.store_path(audio).is_file())
                 doc = H.load(LRF, audio)
@@ -81,7 +82,7 @@ class TestManualReading(unittest.TestCase):
             audio = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 H.save(LRF, audio, rows(), {})                # 先有正文
                 SONG.song_payload(LRF.uid_of(audio))                       # 自动注音并落盘
                 res = SONG.edit_line_action({"uid": LRF.uid_of(audio), "line": 0,
@@ -99,7 +100,7 @@ class TestManualReading(unittest.TestCase):
             audio = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 H.save(LRF, audio, rows(), {})
                 uid = LRF.uid_of(audio)
                 SONG.song_payload(uid)
@@ -120,7 +121,7 @@ class TestManualReading(unittest.TestCase):
             audio = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 H.save(LRF, audio, rows(), {})
                 uid = LRF.uid_of(audio)
                 SONG.song_payload(uid)
@@ -156,7 +157,7 @@ class TestManualReading(unittest.TestCase):
             audio = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 H.save(LRF, audio, rows(), {})
                 uid = LRF.uid_of(audio)
                 SONG.song_payload(uid)
@@ -180,7 +181,7 @@ class TestManualReading(unittest.TestCase):
             audio = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 first = [{"t": 5.0, "text": "君", "trans": "you"},
                          {"t": 9.0, "text": "花", "trans": "flower"}]
                 self.assertTrue(H.save_lyrics(SONG, LRF, CACHE["0"], first, "align")["ok"])
@@ -202,7 +203,7 @@ class TestManualReading(unittest.TestCase):
             audio = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 lines = [{"t": 1.0, "text": "君", "trans": "you"},
                          {"t": 2.0, "text": "", "trans": ""},
                          {"t": 3.0, "text": "花", "trans": "flower"}]
@@ -219,7 +220,7 @@ class TestManualReading(unittest.TestCase):
             audio = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 rows_with = [{"kind": "lyric", "t": 5.0, "text": "君",
                               "lid": "l_a", "tokens": [], "trans": "you"}]
                 self.assertTrue(LRF.save_rows(audio, rows_with, uid=LRF.uid_of(audio))["ok"])
@@ -238,7 +239,7 @@ class TestManualReading(unittest.TestCase):
             audio = self._env(root)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 lines = [{"t": 5.0, "text": "君", "trans": "you"}]
                 self.assertTrue(H.save_lyrics(SONG, LRF, CACHE["0"], lines, "align",
                                                  trans_lang="en")["ok"])
@@ -260,7 +261,7 @@ class TestManualReading(unittest.TestCase):
                 {"kind": "lyric", "text": "君", "t": 1.0},
             ]
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 self.assertTrue(H.save(LRF, 
                     audio, lines, {},
                     metadata=[{"before": 0, "text": "[ar:X]"}])["ok"])
@@ -277,7 +278,7 @@ class TestManualReading(unittest.TestCase):
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
                  patch.object(PL, "FILE", root / "playlists.json"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 H.save(LRF, audio, rows(), {})
                 SONG.song_payload(LRF.uid_of(audio))
                 SONG.edit_line_action({"uid": LRF.uid_of(audio), "line": 0,
@@ -304,7 +305,7 @@ class TestSaveAlignment(unittest.TestCase):
             LIB.BY_UID[it["uid"]] = it
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 seed = {0: [["君", "きみ", "A"], ["の名前", None, None]],
                         1: [["呼んで", None, None], ["くれた", None, None]]}
                 H.save(LRF, audio, rows()[:2], seed)
@@ -335,7 +336,7 @@ class TestDeleteStore(unittest.TestCase):
             audio.touch()
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 H.save(LRF, audio, rows(), {})
                 H.save(LRF, audio, rows()[:2], {})       # 第二次保存生成 .bak
                 store = LRF.store_path(audio)
@@ -365,7 +366,7 @@ class TestSharedLyricsSource(unittest.TestCase):
             LIB.BY_UID[it["uid"]] = it
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 H.save(LRF, audio, rows(), {})
                 payload = SONG.song_payload(LRF.uid_of(audio))
                 lrc = SVC_LRC.lrc_action({"action": "load", "uid": LRF.uid_of(audio)})
@@ -386,7 +387,7 @@ class TestBackupLineCount(unittest.TestCase):
             audio.touch()
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 H.save(LRF, audio, rows(), {})
                 H.save(LRF, audio, rows()[:2], {})
                 st = LRF.backup_status(audio)
@@ -401,7 +402,7 @@ class TestEmptyNhlrc(unittest.TestCase):
             audio.touch()
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
-                 patch.object(LRF.LY, "audio_duration", return_value=60):
+                 patch.object(AUDIO, "audio_duration", return_value=60):
                 sp = LRF.store_path(audio)
                 sp.parent.mkdir(parents=True, exist_ok=True)
                 sp.write_text("", encoding="utf-8")
