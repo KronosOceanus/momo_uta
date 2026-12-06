@@ -143,9 +143,11 @@ def import_to_list(req) -> dict:
     LIB.add_paths(res["added"], "导入")
 
     # 以曲库实际存在的 uid 为准；不能把未进入 CACHE 的 uid 写进歌单。
+    # 导入刚写入的 nhlrc 不在 CACHE 里；刷新单曲元数据，避免列表继续显示“无词”。
     uids = []
     for f in dict.fromkeys(str(x) for x in res["added"]):
         uid = FP.fingerprint(f)
+        LIB.refresh(uid, flush=False)
         if LIB.resolve(uid):
             uids.append(uid)
         else:

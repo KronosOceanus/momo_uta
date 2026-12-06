@@ -141,11 +141,12 @@ class TestImportToList(unittest.TestCase):
                                   return_value={"added": [str(audio)], "pending": [],
                                                 "overwritten": 0, "unpaired": 0}) as imp, \
                      patch.object(LIB, "save_import"), \
-                     patch.object(LIB, "refresh", return_value=1), \
+                     patch.object(LIB, "refresh", return_value=1) as refresh, \
                      patch.object(FP, "fingerprint", return_value="fp1"):
                     res = SVC.import_to_list({"list": "default", "paths": [str(audio)],
                                               "versions": {str(audio): "v1"}})
                 self.assertEqual(imp.call_args.kwargs["versions"], {str(audio): "v1"})
+                refresh.assert_called_once_with("fp1", flush=False)
             finally:
                 PL.set_file(old)
             self.assertTrue(res["ok"])
