@@ -239,8 +239,12 @@ def search_candidate_records(title, artist, *, duration=0, deadline, cancel_even
     if cancel_event is not None and cancel_event.is_set():
         raise HTTP.ManualSearchCanceled("歌词搜索已取消")
     candidates = tuple(row for _, row in sorted(found.values(), key=lambda hit: hit[0]))
-    status = next((status for _, status in _FAILURES if status in failures),
-                  "ok" if candidates else "no_match")
+    # A successful page can be empty; it still means this was not a total failure.
+    if failures and got_response:
+        status = "partial"
+    else:
+        status = next((status for _, status in _FAILURES if status in failures),
+                      "ok" if candidates else "no_match")
     return SearchResult(candidates, status, got_response)
 
 

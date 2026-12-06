@@ -229,7 +229,7 @@ automatic.auto_match_status(title, artist, duration)
 
 ## 8. 重新匹配
 
-页面通过 `rematch` job 搜索候选元数据。正式入口默认只查网易云；QQ 适配器保留为后续备用来源，当前不提供页面入口。歌词缓存和 nhlrc 保持原样。自动匹配同样使用网易云。 [手动搜索接口](http-api.md#29-apijobs)
+页面通过 `rematch` job 搜索候选元数据。正式入口默认只查网易云；QQ 适配器保留为后续备用来源，当前不提供页面入口。歌词缓存和 nhlrc 保持原样。自动匹配同样使用网易云。来源部分失败（`partial`）只显示轻提示，不按来源失败处理。 [手动搜索接口](http-api.md#29-apijobs)
 
 ```text
 候选列表不标“当前正在用的是哪条”。

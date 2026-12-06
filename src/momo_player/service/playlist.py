@@ -15,6 +15,13 @@ from . import jobs as JOBS
 from . import song as SONGS
 
 
+def _path_key(path: str | Path) -> str:
+    try:
+        return str(Path(path).resolve(strict=False))
+    except (OSError, RuntimeError):
+        return str(Path(path).absolute())
+
+
 def cached_items() -> list[dict]:
     """CACHE 里的条目补上 idx（快照，避免发布中读到半套）。"""
     return [dict(v, idx=k) for k, v in LIB.snapshot()]
@@ -158,10 +165,13 @@ def import_to_list(req) -> dict:
                 "failed_count": len(res.get("failed") or [])}
     library_n = len(LIB.snapshot())
 
-    # "待匹配" = 真正进了歌单、但当前还没有歌词的那些
+    # Keep the summary aligned with the importer’s pending semantics (notably,
+    # explicit disabled/no-lyrics targets are intentionally absent from pending).
+    pending_paths = {_path_key(path) for path in res.get("pending") or []}
     uids_set = set(uids)
-    pending_n = sum(1 for k, v in LIB.snapshot()
-                    if v["uid"] in uids_set and not v.get("has_lyric", True))
+    pending_n = sum(1 for _key, item in LIB.snapshot()
+                    if item["uid"] in uids_set and not item.get("has_lyric", True)
+                    and _path_key(item["file"]) in pending_paths)
     failed = res.get("failed") or []
     res.update({"ok": True, "library": library_n, "imported": added_n,
                 "pending_count": pending_n,

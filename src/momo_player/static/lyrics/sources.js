@@ -16,6 +16,7 @@ export function sourceStatusText(source){
 export function sourceFailures(sources){
   const failures = [];
   for(const source of sources ?? []){
+    if(source?.status === 'partial') continue;
     const label = sourceLabel(source?.name);
     const text = sourceStatusText(source);
     if(label && text) failures.push(`${label}${text}`);

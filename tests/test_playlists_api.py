@@ -151,6 +151,7 @@ class TestImportToList(unittest.TestCase):
             self.assertTrue(res["ok"])
             self.assertEqual(res["library"], 1)
             self.assertEqual(res["imported"], 1)
+            self.assertEqual(res["pending_count"], 0)
 
 
 class TestUnknownUid(unittest.TestCase):

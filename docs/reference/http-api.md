@@ -301,7 +301,7 @@ Swift helper 协议；只接受 /audio/<uid>，不接受任意本地路径
 | `match` | `uid` | `{uid, status}`，业务状态为 `ok`、`no_match`、`no_lyrics` 或 `disabled` |
 | `rebuild` | 无 | `{library, missing, recovered}`，执行重建时另带 `ok:true`，离线时可带 `offline:true` |
 
-`rematch` 的候选按来源分组、组内按分数降序。候选中的 `(source, id)` 是身份。`sources` 逐项返回 `{name, status}`，状态为 `ok`、`no_match`、`timeout`、`network_error` 或 `bad_response`。`partial` 表示没有候选、但至少一家未查完；有候选时 `status` 为 `ok`，仍可通过 `sources` 判断是否有来源失败。两家均失败时任务为 `failed`，`result` 保留来源状态。
+`rematch` 的候选按来源分组、组内按分数降序。候选中的 `(source, id)` 是身份。`sources` 逐项返回 `{name, status}`，状态为 `ok`、`no_match`、`partial`、`timeout`、`network_error` 或 `bad_response`。来源 `partial` 表示部分子查询失败但仍有成功响应或候选；顶层 `status` 只要有来源 `partial` 就是 `partial`，即使已有候选。只有所有来源正常且没有候选时顶层才是 `no_match`。两家均无成功响应时任务为 `failed`，`result` 保留来源状态。
 
 `pick` 的 `source` 为 `netease` 或 `qq`。网易云 ID 为正整数或最多 20 位的 ASCII 数字字符串；QQ ID 为最多 32 位的非空 ASCII 字母数字字符串，保留大小写和前导零。
 

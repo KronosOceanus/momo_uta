@@ -131,17 +131,18 @@ def search_manual_candidates(item: dict, duration: float | None, *, deadline: fl
                for (name, _), (_, status, _) in zip(providers, outcomes)]
     rows = [row for batch, _, _ in outcomes for row in batch]
     statuses = [source["status"] for source in sources]
-    has_failure = any(status in _SOURCE_FAILURES for status in statuses)
+    has_incomplete_source = any(status == "partial" or status in _SOURCE_FAILURES
+                                for status in statuses)
     has_success_response = any(got_response for _, _, got_response in outcomes)
     result = {"stem": item["stem"], "candidates": rows, "sources": sources}
-    if rows:
-        result["status"] = "partial" if has_failure else automatic.MATCH_OK
-    elif has_success_response:
-        result["status"] = automatic.MATCH_NO_MATCH
-    else:
+    if not has_success_response:
         code = _all_failed_status(statuses)
         raise JOBS.JobError(code, "歌词搜索超时" if code == "timeout" else "歌词来源请求失败",
                             result=result | {"status": code})
+    if has_incomplete_source:
+        result["status"] = "partial"
+    else:
+        result["status"] = automatic.MATCH_OK if rows else automatic.MATCH_NO_MATCH
     return result
 
 

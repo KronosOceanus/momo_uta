@@ -105,8 +105,8 @@ class TestQQ(unittest.TestCase):
         unrelated = {"songmid": MID, "songname": "Different", "interval": 60,
                      "singer": [{"name": "Singer"}]}
         for combined, title, expected in (([unrelated], [], "no_match"),
-                                          ([], HTTP.LyricsNetworkError("offline"), "network_error"),
-                                          (HTTP.LyricsNetworkError("offline"), [], "network_error")):
+                                          ([], HTTP.LyricsNetworkError("offline"), "partial"),
+                                          (HTTP.LyricsNetworkError("offline"), [], "partial")):
             with self.subTest(combined=combined, title=title):
                 pages = {"Sample Singer": combined, "Sample": title}
                 result, queries = self.search_pages(pages)
@@ -125,7 +125,7 @@ class TestQQ(unittest.TestCase):
         pages = {f"{TITLE} {ARTIST}": [song], TITLE: HTTP.LyricsRateLimited("429")}
         result, queries = self.search_pages(pages, TITLE, ARTIST, 195)
         self.assertEqual([row.id for row in result.candidates], [MID])
-        self.assertEqual(result.status, "rate_limited")
+        self.assertEqual(result.status, "partial")
         self.assertCountEqual(queries, pages)
 
     def test_transient_failures_retry_one_title_query_and_recover_candidates(self):
@@ -142,7 +142,7 @@ class TestQQ(unittest.TestCase):
 
         with patch.object(QQ, "_search_query", side_effect=search) as get:
             result = QQ.search_candidate_records("Sample", "Singer", duration=60, **self.controls)
-        self.assertEqual(result, QQ.SearchResult((row,), "network_error", True))
+        self.assertEqual(result, QQ.SearchResult((row,), "partial", True))
         self.assertEqual(get.call_count, 3)
         self.assertEqual(get.call_args.args, ("Sample Singer",))
         self.assertTrue(all(call.kwargs == self.controls for call in get.call_args_list))
@@ -172,7 +172,7 @@ class TestQQ(unittest.TestCase):
             with patch.object(QQ, "_search_query", side_effect=search):
                 result = QQ.search_candidate_records("Sample", "Singer", duration=60,
                                                      deadline=140, cancel_event=self.controls["cancel_event"])
-        self.assertEqual(result, QQ.SearchResult((row,), "timeout", True))
+        self.assertEqual(result, QQ.SearchResult((row,), "partial", True))
 
     def test_artist_only_query_requires_empty_title_pages_and_strict_evidence(self):
         song = {"songmid": MID, "songname": "Sample", "interval": 60,
@@ -310,11 +310,13 @@ class TestMultiSource(unittest.TestCase):
 
     def test_partial_search_result_and_all_failure_codes(self):
         failure = QQ.SearchResult((), "bad_response", False)
-        for rows, status in (([self.row], "partial"), ([], "no_match")):
-            with self.subTest(status=status), patch.object(netease, "search_candidate_records", return_value=rows), \
+        for rows in ([self.row], []):
+            with self.subTest(has_candidates=bool(rows)), \
+                    patch.object(netease, "search_candidate_records", return_value=rows), \
                     patch.object(QQ, "search_candidate_records", return_value=failure):
                 result = self.search()
-                self.assertEqual(result["status"], status)
+                self.assertEqual(result["status"], "partial")
+                self.assertEqual(len(result["candidates"]), len(rows))
                 self.assertEqual(result["sources"][1], {"name": "qq", "status": "bad_response"})
         with patch.object(netease, "search_candidate_records", return_value=[]), patch.object(QQ, "search_candidate_records", return_value=QQ.SearchResult((), "no_match", True)):
             self.assertEqual(self.search()["status"], "no_match")
@@ -330,23 +332,25 @@ class TestMultiSource(unittest.TestCase):
             self.search()
         self.assertEqual(err.exception.code, "bad_response")
 
-    def test_partial_qq_results_reach_the_service_with_the_failure_status(self):
-        for status in ("timeout", "rate_limited", "bad_response", "network_error"):
-            with self.subTest(status=status):
-                qq_row = Candidate("qq", MID, "曲", ("歌手",), 60)
-                partial = QQ.SearchResult((qq_row,), status, True)
-                with patch.object(netease, "search_candidate_records", return_value=[self.row]), \
-                     patch.object(QQ, "search_candidate_records", return_value=partial):
-                    result = self.search()
-                self.assertEqual(result["status"], "partial")
-                self.assertEqual([row["id"] for row in result["candidates"]], ["123", MID])
-                self.assertEqual(result["sources"][1], {"name": "qq", "status": status})
-
-    def test_empty_qq_page_with_a_failed_query_is_no_match_when_a_response_exists(self):
-        with patch.object(netease, "search_candidate_records", side_effect=HTTP.LyricsNetworkError), \
-             patch.object(QQ, "search_candidate_records", return_value=QQ.SearchResult((), "timeout", True)):
+    def test_partial_qq_source_makes_search_incomplete_even_with_candidates(self):
+        qq_row = Candidate("qq", MID, "曲", ("歌手",), 60)
+        partial = QQ.SearchResult((qq_row,), "partial", True)
+        with patch.object(netease, "search_candidate_records", return_value=[self.row]), \
+             patch.object(QQ, "search_candidate_records", return_value=partial):
             result = self.search()
-        self.assertEqual(result["status"], "no_match")
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual([row["id"] for row in result["candidates"]], ["123", MID])
+        self.assertEqual(result["sources"][1], {"name": "qq", "status": "partial"})
+
+    def test_empty_partial_qq_source_with_no_other_candidates_still_reports_partial(self):
+        partial = QQ.SearchResult((), "partial", True)
+        with patch.object(netease, "search_candidate_records", return_value=[]), \
+             patch.object(QQ, "search_candidate_records", return_value=partial):
+            result = self.search()
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["candidates"], [])
+        self.assertEqual(result["sources"], [{"name": "netease", "status": "no_match"},
+                                             {"name": "qq", "status": "partial"}])
 
     def test_cancel_drains_both_workers_before_returning(self):
         ready = Barrier(2, action=self.cancel.set)

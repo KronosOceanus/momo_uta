@@ -1011,9 +1011,17 @@ test('rematch keeps flat candidates, reports partial provider failure, and sends
   });
 });
 
-test('no-match rematch with one successful empty source reports no candidates', async () => {
-  const p=await rematchDocument({searchResult:{status:'no_match',candidates:[],sources:[
+test('rematch with an empty success and another source failure reports incomplete search', async () => {
+  const p=await rematchDocument({searchResult:{status:'partial',candidates:[],sources:[
     {name:'netease',status:'network_error'},{name:'qq',status:'no_match'},
+  ]}});
+  await p.doc.openRematchMenu();
+  assert.deepEqual(p.messages, ['搜索未完整，网易云音乐搜索失败；没找到候选']);
+});
+
+test('complete no-match rematch reports no candidates without a source failure', async () => {
+  const p=await rematchDocument({searchResult:{status:'no_match',candidates:[],sources:[
+    {name:'netease',status:'no_match'},{name:'qq',status:'no_match'},
   ]}});
   await p.doc.openRematchMenu();
   assert.deepEqual(p.messages, ['没找到候选，可以试试手动导入 lrc']);
@@ -1095,6 +1103,28 @@ test('empty failed source keeps its own group instead of warning under the previ
     .map(node=>node.textContent), ['网易云音乐','QQ 音乐']);
   const failures=box.children.filter(node=>node.className==='rematch-failure');
   assert.deepEqual(failures.map(node=>node.textContent), ['搜索失败']);
+});
+
+test('partial source is rendered as a light notice, not a failure', async () => {
+  const {createReader}=await loadModule(vm.createContext({}), 'lyrics/reader-view.js');
+  const makeNode=(tag)=>({tag,style:{},children:[],className:'',textContent:'',offsetWidth:300,offsetHeight:200,
+    set innerHTML(value){ assert.fail(`Candidate menu wrote HTML: ${value}`); },
+    appendChild(child){this.children.push(child);},remove(){this.removed=true;},
+  });
+  const rem=makeNode('button');
+  rem.getBoundingClientRect=()=>({left:20,right:50,top:20,bottom:50});
+  const body=makeNode('body');
+  const document={getElementById:()=>rem,createElement:makeNode,body};
+  const reader=createReader({document,viewport:()=>({width:800,height:640})});
+  reader.showRematchCandidates([
+    {source:'qq',id:'001',name:'QQ',artist:'Artist',duration:60,score:1},
+  ],()=>{},()=>{},[{name:'qq',status:'partial'}]);
+  const box=body.children[0];
+  assert.deepEqual(box.children.filter(node=>node.className==='rematch-source')
+    .map(node=>node.textContent), ['QQ 音乐']);
+  assert.deepEqual(box.children.filter(node=>node.className==='rematch-partial')
+    .map(node=>node.textContent), ['部分结果不可用，结果可能不完整']);
+  assert.deepEqual(box.children.filter(node=>node.className==='rematch-failure'), []);
 });
 
 test('editing a repeated word highlights its own merged reading span', async () => {
