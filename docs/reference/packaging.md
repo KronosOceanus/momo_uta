@@ -13,7 +13,7 @@
 ```
 
 ```text
-2026-12-07 v1.6.11：
+2026-12-07 v1.6.12：
   arm64 / x86_64 的 thin / full .app
   GitHub Release 只发布 DMG
   本地构建默认输出 .app + ZIP，不生成 DMG
@@ -189,8 +189,8 @@ Release 正文由 `scripts/release_notes.py` 从 `CHANGELOG.md` 提取当前版�
 不再使用 GitHub 自动生成的 commit 摘要。因此发版前必须补好对应版本条目。
 
 ```text
-git tag v1.6.11
-git push origin v1.6.11
+git tag v1.6.12
+git push origin v1.6.12
 ```
 
 只有 tag 会触发，普通 `push main` 不会。
