@@ -18,6 +18,7 @@ import {createVocals} from './vocals.js';
 import {createLibrary} from './library.js';
 import {createLibraryView} from './library-view.js';
 import {mountShell} from './shell.js';
+import {mountUpdate} from './update.js';
 import {mountShortcuts} from './shortcuts.js';
 import {createViewWorkflows, createSaveWorkflows} from './workflows.js';
 
@@ -224,6 +225,15 @@ function boot() {
   if (booted) return;
   booted = true;
   window.addEventListener('pagehide', disposePage);
+  const update = mountUpdate({
+    api, done: ui.done,
+    async openUrl(url){
+      const desktop = desktopApi();
+      if(desktop?.open_url) return desktop.open_url(url);
+      window.open(url, '_blank', 'noopener');
+      return {ok:true};
+    },
+  });
   const start = (name, mount) => {
     try {
       const mounted = mount();
@@ -245,6 +255,7 @@ function boot() {
   start('library.view', libraryView.mount);
   start('library.data', library.init);
   start('vocals', vocals.mount);
+  start('update', () => update);
   start('shell', () => mountShell({
     initialTheme: settings.theme, configWarning: window.__MOMO_CONFIG_WARNING, toolWarning: window.__MOMO_TOOL_WARNING,
     api, reportClientError, toast: ui.toast, done: ui.done, flash: ui.flash,
@@ -262,7 +273,7 @@ function boot() {
   }));
   host.bind({
     ...saveWorkflows, done: ui.done, mediaPrev: () => player.stepSong(-1), mediaNext: () => player.stepSong(1),
-    mediaToggle: player.togglePlayPause,
+    mediaToggle: player.togglePlayPause, checkUpdate: update.check,
   });
   installDemoApi(() => createDemoApi({
     libraryItems: library.listSongs, viewedSongUid: () => lyrics.song()?.uid, viewMatching: isMatching,

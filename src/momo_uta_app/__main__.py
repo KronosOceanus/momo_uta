@@ -203,6 +203,20 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
                 r = webview.windows[0].create_file_dialog(FileDialog.FOLDER)
                 return list(r) if r else []
 
+        def open_url(self, url):
+            """只允许打开本项目的 GitHub Release 页面。"""
+            try:
+                from urllib.parse import urlparse
+                parsed = urlparse(str(url or ""))
+                if (parsed.scheme != "https" or parsed.netloc != "github.com"
+                        or not parsed.path.startswith("/KronosOceanus/momo_uta/releases/")):
+                    return {"ok": False, "error": "不允许的链接"}
+                import subprocess
+                subprocess.run(["open", parsed.geturl()], check=False)
+                return {"ok": True}
+            except Exception as e:
+                return {"ok": False, "error": str(e)}
+
         def save_text(self, default_name: str, text: str, alt_text: str = ""):
             """保存文本；.lrc 扩展名写 alt_text（纯 LRC），其余写 text（.nhlrc）。"""
             try:
@@ -385,8 +399,17 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
 
     window.events.closing += on_closing
 
+    def check_update_menu():
+        try:
+            window.evaluate_js("window.MomoApp && window.MomoApp.checkUpdate && window.MomoApp.checkUpdate()")
+        except Exception as e:
+            diag.log("update", f"菜单检查更新失败: {e}")
+
     try:
-        webview.start(menu=[Menu("窗口", [MenuAction("显示窗口", show_window)])])
+        webview.start(menu=[
+            Menu("__app__", [MenuAction("检查更新…", check_update_menu)]),
+            Menu("窗口", [MenuAction("显示窗口", show_window)]),
+        ])
     finally:
         try:
             if GLOBAL_KEYS is not None:

@@ -362,7 +362,34 @@ mode = list | one | shuffle
 
 前端会回滚到切换前的模式。
 
-### 2.13 `/api/log`
+
+### 2.13 `/api/update/check`
+
+```text
+POST /api/update/check
+{}
+```
+
+只读取固定 GitHub 仓库的 latest Release 元数据，不下载、不替换应用。
+
+成功：
+
+```json
+{
+  "ok": true,
+  "current": "1.6.10",
+  "latest": "1.6.11",
+  "tag": "v1.6.11",
+  "has_update": true,
+  "url": "https://github.com/KronosOceanus/momo_uta/releases/tag/v1.6.11",
+  "notes": "更新说明",
+  "published_at": "2026-12-07T00:00:00Z"
+}
+```
+
+失败返回 `ok:false` 和面向用户的错误文案。结果缓存 5 分钟；菜单点击会带 `force:true` 跳过快缓存。
+
+### 2.14 `/api/log`
 
 ```text
 前端未捕获错误上报
@@ -405,6 +432,7 @@ mode = list | one | shuffle
 /api/lrc         uid
 /api/theme       theme
 /api/play_mode   mode
+/api/update/check {}
 ```
 
 ```text
