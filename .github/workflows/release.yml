@@ -113,9 +113,17 @@ jobs:
             done
           (cd release && sha256sum * > "Taoge-${version}-checksums.txt")
 
+      - name: Prepare release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)
+          python3 scripts/release_notes.py "$version" CHANGELOG.md > release-notes.md
+          test -s release-notes.md
+
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           name: 桃歌 ${{ github.ref_name }}
-          generate_release_notes: true
+          body_path: release-notes.md
           files: release/*

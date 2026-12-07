@@ -11,7 +11,7 @@
 
 ### 验证
 
-- 603 项 Python、211 项 Node。
+- 605 项 Python、211 项 Node。
 - 架构检查、前端检查、pyflakes 和 `git diff --check` 通过。
 
 ## [1.6.10] - 2026-12-06

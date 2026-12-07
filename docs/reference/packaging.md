@@ -185,6 +185,9 @@ x86_64 → macos-15-intel（Intel）
 GitHub 会去掉资产名中的中文，因此 release 资产名使用 `Taoge-...`；
 App、窗口和文件名内部仍是「桃歌」。
 
+Release 正文由 `scripts/release_notes.py` 从 `CHANGELOG.md` 提取当前版本段，
+不再使用 GitHub 自动生成的 commit 摘要。因此发版前必须补好对应版本条目。
+
 ```text
 git tag v1.6.11
 git push origin v1.6.11
