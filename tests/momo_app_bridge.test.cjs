@@ -13,18 +13,23 @@ test('desktop bridge keeps the same frozen facade across boot', async () => {
   const {bridge, bind} = await fixture();
   assert.equal(Object.isFrozen(bridge), true);
   assert.deepEqual(Object.keys(bridge).sort(), [
-    'done', 'mediaNext', 'mediaPrev', 'mediaToggle', 'prepareBackgroundFlush', 'prepareShutdown',
+    'checkUpdate', 'done', 'mediaNext', 'mediaPrev', 'mediaToggle', 'prepareBackgroundFlush', 'prepareShutdown',
   ]);
   const pending = bridge.prepareShutdown();
   const background = bridge.prepareBackgroundFlush();
   bridge.mediaPrev();
+  assert.equal(await bridge.checkUpdate(), false);
   let previous = 0;
-  bind({prepareShutdown: () => true, mediaPrev: () => { previous++; }});
+  let checked = 0;
+  bind({prepareShutdown: () => true, mediaPrev: () => { previous++; },
+        checkUpdate: () => { checked++; return true; }});
   assert.equal(await background, true);
   assert.equal(await pending, true);
   assert.equal(previous, 0);
   bridge.mediaPrev();
   assert.equal(previous, 1);
+  assert.equal(await bridge.checkUpdate(), true);
+  assert.equal(checked, 1);
   assert.throws(() => bind({}), /already bound/);
 });
 
