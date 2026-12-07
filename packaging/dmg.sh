@@ -17,11 +17,26 @@ trap 'rm -rf "$STAGE"' EXIT HUP INT TERM
 ditto "$APP" "$STAGE/桃歌.app"
 ln -s /Applications "$STAGE/Applications"
 
-rm -f "$OUT"
-hdiutil create \
-  -volname "桃歌" \
-  -srcfolder "$STAGE" \
-  -ov \
-  -format UDZO \
-  "$OUT" >/dev/null
+# A mounted volume with the same name can make hdiutil report "Resource busy".
+# Use a per-artifact volume name and retry transient busy failures.
+VOLUME="桃歌-$(basename "$OUT" .dmg)"
+attempt=1
+while :; do
+  rm -f "$OUT"
+  if hdiutil create \
+      -volname "$VOLUME" \
+      -srcfolder "$STAGE" \
+      -ov \
+      -format UDZO \
+      "$OUT" >/dev/null; then
+    break
+  fi
+  status=$?
+  if [ "$attempt" -ge 3 ]; then
+    echo "hdiutil create failed after ${attempt} attempts (status ${status})" >&2
+    exit "$status"
+  fi
+  attempt=$((attempt + 1))
+  sleep 2
+done
 echo "built $OUT"
