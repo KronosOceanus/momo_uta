@@ -32,6 +32,10 @@ export function createMomoAppBridge({target = window, timeoutMs = BOOT_TIMEOUT_M
       try { return (await implementation.prepareBackgroundFlush()) === true; }
       catch (_) { return false; }
     },
+    async checkUpdate(){
+      try { return !!(implementation?.checkUpdate && await implementation.checkUpdate()); }
+      catch(_) { return false; }
+    },
     done: message => dispatch(implementation?.done, message),
     mediaPrev: () => dispatch(implementation?.mediaPrev),
     mediaNext: () => dispatch(implementation?.mediaNext),
