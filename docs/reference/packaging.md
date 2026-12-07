@@ -13,7 +13,7 @@
 ```
 
 ```text
-2026-12-06 v1.6.10：
+2026-12-07 v1.6.11：
   arm64 / x86_64 的 thin / full .app
   GitHub Release 只发布 DMG
   本地构建默认输出 .app + ZIP，不生成 DMG
@@ -186,8 +186,8 @@ GitHub 会去掉资产名中的中文，因此 release 资产名使用 `Taoge-..
 App、窗口和文件名内部仍是「桃歌」。
 
 ```text
-git tag v1.6.10
-git push origin v1.6.10
+git tag v1.6.11
+git push origin v1.6.11
 ```
 
 只有 tag 会触发，普通 `push main` 不会。
