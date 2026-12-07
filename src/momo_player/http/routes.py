@@ -21,6 +21,7 @@ from ..service import native_audio as SVC_AUDIO
 from ..service import lrc as SVC_LRC
 from ..service import playlist as SVC_PL
 from ..service import settings as SVC_SETTINGS
+from ..service import update as SVC_UPDATE
 from ..service import song as SVC_SONG
 from . import static as STATIC
 
@@ -51,6 +52,7 @@ class H(BaseHTTPRequestHandler):
         "/api/log": "_post_log",
         "/api/theme": "_post_theme",
         "/api/play_mode": "_post_play_mode",
+        "/api/update/check": "_post_update_check",
         "/api/native_audio": "_post_native_audio",
     }
 
@@ -543,6 +545,9 @@ class H(BaseHTTPRequestHandler):
 
     def _post_play_mode(self, req):
         return self._json(SVC_SETTINGS.set_play_mode(req))
+
+    def _post_update_check(self, req):
+        return self._json(SVC_UPDATE.check_update(force=bool(req.get("force"))))
 
     def _post_native_audio(self, req):
         try:

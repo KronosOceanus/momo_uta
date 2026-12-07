@@ -385,6 +385,10 @@ button{white-space:nowrap}
 .dialog-actions button.danger{color:var(--danger);border-color:var(--danger-line)}
 .dialog-actions button.danger:hover{background:var(--danger-bg);border-color:var(--danger)}
 .dialog-actions button:disabled{opacity:.35;cursor:not-allowed}
+.update-dialog{width:min(520px,calc(100vw - 40px))}
+.update-notes{font-size:12px;line-height:1.65;color:var(--fg-2);white-space:pre-wrap;
+  max-height:240px;overflow:auto;padding:10px 12px;margin:4px 0 0;
+  background:var(--input);border:1px solid var(--line);border-radius:7px}
 
 /* 快捷键帮助 */
 #shortcuthelp{position:fixed;inset:0;z-index:300;display:flex;align-items:center;justify-content:center;
