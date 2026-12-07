@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.6.11] - 2026-12-07
+
+### 应用内更新
+
+- 应用菜单 About 下方新增“检查更新…”。
+- 读取 GitHub latest Release，比较当前版本并展示更新说明。
+- 发现新版本时可打开 GitHub 下载页；不自动下载、不替换应用。
+- 修复 `MomoApp` 桥缺少 `checkUpdate` 导致菜单点击无响应。
+
+### 验证
+
+- 603 项 Python、211 项 Node。
+- 架构检查、前端检查、pyflakes 和 `git diff --check` 通过。
+
 ## [1.6.10] - 2026-12-06
 
 ### 打包
