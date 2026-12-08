@@ -508,3 +508,15 @@ h1 em { font-style: normal; color: var(--green); }
   .feature-thumb { margin-bottom: 22px; }
   .feature-thumb figcaption { align-items: flex-start; flex-direction: column; gap: 3px; }
 }
+
+/* Compact the feature area and center card content vertically */
+.feature-section { padding-bottom: 52px; }
+.feature-grid.two-col .feature-card {
+  min-height: 158px; padding: 22px 24px;
+  display: flex; flex-direction: column; justify-content: center;
+}
+#screens { padding-top: 64px; }
+@media (max-width: 720px) {
+  .feature-section { padding-bottom: 40px; }
+  #screens { padding-top: 48px; }
+}
