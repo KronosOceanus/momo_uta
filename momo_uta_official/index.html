@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>桃歌 momo uta｜macOS 日语歌练习播放器</title>
+  <meta name="description" content="桃歌是一款 macOS 日语歌练习播放器：用逐句振假名、罗马音、LRC 对轴、循环跟唱，把一首歌练到能开口。">
+  <meta name="theme-color" content="#0f1115">
+  <script>
+    try {
+      if (localStorage.getItem('momo-site-theme') === 'light') {
+        document.documentElement.dataset.theme = 'light';
+        document.querySelector('meta[name="theme-color"]').content = '#f4f2ed';
+      }
+    } catch (_) {}
+  </script>
+  <meta property="og:title" content="桃歌 momo uta">
+  <meta property="og:description" content="把日语歌练到能跟唱。macOS 本地日语歌练习播放器。">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="assets/logo.png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到正文</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top" aria-label="桃歌首页">
+        <img src="assets/logo.png" alt="" width="44" height="44">
+        <span class="brand-text"><strong>桃歌</strong><span>momo uta</span></span>
+      </a>
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">菜单</button>
+      <nav class="site-nav" id="site-nav" aria-label="主导航">
+        <a href="#features">功能</a>
+        <a href="#screens">截图</a>
+        <a href="#demo">演示</a>
+        <a href="#windows">Windows</a>
+        <a href="#download">下载</a>
+        <a href="#install">安装</a>
+        <a href="#faq">FAQ</a>
+        <a class="nav-github" href="https://github.com/KronosOceanus/momo_uta" target="_blank" rel="noopener">GitHub ↗</a>
+      </nav>
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-label="切换日间/夜间主题">
+        <span class="theme-icon" aria-hidden="true">☾</span>
+        <span class="theme-label">夜间模式</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="dot"></span> macOS · 本地优先 · 日语歌练习</p>
+          <h1>把日语歌<br><em>练到能跟唱。</em></h1>
+          <p class="lead">桃歌是一款日语歌练习播放器，把听、读、对轴和跟唱放进同一个窗口；曲库和歌词都留在本机，让一首日语歌从“听过”走到“能练、能开口”。</p>
+          <div class="hero-actions">
+            <a class="button primary" href="#download">下载 macOS 版</a>
+            <a class="button ghost" href="#features">看看怎么练</a>
+          </div>
+          <ul class="hero-points" aria-label="练习能力">
+            <li><b>读</b><span>逐句振假名 · 罗马音</span></li>
+            <li><b>对轴</b><span>波形 · 时间偏移 · LRC 编辑</span></li>
+            <li><b>练</b><span>循环 · 变速 · 升降 key</span></li>
+            <li><b>唱</b><span>跟唱 · 人声分离</span></li>
+          </ul>
+          <p class="release-line">
+            <span class="status-dot"></span>
+            macOS 最新版本 <strong id="latest-version">1.6.12</strong>
+            <span class="sep">·</span>
+            <a href="https://github.com/KronosOceanus/momo_uta/releases" target="_blank" rel="noopener">更新记录</a>
+            <span class="sep">·</span>
+            <a href="#windows">Windows 开发中</a>
+          </p>
+        </div>
+        <div class="hero-visual">
+          <div class="glow"></div>
+          <figure class="window">
+            <div class="window-bar"><span></span><span></span><span></span><b>桃歌</b></div>
+            <img src="assets/hero-lrc.webp" alt="桃歌 1.6.12 主界面：左侧曲库、中间逐句振假名和翻译、右侧罗马音与键位" width="2558" height="1639">
+          </figure>
+          <div class="float-card float-card-top">
+            <span class="check">✓</span>
+            <span><b>逐句振假名</b><small>假名 / 罗马音随行显示</small></span>
+          </div>
+          <div class="float-card float-card-bottom">
+            <span class="wave">▮▮▮</span>
+            <span><b>歌词对轴</b><small>波形 / 时间偏移 / LRC 编辑</small></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="strip" aria-label="产品要点">
+      <div class="wrap strip-inner">
+        <span>本地曲库</span><i>✦</i>
+        <span>逐句假名</span><i>✦</i>
+        <span>LRC 对轴</span><i>✦</i>
+        <span>人声分离</span><i>✦</i>
+        <span>数据留在本机</span>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="wrap">
+        <header class="section-head">
+          <p class="kicker">WHY MOMO UTA</p>
+          <h2>一首歌的练习，<br>集中在一个窗口。</h2>
+          <p>桃歌把“听、读、对轴、跟唱”放在同一条时间线上，让练习真的能继续下去。</p>
+        </header>
+        <figure class="feature-thumb">
+          <img src="assets/hero-lrc.webp" alt="桃歌主界面：曲库、逐句歌词、翻译和读音在同一个窗口" width="2558" height="1639" loading="lazy">
+          <figcaption><span>ONE WINDOW</span><b>曲库 / 歌词 / 翻译 / 读音</b></figcaption>
+        </figure>
+        <div class="feature-grid two-col">
+          <article class="feature-card">
+            <span class="feature-num">01</span>
+            <h3>本地曲库</h3>
+            <p>导入自己已有的音频，按歌单整理。歌曲、歌词和练习进度都保存在本机。</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-num">02</span>
+            <h3>逐句振假名</h3>
+            <p>歌词按行显示振假名与罗马音，整句语境下判断多音词，跟唱时不用来回查。</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-num">03</span>
+            <h3>LRC 编辑与对轴</h3>
+            <p>波形、时间偏移、单句循环和编辑器放在一起，导入 LRC 后可以直接修到顺耳。</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-num">04</span>
+            <h3>人声分离</h3>
+            <p>full 版内置人声分离环境，不需要再单独装 Python、demucs 或 ffmpeg。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="screens">
+      <div class="wrap">
+        <header class="section-head compact">
+          <p class="kicker">SCREENS</p>
+          <h2>一块 LRC 工作台，<br>刚好放下一首歌。</h2>
+          <p>播放、波形、逐句歌词和译文在同一个窗口里。切到要练的那一句，改完直接保存。</p>
+        </header>
+        <figure class="screen screen-single">
+          <img src="assets/screenshot-lrc.webp" alt="桃歌的 LRC 编辑工作台：左侧曲库、中间波形和逐句歌词、右侧译文" width="2558" height="1639">
+          <figcaption><span>LRC 编辑模式</span><b>波形 / 歌词 / 译文 / 曲库</b></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section demo-section" id="demo">
+      <div class="wrap">
+        <header class="section-head compact">
+          <p class="kicker">DEMO · 47 SEC</p>
+          <h2>功能展示视频。</h2>
+          <p>47 秒快速看一遍桃歌的主要功能。</p>
+        </header>
+        <figure class="demo-video">
+          <video controls playsinline preload="metadata" poster="assets/hero-lrc.webp" aria-label="桃歌操作演示视频">
+            <source src="assets/momo-uta-demo.mp4" type="video/mp4">
+            你的浏览器不支持视频播放，可以直接下载 MP4 观看。
+          </video>
+          <figcaption><span>47 秒 · 1080p</span><b>导入 / 阅读 / 对轴 / 播放</b></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section download-section" id="download">
+      <div class="wrap">
+        <header class="section-head compact">
+          <p class="kicker">DOWNLOAD</p>
+          <h2>下载桃歌。</h2>
+          <p>当前仅提供 macOS 版本。选择适合你 Mac 的架构和体积。</p>
+        </header>
+
+        <div class="download-grid">
+          <article class="download-card">
+            <div class="download-head">
+              <span class="tag">THIN</span>
+              <h3>轻量版</h3>
+              <p>适合已经装好 demucs / ffmpeg 的用户，体积更小。</p>
+            </div>
+            <div class="arch-actions">
+              <a class="button primary small" data-asset="thin-arm64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">Apple Silicon</a>
+              <a class="button ghost small" data-asset="thin-x86_64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">Intel</a>
+            </div>
+            <p class="fineprint">人声分离需要外部 demucs / ffmpeg。</p>
+          </article>
+
+          <article class="download-card recommended">
+            <div class="download-head">
+              <span class="tag peach">FULL · 推荐</span>
+              <h3>完整版</h3>
+              <p>内置 demucs、torch 和 ffmpeg，装完就能用人声分离。</p>
+            </div>
+            <div class="arch-actions">
+              <a class="button primary small" data-asset="full-arm64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">Apple Silicon</a>
+              <a class="button ghost small" data-asset="full-x86_64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">Intel</a>
+            </div>
+            <p class="fineprint">体积较大；首次启动可能较慢。</p>
+          </article>
+        </div>
+
+        <div class="download-meta">
+          <span id="download-status">正在读取最新版本…</span>
+          <a id="checksums-link" href="https://github.com/KronosOceanus/momo_uta/releases/latest" target="_blank" rel="noopener">SHA256 校验文件 ↗</a>
+          <a href="https://github.com/KronosOceanus/momo_uta/releases" target="_blank" rel="noopener">所有版本 ↗</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section windows-section" id="windows">
+      <div class="wrap windows-panel">
+        <div class="windows-copy">
+          <p class="kicker">WINDOWS · IN DEVELOPMENT</p>
+          <h2>Windows 版，<br><em>正在开发。</em></h2>
+          <p class="lead">同样的本地曲库、逐句假名、LRC 对轴和跟唱练习，会移植到 Windows。当前还在开发阶段，暂时没有可下载的安装包。</p>
+          <div class="windows-actions">
+            <span class="button disabled" aria-disabled="true">尚未开放下载</span>
+            <a class="button ghost" href="https://github.com/KronosOceanus/momo_uta" target="_blank" rel="noopener">关注开发进展 ↗</a>
+          </div>
+          <ul class="windows-list">
+            <li><b>本地优先</b><span>曲库和歌词还是留在你的电脑</span></li>
+            <li><b>同一套练习</b><span>假名、对轴、循环、跟唱</span></li>
+            <li><b>原生体验</b><span>Windows 音频与文件系统适配</span></li>
+          </ul>
+        </div>
+        <div class="windows-visual" aria-hidden="true">
+          <div class="win-window">
+            <div class="win-title"><span></span><span></span><span></span><b>桃歌 for Windows · preview</b></div>
+            <div class="win-body">
+              <div class="win-side">
+                <i></i><i></i><i></i><i></i><i></i>
+              </div>
+              <div class="win-main">
+                <div class="win-line w1"></div>
+                <div class="win-line w2"></div>
+                <div class="win-line w3"></div>
+                <div class="win-line w4"></div>
+                <div class="win-line w5"></div>
+              </div>
+            </div>
+          </div>
+          <span class="win-badge">IN DEVELOPMENT</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="section install-section" id="install">
+      <div class="wrap split install-split">
+        <div>
+          <p class="kicker">INSTALL</p>
+          <h2>三步开始。</h2>
+          <ol class="steps">
+            <li><b>下载 DMG</b><span>按上面的架构选择 thin 或 full。</span></li>
+            <li><b>拖进 Applications</b><span>打开 DMG，把「桃歌」拖到「应用程序」。</span></li>
+            <li><b>首次打开</b><span>如果 macOS 拦截，右键「桃歌」→「打开」。</span></li>
+          </ol>
+        </div>
+        <aside class="notice">
+          <span class="notice-icon">!</span>
+          <div>
+            <h3>关于首次启动</h3>
+            <p>桃歌目前使用 ad-hoc 签名，尚未做 Apple 公证。首次打开时，macOS 可能会提示无法验证开发者。</p>
+            <p>请在 Finder 中右键应用 →「打开」，或在「系统设置 → 隐私与安全性」中允许。</p>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="section faq-section" id="faq">
+      <div class="wrap">
+        <header class="section-head compact">
+          <p class="kicker">FAQ</p>
+          <h2>常见问题。</h2>
+        </header>
+        <div class="faq-list">
+          <details>
+            <summary>thin 和 full 有什么区别？</summary>
+            <p>thin 不内置人声分离环境，体积小；full 内置 demucs、torch 和 ffmpeg，下载更大，但不用另外配置。</p>
+          </details>
+          <details>
+            <summary>我的歌会被上传吗？</summary>
+            <p>不会。音频、歌词和练习数据保存在本机。桃歌不会自动上传你的歌曲文件。</p>
+          </details>
+          <details>
+            <summary>支持 Windows 吗？</summary>
+            <p>当前发布的是 macOS 版本。Windows 版正在开发中，尚未开放下载。</p>
+          </details>
+          <details>
+            <summary>怎么检查更新？</summary>
+            <p>打开应用菜单「桃歌」→「检查更新…」，会读取 GitHub 最新版本并提供下载页。</p>
+          </details>
+          <details>
+            <summary>为什么下载后提示「无法验证开发者」？</summary>
+            <p>因为应用还没有 Apple Developer ID 公证。首次打开请右键应用选择「打开」，之后系统会记住这个选择。</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <img src="assets/logo.png" alt="" width="36" height="36">
+        <span><b>桃歌</b><small>momo uta · Japanese lyrics player</small></span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/KronosOceanus/momo_uta" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/KronosOceanus/momo_uta/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/KronosOceanus/momo_uta/blob/main/LICENSE" target="_blank" rel="noopener">License</a>
+      </div>
+    </div>
+    <p class="footer-note">为日语歌练习而做。本地运行，数据留在本机。</p>
+  </footer>
+</body>
+</html>
