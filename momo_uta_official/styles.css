@@ -520,3 +520,27 @@ h1 em { font-style: normal; color: var(--green); }
   .feature-section { padding-bottom: 40px; }
   #screens { padding-top: 48px; }
 }
+
+/* Download source choices */
+.download-alternates {
+  margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px;
+  color: var(--muted-2); font-size: 11px;
+}
+.download-alternates summary {
+  width: fit-content; cursor: pointer; color: var(--muted); list-style-position: inside;
+}
+.download-alternates summary:hover { color: var(--green); }
+.alternate-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px;
+  margin-top: 12px; max-width: 760px;
+}
+.alternate-grid a {
+  color: var(--muted); text-decoration: none; font-family: var(--mono);
+  font-size: 10px; line-height: 1.6;
+}
+.alternate-grid a:hover { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+.download-alternates p { margin: 12px 0 0; line-height: 1.7; }
+.download-alternates code { color: var(--fg-soft); font-family: var(--mono); font-size: 10px; }
+@media (max-width: 720px) {
+  .alternate-grid { grid-template-columns: 1fr; gap: 7px; }
+}

@@ -6,11 +6,15 @@
   const RELEASES = `https://github.com/${REPO}/releases`;
   const CACHE_KEY = 'momo-uta-release-v1';
   const CACHE_TTL = 5 * 60 * 1000;
+  const PROXY_PRIMARY = 'https://gh-proxy.com/';
+  const PROXY_FALLBACK = 'https://ghfast.top/';
 
   const versionEl = document.getElementById('latest-version');
   const statusEl = document.getElementById('download-status');
   const checksumsEl = document.getElementById('checksums-link');
   const buttons = [...document.querySelectorAll('[data-asset]')];
+  const fallbackLinks = [...document.querySelectorAll('[data-fallback]')];
+  const originalLinks = [...document.querySelectorAll('[data-original]')];
 
   function setStatus(text) {
     if (!statusEl) return;
@@ -45,20 +49,31 @@
     const assets = Array.isArray(release.assets) ? release.assets : [];
     const latest = release.html_url || `${RELEASES}/latest`;
 
+    const assetFor = key => assets.find(item => typeof item.name === 'string' && item.name.endsWith(`-${key}.dmg`));
+
     for (const button of buttons) {
-      const suffix = `-${button.dataset.asset}.dmg`;
-      const asset = assets.find(item => typeof item.name === 'string' && item.name.endsWith(suffix));
-      if (asset && asset.browser_download_url) {
-        button.href = asset.browser_download_url;
+      const asset = assetFor(button.dataset.asset);
+      if (asset?.browser_download_url) {
+        button.href = PROXY_PRIMARY + asset.browser_download_url;
         button.dataset.resolved = 'true';
       } else {
         button.href = latest;
       }
     }
 
+    for (const link of fallbackLinks) {
+      const asset = assetFor(link.dataset.fallback);
+      link.href = asset?.browser_download_url ? PROXY_FALLBACK + asset.browser_download_url : latest;
+    }
+
+    for (const link of originalLinks) {
+      const asset = assetFor(link.dataset.original);
+      link.href = asset?.browser_download_url || latest;
+    }
+
     const checksums = assets.find(item => typeof item.name === 'string' && item.name.endsWith('-checksums.txt'));
     if (checksumsEl) checksumsEl.href = checksums?.browser_download_url || latest;
-    setStatus(`最新版本 v${version} · ${assets.length} 个发布文件`);
+    setStatus(`最新版本 v${version} · ${assets.length} 个发布文件 · 主下载已加速`);
     writeCache(release);
   }
 
