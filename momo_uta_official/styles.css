@@ -372,9 +372,9 @@ h1 em { font-style: normal; color: var(--green); }
   background: color-mix(in srgb, var(--green) 10%, transparent); color: var(--green);
   font-family: var(--mono); font-size: 9px; font-weight: 500;
 }
-.hero-points span { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hero-points span { color: var(--muted); font-size: 12px; line-height: 1.45; white-space: normal; overflow: visible; }
 
-/* Features: two columns so each capability has room to breathe */
+/* Features: three columns so each capability has room to breathe */
 .feature-grid.two-col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .feature-grid.two-col .feature-card { min-height: 186px; padding: 24px 26px; }
 .feature-grid.two-col .feature-num { margin-bottom: 22px; }
