@@ -1,9 +1,12 @@
 """macOS-only behavioral checks for the built momo-media helper."""
 import math
 import os
+import platform
+import shutil
 import signal
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -13,7 +16,39 @@ from unittest.mock import patch
 
 from momo_player.core import media, tools, vocals, waveform
 
-HELPER = media.media_path()
+
+_HELPER_TEMP = None
+_TEST_HELPER = os.environ.get("MOMO_MEDIA_TEST_HELPER")
+if _TEST_HELPER:
+    _helper_path = Path(_TEST_HELPER).resolve(strict=True)
+    if not _helper_path.is_file() or not os.access(_helper_path, os.X_OK):
+        raise RuntimeError("MOMO_MEDIA_TEST_HELPER must name an executable helper")
+    _lipo = subprocess.run(["/usr/bin/lipo", "-archs", str(_helper_path)],
+                           capture_output=True, text=True)
+    if _lipo.returncode and platform.machine() == "x86_64":
+        # Apple Silicon's Command Line Tools may ship an arm64-only lipo;
+        # use it natively when this Python process is running under Rosetta.
+        _lipo = subprocess.run(["/usr/bin/arch", "-arm64", "/usr/bin/lipo",
+                                "-archs", str(_helper_path)],
+                               capture_output=True, text=True)
+    if _lipo.returncode:
+        raise RuntimeError(f"cannot inspect test helper architecture: {_lipo.stderr.strip()}")
+    _archs = _lipo.stdout.split()
+    if platform.machine() not in _archs:
+        raise RuntimeError(f"test helper arch {_archs} does not match {platform.machine()}")
+    HELPER = str(_helper_path)
+elif sys.platform == "darwin" and shutil.which("swiftc"):
+    _REPO_ROOT = Path(__file__).resolve().parents[1]
+    _HELPER_TEMP = tempfile.TemporaryDirectory(prefix="momo-media-tests-")
+    _HELPER_ROOT = Path(_HELPER_TEMP.name)
+    _build_env = dict(os.environ, MOMO_NATIVE_DIST_ROOT=str(_HELPER_ROOT),
+                      MOMO_SWIFT_ARCH=platform.machine())
+    subprocess.run([str(_REPO_ROOT / "native" / "momo-media" / "build.sh")],
+                   cwd=_REPO_ROOT, env=_build_env, check=True,
+                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    HELPER = str(_HELPER_ROOT / "momo-media")
+else:
+    HELPER = None
 FFMPEG = tools.find_tool("ffmpeg", "MOMO_FFMPEG")
 
 
@@ -32,8 +67,15 @@ def make_stereo_wav(path: Path, seconds: float = 2.0) -> None:
         out.writeframes(payload)
 
 
-@unittest.skipUnless(HELPER, "build native/momo-media/build.sh before integration tests")
+@unittest.skipUnless(HELPER, "macOS with Swift is required to build the native helper")
 class TestNativeMediaIntegration(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._helper_env = patch.dict(os.environ, {"MOMO_MEDIA": HELPER})
+        cls._helper_env.start()
+        cls.addClassCleanup(cls._helper_env.stop)
+
     def test_stereo_downmix_waveform_peaks_match_ffmpeg_baseline(self):
         if not FFMPEG:
             self.skipTest("FFmpeg baseline is unavailable")
@@ -318,6 +360,36 @@ class TestNativeMediaIntegration(unittest.TestCase):
             with wave.open(str(output), "rb") as decoded:
                 self.assertEqual((decoded.getframerate(), decoded.getnchannels(),
                                   decoded.getsampwidth()), (16_000, 1, 2))
+
+    @unittest.skipUnless(os.environ.get("MOMO_TEST_REAL_DEMUCS") == "1",
+                         "set MOMO_TEST_REAL_DEMUCS=1 to run real-model integration")
+    def test_real_demucs_standard_wav_succeeds_without_ffmpeg(self):
+        # This is deliberately an opt-in model test: it requires the cached
+        # htdemucs checkpoint and takes materially longer than unit coverage.
+        # Empty PATH proves neither packaged nor system ffmpeg/ffprobe is
+        # available to Demucs; the Python executable and native helper are
+        # passed as absolute paths by the application.
+        with tempfile.TemporaryDirectory(prefix="momo-native-demucs-") as tmp:
+            root = Path(tmp)
+            source = root / "synthetic-input.wav"
+            make_stereo_wav(source, seconds=8.0)
+            env = dict(os.environ)
+            env.update({
+                "MOMO_MEDIA_BACKEND": "native",
+                "MOMO_MEDIA": HELPER,
+                "MOMO_MEDIA_TEST_SKIP_BUNDLE_PATH": "1",
+                "PATH": "",
+            })
+            env.pop("MOMO_FFMPEG", None)
+            with patch.dict(os.environ, env, clear=True), \
+                 patch.object(vocals, "VOCALS", root / "vocals"), \
+                 patch.object(vocals, "TMP_ROOT", root / "tmp"):
+                result = vocals._separate("real-demucs-no-ffmpeg", str(source))
+
+            self.assertIn("has_vocals", result)
+            self.assertIn("ratio", result)
+            self.assertGreater(result["duration"], 0)
+            self.assertTrue((root / "vocals" / "real-demucs-no-ffmpeg" / "meta.json").is_file())
 
     def test_no_audio_track_is_reported_separately(self):
         if not FFMPEG:
