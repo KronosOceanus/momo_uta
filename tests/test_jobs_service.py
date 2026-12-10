@@ -89,6 +89,24 @@ class TestJobService(unittest.TestCase):
             with self.subTest(duration=duration), self.assertRaises(ValueError):
                 SJ.start("rematch", "u-test", duration=duration)
 
+    def test_vocals_job_returns_committed_analysis_metadata(self):
+        ticket = object()
+
+        def status(uid, *, ticket=None):
+            if ticket is not None:
+                return {"state": "done", "uid": uid}
+            return {"state": "done", "uid": uid, "has_vocals": True,
+                    "ratio": 0.874, "floor": 40.7, "threshold": 200.0}
+
+        with patch.object(VOC, "ensure", return_value={"state": "queued", "ticket": ticket}):
+            with patch.object(VOC, "status", side_effect=status) as get_status:
+                job = SJ.start("vocals", "u-test")
+                done = wait(job["id"])
+        self.assertEqual(done["result"]["has_vocals"], True)
+        self.assertEqual(done["result"]["ratio"], 0.874)
+        get_status.assert_any_call("u-test", ticket=ticket)
+        get_status.assert_any_call("u-test")
+
     def test_vocals_job(self):
         with patch.object(VOC, "ensure", return_value={"state": "queued"}), \
              patch.object(VOC, "status", return_value={"state": "done", "has_vocals": True}):
@@ -182,7 +200,9 @@ class TestJobService(unittest.TestCase):
             finally:
                 drained.set()
             self.assertEqual(wait(job["id"])["state"], "done")
-            status.assert_called_once_with("u-test", ticket=new_ticket)
+            status.assert_any_call("u-test", ticket=new_ticket)
+            status.assert_any_call("u-test")
+            self.assertEqual(status.call_count, 2)
 
     def test_rebuild_job(self):
         old_missing = LIB.LAST_MISSING

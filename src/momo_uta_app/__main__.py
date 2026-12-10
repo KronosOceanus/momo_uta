@@ -33,6 +33,9 @@ from momo_uta_app.desktop_bridge import momo_app_call
 def _bundle_path() -> None:
     """让 full 包里的 ffmpeg 优先于系统 PATH。"""
     import os
+    if (os.environ.get("MOMO_MEDIA_BACKEND") == "native"
+            and os.environ.get("MOMO_MEDIA_TEST_SKIP_BUNDLE_PATH") == "1"):
+        return
     b = BUNDLE / "bin"
     if b.is_dir():
         os.environ["PATH"] = str(b) + os.pathsep + os.environ.get("PATH", "")

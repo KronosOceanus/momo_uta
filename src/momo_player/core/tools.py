@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import shutil
+import sys
 from pathlib import Path
 
 from momo_yomi.paths import BUNDLE
@@ -44,6 +45,38 @@ def find_tool(name: str, env: str | None = None) -> str | None:
     return None
 
 
+def media_path() -> str | None:
+    """Locate the native helper; release defaults remain independent of FFmpeg."""
+    candidates: list[Path] = []
+    explicit = os.environ.get("MOMO_MEDIA")
+    if explicit:
+        candidates.append(Path(explicit))
+
+    if getattr(sys, "frozen", False):
+        contents = Path(sys.executable).resolve().parent.parent
+        candidates.extend((contents / "Helpers" / "momo-media",
+                          BUNDLE.parent / "Helpers" / "momo-media",
+                          BUNDLE / "Helpers" / "momo-media"))
+    if not getattr(sys, "frozen", False):
+        candidates.append(BUNDLE / "dist" / "native" / "momo-media")
+
+    for path in candidates:
+        try:
+            if path.is_file() and os.access(path, os.X_OK):
+                return str(path.resolve())
+        except OSError:
+            continue
+    return None
+
+
+def selected_media_backend() -> str:
+    """Return the A-stage explicit backend; production default remains FFmpeg."""
+    value = os.environ.get("MOMO_MEDIA_BACKEND", "ffmpeg").strip().lower()
+    if value not in {"native", "ffmpeg"}:
+        raise ValueError("MOMO_MEDIA_BACKEND must be native or ffmpeg")
+    return value
+
+
 def demucs_available() -> bool:
     """full 包里 demucs 是 Python 模块，thin 里可能是外部命令。"""
     if find_tool("demucs", "MOMO_DEMUCS"):
@@ -56,7 +89,15 @@ def demucs_available() -> bool:
 
 def missing_tools() -> list[str]:
     missing = []
-    if not find_tool("ffmpeg", "MOMO_FFMPEG"):
+    try:
+        backend = selected_media_backend()
+    except ValueError:
+        missing.append("media_backend")
+        backend = "ffmpeg"
+    if backend == "native":
+        if not media_path():
+            missing.append("momo-media")
+    elif not find_tool("ffmpeg", "MOMO_FFMPEG"):
         missing.append("ffmpeg")
     if not demucs_available():
         missing.append("demucs")

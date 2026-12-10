@@ -25,6 +25,7 @@ from queue import Queue
 from momo_yomi.config import VC
 from . import diag
 from . import fsio as FS
+from . import media as MEDIA
 from . import tools as TOOLS
 from momo_yomi.paths import VOCALS
 
@@ -339,9 +340,46 @@ def _separate(uid: str, audio: str, *, ticket: Ticket | None = None) -> dict:
     tmp.mkdir(parents=True, exist_ok=True)
     d.mkdir(parents=True, exist_ok=True)
     try:
+        backend = TOOLS.selected_media_backend()
+        demucs_input = audio
+        if backend == "native":
+            staged_input = tmp / "input.wav"
+            try:
+                info = MEDIA.probe(
+                    audio, timeout=min(20.0, float(VC["run_timeout_s"])),
+                    cancel_requested=lambda: _is_canceled(uid, ticket),
+                )
+                if _is_canceled(uid, ticket):
+                    raise Cancelled()
+                required = MEDIA.estimate_demucs_space(info["duration"])
+                free = shutil.disk_usage(tmp).free
+                if free < required:
+                    raise MEDIA.MediaError(
+                        "insufficient_space",
+                        f"人声分离空间不足（需要约 {required // (1024 * 1024)} MiB）",
+                    )
+                MEDIA.to_wav(
+                    audio, staged_input, rate=44_100, channels=2,
+                    timeout=float(VC["run_timeout_s"]),
+                    cancel_requested=lambda: _is_canceled(uid, ticket),
+                )
+            except MEDIA.MediaError as e:
+                if e.code == "cancelled" or _is_canceled(uid, ticket):
+                    raise Cancelled() from e
+                if e.code == "timeout":
+                    raise SeparationTimeout("人声分离输入转码超时") from e
+                raise
+            if not staged_input.is_file():
+                raise MEDIA.MediaError("output_failed", "原生媒体未生成标准输入 WAV")
+            demucs_input = str(staged_input)
+
         cmd = _demucs_cmd() + ["--two-stems=vocals",
-                                "-n", MODEL, "-o", str(tmp), audio]
+                                "-n", MODEL, "-o", str(tmp), demucs_input]
         env = dict(os.environ)
+        if backend == "native":
+            # Demucs/FFmpeg creates large f32le intermediates via tempfile; keep
+            # them on the same volume whose free space was checked above.
+            env["TMPDIR"] = str(tmp)
         env.setdefault("HF_ENDPOINT", VC["hf_endpoint"])   # 国内直连 HF 会卡住
         r = _run_process(cmd, env=env, timeout=float(VC["run_timeout_s"]),
                          timeout_message="人声分离执行超时", uid=uid, ticket=ticket)
@@ -356,17 +394,34 @@ def _separate(uid: str, audio: str, *, ticket: Ticket | None = None) -> dict:
 
         if _is_canceled(uid, ticket):
             raise Cancelled()
-        ffmpeg = TOOLS.find_tool("ffmpeg", "MOMO_FFMPEG")
-        if not ffmpeg:
-            raise RuntimeError("未找到 ffmpeg，请安装或设置 MOMO_FFMPEG")
+        backend = TOOLS.selected_media_backend()
         staged_wav = tmp / "vocals-16k.wav"
-        r = _run_process([ffmpeg, "-y", "-v", "quiet", "-i", str(src),
-                          "-ac", "1", "-ar", str(SAMPLE_RATE), str(staged_wav)],
-                         timeout=float(VC["run_timeout_s"]),
-                         timeout_message="人声分离转码超时", uid=uid, ticket=ticket)
-        if _is_canceled(uid, ticket):
-            raise Cancelled()
-        if r.returncode != 0 or not staged_wav.is_file():
+        if backend == "native":
+            try:
+                MEDIA.to_mono_16k(
+                    src, staged_wav, timeout=float(VC["run_timeout_s"]),
+                    cancel_requested=lambda: _is_canceled(uid, ticket),
+                )
+            except MEDIA.MediaError as e:
+                if e.code == "cancelled" or _is_canceled(uid, ticket):
+                    raise Cancelled() from e
+                if e.code == "timeout":
+                    raise SeparationTimeout("人声分离转码超时") from e
+                raise RuntimeError(f"原生媒体转码失败 [{e.code}]: {e}") from e
+        else:
+            ffmpeg = TOOLS.find_tool("ffmpeg", "MOMO_FFMPEG")
+            if not ffmpeg:
+                raise RuntimeError("未找到 ffmpeg，请安装或设置 MOMO_FFMPEG")
+            r = _run_process([ffmpeg, "-y", "-v", "quiet", "-i", str(src),
+                              "-ac", "1", "-ar", str(SAMPLE_RATE), str(staged_wav)],
+                             timeout=float(VC["run_timeout_s"]),
+                             timeout_message="人声分离转码超时", uid=uid, ticket=ticket)
+            if _is_canceled(uid, ticket):
+                raise Cancelled()
+            if r.returncode != 0 or not staged_wav.is_file():
+                raise RuntimeError("转 16k 单声道失败")
+
+        if not staged_wav.is_file():
             raise RuntimeError("转 16k 单声道失败")
 
         if _is_canceled(uid, ticket):
