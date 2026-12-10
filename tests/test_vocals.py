@@ -276,5 +276,60 @@ class TestVocalCleanup(unittest.TestCase):
             self.assertIn("old", res["removed"])
 
 
+class TestNativeConversionSelection(unittest.TestCase):
+    def test_separate_uses_media_facade_without_ffmpeg_lookup(self):
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vocals_root = root / "vocals"
+            tmp_root = root / "tmp" / "vocals"
+
+            def fake_demucs(cmd, **_kwargs):
+                out_dir = Path(cmd[cmd.index("-o") + 1])
+                self.assertEqual(Path(cmd[-1]).name, "input.wav")
+                self.assertTrue(Path(cmd[-1]).is_file())
+                source = out_dir / "demucs" / "input" / "vocals.wav"
+                source.parent.mkdir(parents=True)
+                _write_wav(source, [(0.5, 0.0), (1.0, 0.4), (0.5, 0.0)])
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+
+            def fake_input(src, dst, **kwargs):
+                self.assertEqual(src, "input.wav")
+                self.assertEqual(kwargs["rate"], 44_100)
+                self.assertEqual(kwargs["channels"], 2)
+                Path(dst).write_bytes(b"standard input wav")
+
+            def fake_native(src, dst, **kwargs):
+                self.assertTrue(Path(src).is_file())
+                self.assertEqual(kwargs["timeout"], float(vocals_mod.VC["run_timeout_s"]))
+                _write_wav(Path(dst), [(0.5, 0.0), (1.0, 0.4), (0.5, 0.0)])
+
+            from contextlib import ExitStack
+            with ExitStack() as stack:
+                stack.enter_context(patch.object(vocals_mod, "VOCALS", vocals_root))
+                stack.enter_context(patch.object(vocals_mod, "TMP_ROOT", tmp_root))
+                stack.enter_context(patch.object(vocals_mod, "installed", return_value=True))
+                stack.enter_context(patch.object(vocals_mod, "_demucs_cmd", return_value=["demucs"]))
+                stack.enter_context(patch.object(vocals_mod, "_run_process", side_effect=fake_demucs))
+                stack.enter_context(patch.object(vocals_mod.TOOLS, "selected_media_backend",
+                                                 return_value="native"))
+                stack.enter_context(patch.object(vocals_mod.TOOLS, "find_tool",
+                                                 side_effect=AssertionError("FFmpeg lookup forbidden")))
+                stack.enter_context(patch.object(vocals_mod.MEDIA, "probe",
+                                                 return_value={"duration": 2.0, "sampleRate": 48_000.0,
+                                                               "channels": 2}))
+                input_convert = stack.enter_context(patch.object(vocals_mod.MEDIA, "to_wav",
+                                                                 side_effect=fake_input))
+                convert = stack.enter_context(patch.object(vocals_mod.MEDIA, "to_mono_16k",
+                                                           side_effect=fake_native))
+                result = vocals_mod._separate("native-test", "input.wav")
+
+            self.assertTrue(result["has_vocals"])
+            self.assertTrue((vocals_root / "native-test" / "vocals.wav").is_file())
+            input_convert.assert_called_once()
+            convert.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

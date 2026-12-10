@@ -12,7 +12,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DIST = ROOT / "dist"
+DIST = Path(os.environ.get("MOMO_DIST_ROOT", ROOT / "dist")).resolve()
 
 
 def version() -> str:
@@ -43,6 +43,7 @@ def check(variant: str, arch: str, want: str) -> bool:
     want_zip = package_format() in ("zip", "both")
     want_dmg = package_format() in ("dmg", "both")
     helper = app / "Contents" / "Helpers" / "momo-audio"
+    media_helper = app / "Contents" / "Helpers" / "momo-media"
     exe = app / "Contents" / "MacOS" / f"momo-uta-{variant}"
     ffmpeg = app / "Contents" / "Frameworks" / "bin" / "ffmpeg"
     ok = True
@@ -67,10 +68,13 @@ def check(variant: str, arch: str, want: str) -> bool:
     if not helper.is_file() or not helper.stat().st_mode & 0o111:
         print(f"✗ {arch}/{variant}: helper 不存在或不可执行")
         ok = False
+    if not media_helper.is_file() or not media_helper.stat().st_mode & 0o111:
+        print(f"✗ {arch}/{variant}: momo-media 不存在或不可执行")
+        ok = False
     if not exe.is_file():
         print(f"✗ {arch}/{variant}: 缺少可执行文件 {exe}")
         ok = False
-    tools = [("app", exe), ("helper", helper)]
+    tools = [("app", exe), ("helper", helper), ("momo-media", media_helper)]
     if variant == "full":
         tools.append(("ffmpeg", ffmpeg))
     for label, path in tools:
@@ -98,6 +102,9 @@ def check(variant: str, arch: str, want: str) -> bool:
             names = set(zf.namelist())
             if not any(n.endswith("Contents/Helpers/momo-audio") for n in names):
                 print(f"✗ {arch}/{variant}: zip 内没有 Helpers/momo-audio")
+                ok = False
+            if not any(n.endswith("Contents/Helpers/momo-media") for n in names):
+                print(f"✗ {arch}/{variant}: zip 内没有 Helpers/momo-media")
                 ok = False
             if not any(n.endswith(f"Contents/MacOS/momo-uta-{variant}") for n in names):
                 print(f"✗ {arch}/{variant}: zip 内没有可执行文件")

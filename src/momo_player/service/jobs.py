@@ -122,7 +122,10 @@ def start(kind: str, uid=None, *, duration=None, source=None, candidate_id=None,
             while True:
                 state = st.get("state")
                 if state == "done":
-                    return {key: value for key, value in st.items() if key != "ticket"}
+                    # Ticket state only records lifecycle; the committed cache has
+                    # the analysis result (including has_vocals) consumed by UI.
+                    result = VOC.status(uid)
+                    return {key: value for key, value in result.items() if key != "ticket"}
                 if state == "canceled":
                     raise JOBS.JobError("canceled", "已取消")
                 if state == "failed":

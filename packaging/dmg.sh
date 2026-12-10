@@ -30,8 +30,9 @@ while :; do
       -format UDZO \
       "$OUT" >/dev/null; then
     break
+  else
+    status=$?
   fi
-  status=$?
   if [ "$attempt" -ge 3 ]; then
     echo "hdiutil create failed after ${attempt} attempts (status ${status})" >&2
     exit "$status"

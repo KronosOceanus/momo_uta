@@ -22,6 +22,7 @@ from struct import iter_unpack
 from momo_yomi.config import WV
 from momo_yomi.paths import CACHE
 
+from . import media as MEDIA
 from . import tools as TOOLS
 
 WAVE_DIR = CACHE / "wave"
@@ -34,6 +35,7 @@ _locks: dict[str, tuple[threading.Lock, int]] = {}
 _locks_guard = threading.Lock()
 _POLL_S = 0.05
 _READ_BYTES = 16 * 1024
+_MAX_STDERR_BYTES = 64 * 1024
 _MAX_PEAKS = 500_000  # 默认步长约 2 小时 47 分，限制峰值与 JSON 内存占用。
 _MAX_CACHE_BYTES = 10 * 1024 * 1024
 _CACHE_VERSION = 1
@@ -42,9 +44,10 @@ _CACHE_VERSION = 1
 class WaveformError(RuntimeError):
     """稳定的领域错误；调用方可以用 code 映射 HTTP / job 结果。"""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, diagnostic: str | None = None):
         super().__init__(message)
         self.code = code
+        self.diagnostic = diagnostic
 
 
 @dataclass(frozen=True)
@@ -208,49 +211,70 @@ def _acquired(lock, remaining: Callable[[], float]):
 def _read_peaks(proc: subprocess.Popen, request: WaveformRequest,
                 remaining: Callable[[], float]) -> dict:
     assert proc.stdout is not None
-    fd = proc.stdout.fileno()
-    os.set_blocking(fd, False)
+    stdout_fd = proc.stdout.fileno()
+    os.set_blocking(stdout_fd, False)
+    stderr_fd = proc.stderr.fileno() if proc.stderr is not None else None
+    if stderr_fd is not None:
+        os.set_blocking(stderr_fd, False)
     per = int(request.rate * request.step)
     points: list[list[float]] = []
     cur_min, cur_max, cur_n, total = 0, 0, 0, 0
     tail = b""
+    stderr_data = bytearray()
 
     def append_bucket():
         if len(points) >= _MAX_PEAKS:
             raise WaveformError("decode_failed", "波形峰值数量超过上限")
         points.append([round(cur_min / 32768.0, 4), round(cur_max / 32768.0, 4)])
 
-    with selectors.DefaultSelector() as selector:
-        selector.register(fd, selectors.EVENT_READ)
-        while True:
-            if not selector.select(min(_POLL_S, remaining())):
-                continue
-            try:
-                chunk = os.read(fd, _READ_BYTES)
-            except BlockingIOError:
-                continue
-            if not chunk:
-                break
-            chunk = tail + chunk
-            aligned = len(chunk) & ~1
-            tail = chunk[aligned:]
-            total += aligned // 2
-            for (value,) in iter_unpack("<h", chunk[:aligned]):
-                cur_min = min(cur_min, value) if cur_n else value
-                cur_max = max(cur_max, value) if cur_n else value
-                cur_n += 1
-                if cur_n == per:
-                    append_bucket()
-                    cur_n = 0
+    def consume_pcm(chunk: bytes) -> None:
+        nonlocal tail, total, cur_min, cur_max, cur_n
+        chunk = tail + chunk
+        aligned = len(chunk) & ~1
+        tail = chunk[aligned:]
+        total += aligned // 2
+        for (value,) in iter_unpack("<h", chunk[:aligned]):
+            cur_min = min(cur_min, value) if cur_n else value
+            cur_max = max(cur_max, value) if cur_n else value
+            cur_n += 1
+            if cur_n == per:
+                append_bucket()
+                cur_n = 0
 
-    # EOF is not process completion: stderr is discarded and wait remains bounded.
+    with selectors.DefaultSelector() as selector:
+        selector.register(stdout_fd, selectors.EVENT_READ, "stdout")
+        if stderr_fd is not None:
+            selector.register(stderr_fd, selectors.EVENT_READ, "stderr")
+        while selector.get_map():
+            events = selector.select(min(_POLL_S, remaining()))
+            for key, _ in events:
+                try:
+                    chunk = os.read(key.fd, _READ_BYTES)
+                except BlockingIOError:
+                    continue
+                if not chunk:
+                    selector.unregister(key.fd)
+                    continue
+                if key.data == "stderr":
+                    stderr_data.extend(chunk)
+                    if len(stderr_data) > _MAX_STDERR_BYTES:
+                        del stderr_data[:-_MAX_STDERR_BYTES]
+                else:
+                    consume_pcm(chunk)
+
+    # EOF is not process completion: wait remains bounded by the caller deadline.
     while True:
         try:
             returncode = proc.wait(timeout=min(_POLL_S, remaining()))
             break
         except subprocess.TimeoutExpired:
             pass
-    if returncode != 0 or tail or not total:
+    if returncode != 0:
+        if stderr_data:
+            error = MEDIA.decode_error(bytes(stderr_data))
+            raise WaveformError(error.code, str(error), error.diagnostic)
+        raise WaveformError("decode_failed", "波形解码失败")
+    if tail or not total:
         raise WaveformError("decode_failed", "波形解码失败")
     if cur_n:
         append_bucket()
@@ -280,22 +304,36 @@ def _open_audio(request: WaveformRequest):
 
 
 def _decode(request: WaveformRequest, remaining: Callable[[], float]) -> dict:
-    ffmpeg = TOOLS.find_tool("ffmpeg", "MOMO_FFMPEG")
-    if not ffmpeg:
-        raise WaveformError("ffmpeg_missing", "没有 ffmpeg")
+    try:
+        backend = TOOLS.selected_media_backend()
+    except ValueError as e:
+        raise WaveformError("invalid_args", str(e)) from e
+    ffmpeg = None
+    if backend == "ffmpeg":
+        ffmpeg = TOOLS.find_tool("ffmpeg", "MOMO_FFMPEG")
+        if not ffmpeg:
+            raise WaveformError("ffmpeg_missing", "没有 ffmpeg")
     with _open_audio(request) as fd:
         remaining()
         try:
-            proc = subprocess.Popen(
-                [ffmpeg, "-v", "error", "-xerror", "-nostdin", "-protocol_whitelist", "file,pipe",
-                 "-i", f"/dev/fd/{fd}", "-ac", "1", "-ar", str(request.rate), "-f", "s16le", "-"],
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                bufsize=0, pass_fds=(fd,), start_new_session=True,
-            )
+            if backend == "native":
+                proc = MEDIA.start_pcm(request.path, request.rate)
+            else:
+                assert ffmpeg is not None
+                proc = subprocess.Popen(
+                    [ffmpeg, "-v", "error", "-xerror", "-nostdin", "-protocol_whitelist", "file,pipe",
+                     "-i", f"/dev/fd/{fd}", "-ac", "1", "-ar", str(request.rate), "-f", "s16le", "-"],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    bufsize=0, pass_fds=(fd,), start_new_session=True,
+                )
+        except MEDIA.MediaError as e:
+            raise WaveformError(e.code, str(e), e.diagnostic) from e
         except FileNotFoundError as e:
-            raise WaveformError("ffmpeg_missing", "没有 ffmpeg") from e
+            code = "media_missing" if backend == "native" else "ffmpeg_missing"
+            message = "无法启动 momo-media helper" if backend == "native" else "没有 ffmpeg"
+            raise WaveformError(code, message) from e
         except OSError as e:
-            raise WaveformError("decode_failed", "无法启动 ffmpeg") from e
+            raise WaveformError("decode_failed", "无法启动媒体解码") from e
         try:
             return _read_peaks(proc, request, remaining)
         except (OSError, ValueError) as e:
@@ -310,8 +348,9 @@ def _decode(request: WaveformRequest, remaining: Callable[[], float]) -> dict:
                         pass
             finally:
                 try:
-                    if proc.stdout is not None:
-                        proc.stdout.close()
+                    for stream in (proc.stdout, proc.stderr):
+                        if stream is not None:
+                            stream.close()
                 finally:
                     # Do not release the execution slot until the killed child is reaped.
                     proc.wait()

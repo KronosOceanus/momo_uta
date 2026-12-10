@@ -33,6 +33,11 @@ esac
 PYTHON="${MOMO_PYTHON:-.venv/bin/python}"
 PYINSTALLER="${MOMO_PYINSTALLER:-.venv/bin/pyinstaller}"
 NAME="momo-uta-$VARIANT"
+DIST_ROOT="${MOMO_DIST_ROOT:-dist}"
+case "$DIST_ROOT" in
+  /*) ;;
+  *) DIST_ROOT="$(pwd)/$DIST_ROOT" ;;
+esac
 
 require_arch() {
   path=$1
@@ -60,13 +65,15 @@ require_script_arch() {
 require_arch "$PYTHON" "MOMO_PYTHON"
 require_script_arch "$PYINSTALLER" "MOMO_PYINSTALLER"
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)
-OUT="dist/$ARCH/$VARIANT"
-ZIP="dist/$ARCH/桃歌-${VERSION}-${VARIANT}-${ARCH}.zip"
-DMG="dist/$ARCH/桃歌-${VERSION}-${VARIANT}-${ARCH}.dmg"
+OUT="$DIST_ROOT/$ARCH/$VARIANT"
+ZIP="$DIST_ROOT/$ARCH/桃歌-${VERSION}-${VARIANT}-${ARCH}.zip"
+DMG="$DIST_ROOT/$ARCH/桃歌-${VERSION}-${VARIANT}-${ARCH}.dmg"
+mkdir -p "$OUT" "$(dirname "$ZIP")"
 
-MOMO_SWIFT_ARCH="$ARCH" ./native/momo-audio/build.sh
+MOMO_NATIVE_DIST_ROOT="$DIST_ROOT/native/$ARCH" MOMO_SWIFT_ARCH="$ARCH" ./native/momo-audio/build.sh
+MOMO_NATIVE_DIST_ROOT="$DIST_ROOT/native/$ARCH" MOMO_SWIFT_ARCH="$ARCH" ./native/momo-media/build.sh
 MOMO_VARIANT="$VARIANT" MOMO_TARGET_ARCH="$ARCH" "$PYINSTALLER" --clean --noconfirm \
-  --distpath "$OUT" --workpath "build/$ARCH/$VARIANT" \
+  --distpath "$OUT" --workpath "$DIST_ROOT/build/$ARCH/$VARIANT" \
   packaging/momo_uta.spec
 
 BUILT_APP="$OUT/$NAME.app"
@@ -76,17 +83,23 @@ mv "$BUILT_APP" "$APP"
 # COLLECT leaves a raw onedir beside the .app; it is not part of the package.
 rm -rf "$OUT/$NAME"
 mkdir -p "$APP/Contents/Helpers"
-cp dist/native/momo-audio "$APP/Contents/Helpers/momo-audio"
+require_arch "$DIST_ROOT/native/$ARCH/momo-audio" "momo-audio candidate helper"
+require_arch "$DIST_ROOT/native/$ARCH/momo-media" "momo-media candidate helper"
+cp "$DIST_ROOT/native/$ARCH/momo-audio" "$APP/Contents/Helpers/momo-audio"
+cp "$DIST_ROOT/native/$ARCH/momo-media" "$APP/Contents/Helpers/momo-media"
 IDENTITY="${MOMO_CODESIGN_IDENTITY:-}"
 ENTITLEMENTS="packaging/entitlements.plist"
 HELPER="$APP/Contents/Helpers/momo-audio"
+MEDIA_HELPER="$APP/Contents/Helpers/momo-media"
 if [ -n "$IDENTITY" ]; then
   codesign --force --options runtime --timestamp --sign "$IDENTITY" "$HELPER"
+  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$MEDIA_HELPER"
   codesign --force --deep --options runtime --timestamp \
     --entitlements "$ENTITLEMENTS" --sign "$IDENTITY" "$APP"
 else
   # ad-hoc 签名不能携带 restricted entitlement，否则 AMFI 会拒绝启动。
   codesign --force --sign - "$HELPER"
+  codesign --force --sign - "$MEDIA_HELPER"
   codesign --force --deep --sign - "$APP"
 fi
 if [ "$PACKAGE_FORMAT" = "zip" ] || [ "$PACKAGE_FORMAT" = "both" ]; then
@@ -111,19 +124,19 @@ fi
   echo
   for a in arm64 x86_64; do
     for v in thin full; do
-      z="dist/$a/桃歌-${VERSION}-${v}-${a}.zip"
+      z="$DIST_ROOT/$a/桃歌-${VERSION}-${v}-${a}.zip"
       if [ -f "$z" ]; then
         sum=$(shasum -a 256 "$z" | awk '{print $1}')
         echo "$a/$v  $z  sha256=$sum"
       fi
-      d="dist/$a/桃歌-${VERSION}-${v}-${a}.dmg"
+      d="$DIST_ROOT/$a/桃歌-${VERSION}-${v}-${a}.dmg"
       if [ -f "$d" ]; then
         sum=$(shasum -a 256 "$d" | awk '{print $1}')
         echo "$a/$v  $d  sha256=$sum"
       fi
     done
   done
-} > dist/VERSIONS.txt
+} > "$DIST_ROOT/VERSIONS.txt"
 # Keep dist/native/momo-audio: the development app loads it at runtime.
 # The signed package contains its own copy under Contents/Helpers.
 if [ -n "${MOMO_NOTARY_PROFILE:-}" ]; then
