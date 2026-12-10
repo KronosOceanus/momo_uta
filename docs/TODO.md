@@ -99,72 +99,17 @@
 > 这些不是单点优化，而是会碰多个模块的结构调整。
 > 不要求一次完成；每项都应先补等价性测试，再迁移。
 
-### 1. 歌词单一内存模型
+### 1. 原生音频事件化实机验证
 
-- 状态：✅ 已完成（`refactor/v2-only`）
-- 优先级：高
-- 计划：[V2-only 迁移计划](historical/audits/V2-only迁移计划-2026-11-30.md)
-- 审计：[V2-only 删除审计](historical/audits/V2-only删除审计-2026-11-30.md)
-- 现状：
-  - V2 rows
-  - compact lines
-  - body_rows
-  - ERows
-  - translations / annotations 的紧凑下标
-- 目标：
-  - plain LRC / 缓存 / V2 进入系统时统一转成 rows
-  - rows 成为唯一歌词内存模型
-  - 播放、编辑、保存、翻译都从 rows 投影
-  - 删除 body_rows ↔ compact 的双向映射
-- 收益：
-  - 翻译错位、读音错行、metadata 偏移从结构上消失
-- 风险：
-  - 会改所有歌词读写和编辑器
-  - 迁移周期长
-- 先做：
-  - 保留现有 V2 rows 测试
-  - 补 plain LRC / V2 等价性测试
-  - 分阶段迁移 load / edit / save
-
-### 2. 前端模块边界
-
-- 状态：✅ 已完成（v1.5.0）
-- 计划/记录：[前端模块化实施记录](implementation/前端模块化实施记录.md)
-- 当前：
-  - 唯一 ESM 入口 `app.js`
-  - 功能 owner + workflows + platform ports
-  - `window.MomoApp` 桌面桥；demo 使用独立 API
-  - 生产代码不再有 `NH` / `window.NH`
-- 后续只做：
-  - 文档同步
-  - 实机 E2E（媒体键、设备切换、冷启动）
-  - 发现实际回归再修
-
-### 3. 统一异步任务 runtime
-
-- 状态：✅ 四期接入与集成验收完成
-- 范围：手动 `rematch`、`pick`、波形缓存未命中、人声、自动匹配和曲库重建。LRC 保存和原生音频命令继续走各自的队列。
-- 兼容：正式页面使用 job 接口；同步 `/api/rematch`、`/api/pick` 及 `/api/pl` 的兼容动作保留原响应语义。
-- 验收：HTTP 兼容、取消与提交边界、超时与名额回收，以及 rematch/pick 页面路径均有自动化覆盖；`make test`、架构检查和桌面 UI 冒烟通过。
-- [实施方案与验收清单](implementation/统一异步任务runtime实施方案.md) · [运行时参考](reference/jobs.md)
-
-### 4. 原生音频事件化
-
-- 状态：✅ v1 事件协议为唯一原生音频协议
+- 状态：🚧 未完成
 - 优先级：中
-- 现状：
-  - v1 事件 current 作为播放插值锚点；显式 status 用于唤醒和重同步
-  - helper 实际状态、`playing.uid()` 播放源身份、`desiredPlaying` 用户意图分开
-  - 设备切换 / 睡眠 / helper 崩溃靠补偿
-- 分期目标：
-  1. 定义 Swift/Python NDJSON 回执与事件协议、进程世代/媒体世代和序号规则。（已完成）
-  2. 由事件接管实际播放状态，以命令回执确认 play/pause/seek；status 仅用于唤醒和重同步。（已完成）
-  3. 继续验证设备切换、合盖唤醒和发行 helper 的实机行为。
+- 范围：
+  - 验证设备切换、合盖唤醒和发行 helper 的实机行为
 - 风险：
   - 必须覆盖 EOF、重启、事件缺口/迟到、切歌和异步 ended 的顺序
 - [分期方案与一期协议](implementation/原生音频事件化实施方案.md)
 
-### 5. 打包与分发工程
+### 2. 打包与分发工程
 
 - 优先级：低到中（看是否对外分发）
 - 现状：
@@ -176,3 +121,29 @@
   - 正式首启迁移
 - 注意：
   - 不要和代码重构混在一起
+
+## 原生媒体解码路线图
+
+> 方案与验收细节： [方案 A](implementation/原生媒体解码方案A-2026-12-09.md)（实现/候选基线） · [方案 B](implementation/原生媒体解码方案B-2026-12-09.md)（发布前强化验收）。本节只追踪当前状态与下一步，不重复完整设计。
+>
+> 范围决定（2026-12-10）：macOS 12 与 Intel 真机验证不做；属于未验证平台，不列为待办、不宣称兼容。方案 B/A7 完成前不改正式默认、release workflow 或 full 包内 FFmpeg。
+
+### 方案 A：实现与候选验证
+
+- 状态：✅ A0–A6 本机可验证的软件实现和测试已完成；未执行正式发行切换。
+- 记录：双架构候选、测试和未完成的外部发布门见[方案 A记录](implementation/原生媒体解码方案A-2026-12-09.md)。Developer ID/notarization 等外部分发验收未做；macOS 12/Intel 按上述决定不做。
+
+### 方案 B：候选发布前的格式与异常验收
+
+- 状态：🚧 B1 进行中；今天到此收尾。B2 明日继续，今天未实现运行时回退，也未改生产代码。
+- **B1 格式矩阵/错误分类（当前）**：两架构（macOS 27.2.1 arm64 + Apple Silicon Rosetta x86_64）native probe/decode 成功：96 kHz PCM WAV、5.1 PCM WAV、Ogg/Vorbis、Ogg/Opus、双音轨 AAC/M4A；WMA v1/v2 in ASF 两架构均为 `decode_failed`，diagnostic `AVFoundationErrorDomain:-11828`，不推断为 `unsupported_format`。30 分钟合成 AAC/M4A 两架构均完整解码成功，约 54.9 MiB PCM；结果不代表所有编码/系统版本兼容。夹具、数据和限制详见[方案 B当前记录](implementation/原生媒体解码方案B-2026-12-09.md)。
+- B1 暂缓项：APE、DSD 等待可合法使用的固定样本；公开样本下载不稳定，不阻塞后续 B2/B3。超 30 分钟音频、更多 WMA profile 和异常容器未覆盖。
+- **B2 错误分类与回退边界（明日继续）**：固定夹具验证 `no_audio_track` / `unsupported_format` / `decode_failed`；仅明确 `unsupported_format` 且用户显式配置有效 bundle 外 `MOMO_FFMPEG` 才允许回退一次。`decode_failed`、无音轨、取消/超时/权限/空间错误不回退；普通 PATH 与 bundle 内 FFmpeg 不得使用。waveform/vocals 两条链路均需自动化测试。
+- B3 长音频与异常恢复：取消、超时、子进程回收、文件变化、磁盘不足、临时输出/缓存清理、异常容器与资源边界；不得留下半成品。
+- B4 双架构候选与文档：可用 macOS 上 arm64/Rosetta x86_64 验证；候选 full 保留 FFmpeg。按实际构建更新格式支持声明与发布资料。
+
+### A7：正式发行切换（单独门槛，不属当前实施）
+
+- 状态：⏸ 等方案 B 全部验收及另行授权。
+- 届时才将正式默认切到 native，移除 full 随包 FFmpeg，并更新 PyInstaller spec、release workflow、`check_release.py`、PATH 注入、许可/安装文档。
+- 发布候选验收 arm64/x86_64 thin/full、签名、包内容、启动、人声分离与回归；保留旧版回滚路径。macOS 12/Intel 不作通过声明。
