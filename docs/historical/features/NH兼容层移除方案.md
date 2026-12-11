@@ -1,10 +1,10 @@
-> 已完成的迁移方案。文中 `window.NH`、`installX(NH)` 是迁移前基线；当前实现见 [项目契约](../契约.md) 和 [前端模块化实施记录](前端模块化实施记录.md)。
+> 已完成的迁移方案。文中 `window.NH`、`installX(NH)` 是迁移前基线；当前实现见 [项目契约](../../契约.md) 和 [前端模块化实施记录](../../implementation/前端模块化实施记录.md)。
 
 # NH 兼容层移除方案
 
 > 范围：桃歌桌面播放器前端，不涉及后端 API、歌词数据格式或 V2-only 迁移。
 >
-> 迁移基线是 `refactor/nh-owner` 分支的首轮 ESM 版本。功能模块当时仍以 `installX(NH)` 接收共享运行时，桌面宿主和演示驱动通过 `window.NH` 使用外部接口。本轮先迁走两个外部消费者，再移除内部运行时。落地结构与验证见 [前端模块化实施记录](<前端模块化实施记录.md>)。
+> 迁移基线是 `refactor/nh-owner` 分支的首轮 ESM 版本。功能模块当时仍以 `installX(NH)` 接收共享运行时，桌面宿主和演示驱动通过 `window.NH` 使用外部接口。本轮先迁走两个外部消费者，再移除内部运行时。落地结构与验证见 [前端模块化实施记录](<../../implementation/前端模块化实施记录.md>)。
 
 ## 1. 目标与非目标
 
@@ -51,7 +51,7 @@ window.__MOMO_DEMO_API__           可选的只读/控制受限演示边界
 1. `app.js` 是唯一组合根：构造状态 owner 和服务，连接事件/命令，不承载领域规则。
 2. 功能模块从其 ESM owner 导入命令或由组合根传入最小依赖对象；不接收整个应用运行时。
 3. 状态所有者只暴露必要的只读 selector 与操作命令；不得返回可被外部修改的内部数组、Set、Map 或行对象。必要时返回浅/深副本或只读 DTO。
-4. 跨领域流程放在 `app.js` 或专用的 [workflows.js](<../../src/momo_player/static/workflows.js>) 中。例如“离开 LRC → flush → 验证 load token → 取新文档 → 提交查看文档 → 需要时换音源”是工作流，不由 editor 或 reader 私自启动不透明的跨域调用。
+4. 跨领域流程放在 `app.js` 或专用的 [workflows.js](<../../../src/momo_player/static/workflows.js>) 中。例如“离开 LRC → flush → 验证 load token → 取新文档 → 提交查看文档 → 需要时换音源”是工作流，不由 editor 或 reader 私自启动不透明的跨域调用。
 5. UI 事件只调用本功能的命令/应用工作流，不读其他功能的私有状态。播放状态、查看文档和草稿版本始终独立。
 6. 单向依赖：`app/workflows → feature owners → platform primitives`。功能 owner 不依赖组合根，不相互 import DOM 实例；跨 owner 合作通过显式 ports 或工作流完成。
 7. 不新建另一个可变全局包罗万象对象（例如把 NH 改名成 `app` 或 `services` 而保留全部动态属性）。

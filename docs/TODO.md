@@ -122,29 +122,11 @@
 - 注意：
   - 不要和代码重构混在一起
 
-## 原生媒体解码路线图
+## 原生媒体解码
 
-> 方案与验收细节： [方案 A](implementation/原生媒体解码方案A-2026-12-09.md)（实现/候选基线） · [方案 B](implementation/原生媒体解码方案B-2026-12-09.md)（发布前强化验收）。本节只追踪状态，不替代 A7 候选证据。
->
-> 范围决定（2026-12-10）：macOS 12 与 Intel 真机验证不做；属于未验证平台，不列为待办、不宣称兼容。本机候选验收不等于发布授权。
-
-### 方案 A：实现与候选验证
-
-- 状态：✅ A0–A6 软件实现和方案 B 本机候选验收已有记录；这些结果不代表 A7 发布候选已验证，也不表示已切换正式发行。
-- 记录：双架构候选、测试和未完成的外部分发门见[方案 A记录](implementation/原生媒体解码方案A-2026-12-09.md)及[方案 B记录](implementation/原生媒体解码方案B-2026-12-09.md)。
-
-### A7：正式发行切换
-
-- 状态：✅ A7 切换实现和本机候选验收完成，未推送、未发布。证据见 [方案 A 的 A7 记录](implementation/原生媒体解码方案A-2026-12-09.md#L407)。
-- 发行默认使用原生 `momo-media`。`MOMO_MEDIA_BACKEND=auto` 必须显式启用；仅当原生明确返回 `unsupported_format`，且用户提供 bundle 外可执行 FFmpeg 的绝对路径 `MOMO_FFMPEG` 时，才尝试一次外部回退。损坏、无音轨、解码/权限/磁盘/超时/取消等其他错误不得回退。
-- `MOMO_MEDIA_BACKEND=ffmpeg` 保留为本地回滚、对照与测试后端；不得把它描述成发行默认或包内工具。`native` 为严格原生模式。
-- `thin` / `full` 发行包均不捆绑 FFmpeg。FFmpeg 是可选的用户自备工具：不由应用搜索 PATH 来启用 `auto`、不下载、不托管、不静默安装；无效路径或指向 app/PyInstaller bundle 的路径不得使用。
-- 四组候选（arm64 / Rosetta x86_64 × thin / full）的 ZIP/DMG、ad-hoc 签名、空 PATH 启动和原生 PCM 通过；两个 full 内置 Demucs 用缓存模型通过。首次联网下载和人工界面交互未验收。
-- 签名与公证是外部分发门槛：区分 ad-hoc 本机检查、Developer ID 签名、notarytool 提交/公证结果与外部分发验收，不互相推定。macOS 12 与 Intel 真机仍未验证，不作通过或兼容声明。
-- A7 起始基线：B2–B4 回滚点 `fa2cfe1`；基线候选保留 FFmpeg。A7 结果与历史 B4 证据分别记录。
-
-#### 历史 B4 证据（保留，不代表 A7）
-
-- arm64 / Rosetta x86_64 的 thin/full ZIP 与 DMG 均通过旧版 B4 候选的校验、启动与原生 PCM 烟测；两组 full 保留随包 FFmpeg。
-- 两组 full 的包内 Demucs 在缓存模型和空 PATH 下完成分离；首次联网取模型曾遇到连接拒绝/超时，未验证。
-- 旧候选包与签名均为本机证据；Developer ID、公证及外部分发未验收。完整范围和限制见[方案 B 的 B4 记录](implementation/原生媒体解码方案B-2026-12-09.md#L575)。这些结果不得用作 A7 无 FFmpeg 候选的通过证据。
+- 状态：✅ 已随 `v1.6.19` 发布；四份 DMG 已上传，Release 和官网均正常。
+- 发行默认：原生 `momo-media`，`thin` / `full` 都不随包 FFmpeg。
+- `MOMO_MEDIA_BACKEND=auto` 必须显式启用；只在原生返回 `unsupported_format` 且用户通过 `MOMO_FFMPEG` 指定 bundle 外绝对路径时回退一次。其他错误不回退。
+- `MOMO_MEDIA_BACKEND=ffmpeg` 只保留给本地回滚、对照和测试，不是发行默认。
+- 详细实现和证据：[媒体解码 reference](reference/media.md) · [方案 A](implementation/原生媒体解码方案A-2026-12-09.md) · [方案 B](implementation/原生媒体解码方案B-2026-12-09.md) · [发布审计](audits/从1.6.12开始的更新审计-2026-12-11.md)。
+- 仍未验收：Developer ID / 公证 / 外部分发；macOS 12 和 Intel 真机按决定不验证，不宣称兼容。
