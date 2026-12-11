@@ -114,7 +114,7 @@ make app
 
 ## 安装包
 
-安装包的最低系统版本配置为 macOS 12；macOS 12 与 Intel 真机未验证，不作兼容声明。A7 本机候选已验证 Apple Silicon（arm64）与 Rosetta x86_64 的 `thin` / `full`；两种包型均不捆绑 FFmpeg，`thin` 不带 Demucs / PyTorch，`full` 带 Demucs / PyTorch。内置 Demucs 的烟测使用本机缓存模型；首次联网下载、Developer ID、公证及外部分发仍未验收。详见 [A7 本机验收](docs/implementation/原生媒体解码方案A-2026-12-09.md#L407)。
+安装包的最低系统版本配置为 macOS 12；macOS 12 与 Intel 真机未验证，不作兼容声明。A7 本机候选已验证 Apple Silicon（arm64）与 Rosetta x86_64 的 `thin` / `full`；两种包型均不捆绑 FFmpeg，`thin` 不带 Demucs / PyTorch，`full` 带 Demucs / PyTorch。内置 Demucs 的烟测使用本机缓存模型；首次联网下载、Developer ID、公证及外部分发仍未验收。详见 [v1.6.19 发布审计](docs/audits/从1.6.12开始的更新审计-2026-12-11.md)。
 
 ## 数据与隐私
 
@@ -129,6 +129,7 @@ docs/reference/cache.md          缓存与持久化
 docs/reference/lyrics-matching.md 歌词匹配
 docs/reference/lrc-editor.md     LRC 编辑器
 docs/reference/audio.md          音频引擎
+docs/reference/media.md          原生媒体、格式与 FFmpeg 边界
 docs/reference/vocals-jobs.md    人声与 job
 docs/reference/library.md        曲库、歌单、导入
 docs/reference/packaging.md      打包与自动发布
