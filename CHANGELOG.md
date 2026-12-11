@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.6.19] - 2026-12-11
+
+### 媒体与打包
+
+- 发行默认媒体后端切换为 macOS 原生 AVFoundation helper；thin/full 包均不再捆绑 FFmpeg。
+- `auto` 仅在原生明确判定格式不支持、且用户显式配置包外 FFmpeg 时才回退；其他错误不回退。full 包保留 Demucs/PyTorch。
+- 完成 arm64 与 Rosetta x86_64 的 thin/full 本机候选检查，包括启动、helper、媒体回归和离线缓存模型分离。
+
+### 人声与界面
+
+- 人声任务完成后重读服务端已提交的歌曲状态，仅更新仍在查看的对应歌曲，并在 LRC 模式刷新波形；不重载播放源。
+- 增加回归测试，覆盖有人声、纯音乐以及任务期间切换歌曲的情形。
+
+### 验收边界
+
+- 本机候选为 ad-hoc 签名；未完成 Developer ID、公证和外部分发验收。冷缓存首次联网下载、macOS 12 与 Intel 真机也未验证。
+- `make test`：Python 661 passed、1 skipped；Node.js 214 passed；架构检查、前端检查和 Python lint 通过。
+
 ## [1.6.12] - 2026-12-07
 
 ### 应用内更新
