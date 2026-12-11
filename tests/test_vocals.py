@@ -130,6 +130,9 @@ class TestVocalCancel(unittest.TestCase):
 
 
 class TestVocalTimeout(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.object(vocals_mod.TOOLS, "selected_media_backend", return_value="ffmpeg"))
+
     def test_begin_commit_callback_can_reject_before_cache_publish(self):
         from unittest.mock import Mock
         with tempfile.TemporaryDirectory() as tmp:

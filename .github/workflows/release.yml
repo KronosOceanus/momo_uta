@@ -59,7 +59,6 @@ jobs:
             else
               pip install 'torch==2.15.0' 'demucs==4.1.0'
             fi
-            brew install ffmpeg
           fi
 
       - name: Build
@@ -71,9 +70,6 @@ jobs:
           export MOMO_SWIFT_ARCH="${{ matrix.arch }}"
           export MOMO_PYTHON="$PWD/.venv/bin/python"
           export MOMO_PYINSTALLER="$PWD/.venv/bin/pyinstaller"
-          if [ "${{ matrix.variant }}" = "full" ]; then
-            export MOMO_FFMPEG="$(command -v ffmpeg)"
-          fi
           export MOMO_PACKAGE_FORMAT=dmg
           ./packaging/build.sh "${{ matrix.variant }}"
 

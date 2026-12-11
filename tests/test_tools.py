@@ -90,9 +90,13 @@ class TestTools(unittest.TestCase):
             self.assertEqual(tools.missing_tools(), [])
             find_tool.assert_not_called()
 
-    def test_auto_backend_is_opt_in_and_default_stays_legacy(self):
-        with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(tools.selected_media_backend(), "ffmpeg")
+    def test_auto_backend_is_opt_in_and_native_default_does_not_require_ffmpeg(self):
+        with patch.dict(os.environ, {}, clear=True), \
+             patch.object(tools, "media_path", return_value="/some/momo-media"), \
+             patch.object(tools, "demucs_available", return_value=True), \
+             patch.object(tools, "find_tool", side_effect=AssertionError("FFmpeg lookup forbidden")):
+            self.assertEqual(tools.selected_media_backend(), "native")
+            self.assertEqual(tools.missing_tools(), [])
         with patch.dict(os.environ, {"MOMO_MEDIA_BACKEND": "auto"}, clear=True):
             self.assertEqual(tools.selected_media_backend(), "auto")
 

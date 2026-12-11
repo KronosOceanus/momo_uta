@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -36,6 +37,49 @@ def archs(path: Path) -> set[str]:
     return set(r.stdout.split())
 
 
+def ffmpeg_artifact(path: str | Path) -> bool:
+    """Recognize FFmpeg executables and their commonly bundled shared libraries."""
+    names = [part.lower() for part in Path(path).parts]
+    executables = {"ffmpeg", "ffprobe", "ffplay"}
+    libraries = ("libavcodec", "libavformat", "libavutil", "libavfilter",
+                 "libswresample", "libswscale", "libpostproc")
+    return any(name in executables or name.startswith(libraries) for name in names)
+
+
+def check_no_ffmpeg_paths(paths: list[str | Path], label: str) -> bool:
+    found = [str(path) for path in paths if ffmpeg_artifact(path)]
+    if found:
+        print(f"✗ {label}: 包含不应打包的 FFmpeg 文件: {', '.join(found)}")
+        return False
+    return True
+
+
+def check_dmg_no_ffmpeg(dmg: Path, label: str) -> bool:
+    """Mount a DMG read-only and inspect its contents, then always detach it."""
+    if not shutil.which("hdiutil"):
+        print(f"✗ {label}: 无法检查 DMG 内 FFmpeg（缺少 hdiutil）")
+        return False
+    with tempfile.TemporaryDirectory(prefix="momo-release-check-") as tmp:
+        mountpoint = Path(tmp) / "mount"
+        mountpoint.mkdir()
+        attach = subprocess.run(
+            ["hdiutil", "attach", "-quiet", "-readonly", "-nobrowse",
+             "-mountpoint", str(mountpoint), str(dmg)], capture_output=True, text=True)
+        if attach.returncode:
+            print(f"✗ {label}: 无法挂载 DMG 检查内容\n{attach.stderr.strip()}")
+            return False
+        result = False
+        try:
+            result = check_no_ffmpeg_paths(list(mountpoint.rglob("*")), label)
+        finally:
+            detach = subprocess.run(["hdiutil", "detach", "-quiet", str(mountpoint)],
+                                    capture_output=True, text=True)
+            if detach.returncode:
+                print(f"✗ {label}: 无法卸载检查用 DMG\n{detach.stderr.strip()}")
+                result = False
+        return result
+
+
 def check(variant: str, arch: str, want: str) -> bool:
     app = DIST / arch / variant / "桃歌.app"
     z = DIST / arch / f"桃歌-{want}-{variant}-{arch}.zip"
@@ -45,11 +89,10 @@ def check(variant: str, arch: str, want: str) -> bool:
     helper = app / "Contents" / "Helpers" / "momo-audio"
     media_helper = app / "Contents" / "Helpers" / "momo-media"
     exe = app / "Contents" / "MacOS" / f"momo-uta-{variant}"
-    ffmpeg = app / "Contents" / "Frameworks" / "bin" / "ffmpeg"
-    ok = True
     if not app.is_dir():
         print(f"✗ {arch}/{variant}: 缺少 {app}")
         return False
+    ok = check_no_ffmpeg_paths(list(app.rglob("*")), f"{arch}/{variant} app")
     if want_zip and not z.is_file():
         print(f"✗ {arch}/{variant}: 缺少 {z}")
         return False
@@ -75,8 +118,6 @@ def check(variant: str, arch: str, want: str) -> bool:
         print(f"✗ {arch}/{variant}: 缺少可执行文件 {exe}")
         ok = False
     tools = [("app", exe), ("helper", helper), ("momo-media", media_helper)]
-    if variant == "full":
-        tools.append(("ffmpeg", ffmpeg))
     for label, path in tools:
         got_archs = archs(path) if path.is_file() else set()
         if arch not in got_archs:
@@ -88,10 +129,13 @@ def check(variant: str, arch: str, want: str) -> bool:
         if r.returncode:
             print(f"✗ {arch}/{variant}: codesign 失败\n{r.stderr.strip()}")
             ok = False
-    if want_dmg and shutil.which("hdiutil"):
-        r = subprocess.run(["hdiutil", "verify", str(dmg)], capture_output=True, text=True)
-        if r.returncode:
-            print(f"✗ {arch}/{variant}: DMG 校验失败")
+    if want_dmg:
+        if shutil.which("hdiutil"):
+            r = subprocess.run(["hdiutil", "verify", str(dmg)], capture_output=True, text=True)
+            if r.returncode:
+                print(f"✗ {arch}/{variant}: DMG 校验失败")
+                ok = False
+        if not check_dmg_no_ffmpeg(dmg, f"{arch}/{variant} dmg"):
             ok = False
     if want_zip:
         with zipfile.ZipFile(z) as zf:
@@ -100,6 +144,8 @@ def check(variant: str, arch: str, want: str) -> bool:
                 print(f"✗ {arch}/{variant}: zip 损坏 {bad}")
                 ok = False
             names = set(zf.namelist())
+            if not check_no_ffmpeg_paths(list(names), f"{arch}/{variant} zip"):
+                ok = False
             if not any(n.endswith("Contents/Helpers/momo-audio") for n in names):
                 print(f"✗ {arch}/{variant}: zip 内没有 Helpers/momo-audio")
                 ok = False

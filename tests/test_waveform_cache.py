@@ -22,6 +22,7 @@ _EMIT_PCM = f"import os; os.write(1, {_SAMPLE!r})"
 
 class TestWaveform(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict(os.environ, {"MOMO_MEDIA_BACKEND": "ffmpeg"}))
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.audio = self.root / "song.wav"
         self.audio.write_bytes(b"audio")
