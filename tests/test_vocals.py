@@ -495,17 +495,28 @@ class TestVocalResilience(unittest.TestCase):
         self.assertFalse(meta.exists())
         self.assertEqual(list(vocals.TMP_ROOT.iterdir()), [])
 
-    def test_preflight_rejects_low_space_and_unsupported_probe(self):
+    def test_preflight_rejects_low_space_and_auto_probe_falls_back(self):
         with patch.object(vocals.shutil, "disk_usage", return_value=SimpleNamespace(free=0)):
             with self.assertRaises(vocals.MEDIA.MediaError) as caught:
                 self.run_job()
         self.assertEqual(caught.exception.code, "insufficient_space")
+
+        # Native probe may reject a container that external FFmpeg can read.
+        # auto must continue to the conversion fallback instead of failing at
+        # the diagnostic preflight.
+        self.probe.side_effect = vocals.MEDIA.MediaError("unsupported_format")
+        self.assertTrue(self.run_job()["has_vocals"])
+        self.lookup.assert_called()
+        self.convert.assert_called()
+        self.demucs.assert_called()
+
+    def test_auto_probe_unsupported_without_external_ffmpeg_stops(self):
+        self.lookup.return_value = None
         self.probe.side_effect = vocals.MEDIA.MediaError("unsupported_format")
         with self.assertRaises(vocals.MEDIA.MediaError) as caught:
             self.run_job()
         self.assertEqual(caught.exception.code, "unsupported_format")
         self.convert.assert_not_called()
-        self.lookup.assert_not_called()
         self.demucs.assert_not_called()
         self.assert_clean()
 

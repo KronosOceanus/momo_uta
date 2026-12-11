@@ -430,16 +430,25 @@ def _separate(uid: str, audio: str, *, ticket: Ticket | None = None) -> dict:
                     raise Cancelled() from error
                 if error.code == "timeout":
                     raise SeparationTimeout(input_timeout_message) from error
-                raise
+                # `probe` is native-only. In auto mode, an unsupported native
+                # container may still be readable by the explicitly configured
+                # external FFmpeg. Skip the native duration preflight in that
+                # case; the conversion below will validate the actual file.
+                if (error.code == "unsupported_format" and backend == "auto"
+                        and TOOLS.external_ffmpeg()):
+                    info = None
+                else:
+                    raise
             if canceled():
                 raise Cancelled()
             require_current()
-            required = MEDIA.estimate_demucs_space(info["duration"])
-            if shutil.disk_usage(tmp).free < required:
-                raise MEDIA.MediaError(
-                    "insufficient_space",
-                    f"人声分离空间不足（需要约 {required // (1024 * 1024)} MiB）",
-                )
+            if info is not None:
+                required = MEDIA.estimate_demucs_space(info["duration"])
+                if shutil.disk_usage(tmp).free < required:
+                    raise MEDIA.MediaError(
+                        "insufficient_space",
+                        f"人声分离空间不足（需要约 {required // (1024 * 1024)} MiB）",
+                    )
             convert(MEDIA.to_wav, MEDIA.to_wav_external, audio, staged_input,
                     timeout_message=input_timeout_message, rate=44_100, channels=2)
             if canceled():
