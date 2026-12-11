@@ -187,12 +187,6 @@ h1 em { font-style: normal; color: var(--green); }
   transition: transform .4s ease;
 }
 .window:hover { transform: perspective(1200px) rotateY(-1deg) rotateX(0); }
-.window-bar { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; background: var(--window-bar); border-bottom: 1px solid var(--line); }
-.window-bar span { width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); }
-.window-bar span:first-child { background: #b56b5d; }
-.window-bar span:nth-child(2) { background: #b59a5d; }
-.window-bar span:nth-child(3) { background: #6a9f72; }
-.window-bar b { margin-left: 8px; color: var(--window-muted); font-size: 10px; font-weight: 500; letter-spacing: .08em; }
 .window img { width: 100%; height: auto; }
 .float-card {
   position: absolute; display: flex; align-items: center; gap: 10px;
