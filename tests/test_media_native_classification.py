@@ -82,6 +82,71 @@ class TestNativeMediaClassificationFixtures(unittest.TestCase):
     def test_truncated_midstream_container_is_decode_failed(self):
         self.assert_media_error("midstream-truncated.m4a", "decode_failed")
 
+    def test_nonfallback_native_errors_stay_nonfallback_in_auto_callers(self):
+        from unittest.mock import patch
+        from momo_player.core import media, vocals, waveform
+
+        with tempfile.TemporaryDirectory(prefix="momo-media-no-fallback-") as tmp, \
+             patch.dict(os.environ, {"MOMO_MEDIA": _HELPER, "MOMO_MEDIA_BACKEND": "auto"}), \
+             patch.object(waveform.TOOLS, "external_ffmpeg",
+                          side_effect=AssertionError("non-fallback error looked up FFmpeg")):
+            root = Path(tmp)
+            for filename, expected in (("no-audio.mp4", "no_audio_track"),
+                                       ("malformed.bin", "decode_failed"),
+                                       ("unknown-codec-tag.m4a", "decode_failed"),
+                                       ("midstream-truncated.m4a", "decode_failed")):
+                with self.subTest(filename=filename):
+                    request = waveform.prepare(_FIXTURES / filename)
+                    with self.assertRaises(waveform.WaveformError) as caught:
+                        waveform._decode(request, lambda: 10.0)
+                    self.assertEqual(caught.exception.code, expected)
+
+            with patch.object(vocals, "TMP_ROOT", root / "vocals-tmp"), \
+                 patch.object(vocals, "VOCALS", root / "vocals"), \
+                 patch.object(vocals, "installed", return_value=True):
+                with self.assertRaises(media.MediaError) as caught:
+                    vocals._separate("no-audio-fixture", str(_FIXTURES / "no-audio.mp4"))
+                self.assertEqual(caught.exception.code, "no_audio_track")
+                self.assertEqual(list((root / "vocals-tmp").iterdir()), [])
+                self.assertEqual(list((root / "vocals" / "no-audio-fixture").iterdir()), [])
+
+
+    def test_bad_inputs_do_not_prevent_next_native_waveform_from_publishing(self):
+        import time
+        import wave
+        from unittest.mock import patch
+        from momo_player.core import waveform
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict(os.environ, {"MOMO_MEDIA": _HELPER, "MOMO_MEDIA_BACKEND": "auto"}), \
+             patch.object(waveform.TOOLS, "external_ffmpeg",
+                          side_effect=AssertionError("unexpected fallback")), \
+             patch.object(waveform, "WAVE_DIR", Path(tmp) / "cache"):
+            good = Path(tmp) / "good.wav"
+            with wave.open(str(good), "wb") as out:
+                out.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+                out.writeframes(b"\0\0" * 8000)
+
+            def generate(request):
+                return waveform.generate(request, deadline=time.monotonic() + 10,
+                                         cancel_requested=lambda: False, on_stage=lambda _: None)
+
+            for name, code in (("no-audio.mp4", "no_audio_track"),
+                               ("malformed.bin", "decode_failed"),
+                               ("midstream-truncated.m4a", "decode_failed")):
+                with self.subTest(filename=name):
+                    bad = waveform.prepare(_FIXTURES / name)
+                    with self.assertRaises(waveform.WaveformError) as caught:
+                        generate(bad)
+                    self.assertEqual(caught.exception.code, code)
+                    self.assertIsNone(waveform.cached(bad))
+                    # Each copy has a fresh cache key, so recovery really decodes again.
+                    fresh = Path(tmp) / f"after-{name}.wav"
+                    shutil.copyfile(good, fresh)
+                    request = waveform.prepare(fresh)
+                    self.assertEqual(generate(request)["duration"], 1.0)
+                    self.assertIsNotNone(waveform.cached(request))
+
 
 if __name__ == "__main__":
     unittest.main()

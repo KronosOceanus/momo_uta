@@ -272,7 +272,8 @@ def _read_peaks(proc: subprocess.Popen, request: WaveformRequest,
     if returncode != 0:
         if stderr_data:
             error = MEDIA.decode_error(bytes(stderr_data))
-            raise WaveformError(error.code, str(error), error.diagnostic)
+            if error.code != "unsupported_format" or not (total or tail):
+                raise WaveformError(error.code, str(error), error.diagnostic)
         raise WaveformError("decode_failed", "波形解码失败")
     if tail or not total:
         raise WaveformError("decode_failed", "波形解码失败")
@@ -308,32 +309,23 @@ def _decode(request: WaveformRequest, remaining: Callable[[], float]) -> dict:
         backend = TOOLS.selected_media_backend()
     except ValueError as e:
         raise WaveformError("invalid_args", str(e)) from e
-    ffmpeg = None
     if backend == "ffmpeg":
         ffmpeg = TOOLS.find_tool("ffmpeg", "MOMO_FFMPEG")
         if not ffmpeg:
             raise WaveformError("ffmpeg_missing", "没有 ffmpeg")
-    with _open_audio(request) as fd:
-        remaining()
-        try:
-            if backend == "native":
-                proc = MEDIA.start_pcm(request.path, request.rate)
-            else:
-                assert ffmpeg is not None
-                proc = subprocess.Popen(
-                    [ffmpeg, "-v", "error", "-xerror", "-nostdin", "-protocol_whitelist", "file,pipe",
-                     "-i", f"/dev/fd/{fd}", "-ac", "1", "-ar", str(request.rate), "-f", "s16le", "-"],
-                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                    bufsize=0, pass_fds=(fd,), start_new_session=True,
-                )
-        except MEDIA.MediaError as e:
-            raise WaveformError(e.code, str(e), e.diagnostic) from e
-        except FileNotFoundError as e:
-            code = "media_missing" if backend == "native" else "ffmpeg_missing"
-            message = "无法启动 momo-media helper" if backend == "native" else "没有 ffmpeg"
-            raise WaveformError(code, message) from e
-        except OSError as e:
-            raise WaveformError("decode_failed", "无法启动媒体解码") from e
+    else:
+        ffmpeg = None
+
+    def start_ffmpeg(fd: int, executable: str, *, external: bool = False):
+        mapping = ["-map", "0:a:0"] if external else []
+        return subprocess.Popen(
+            [executable, "-v", "error", "-xerror", "-nostdin", "-protocol_whitelist", "file,pipe",
+             "-i", f"/dev/fd/{fd}", *mapping, "-ac", "1", "-ar", str(request.rate),
+             "-f", "s16le", "-"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, bufsize=0, pass_fds=(fd,), start_new_session=True,
+        )
+
+    def consume(proc):
         try:
             return _read_peaks(proc, request, remaining)
         except (OSError, ValueError) as e:
@@ -341,7 +333,6 @@ def _decode(request: WaveformRequest, remaining: Callable[[], float]) -> dict:
         finally:
             try:
                 if proc.returncode is None:
-                    # Kill the isolated group even when a child still holds stdout.
                     try:
                         os.killpg(proc.pid, signal.SIGKILL)
                     except ProcessLookupError:
@@ -352,8 +343,45 @@ def _decode(request: WaveformRequest, remaining: Callable[[], float]) -> dict:
                         if stream is not None:
                             stream.close()
                 finally:
-                    # Do not release the execution slot until the killed child is reaped.
                     proc.wait()
+
+    with _open_audio(request) as fd:
+        remaining()
+        if backend == "ffmpeg":
+            try:
+                return consume(start_ffmpeg(fd, ffmpeg))
+            except FileNotFoundError as e:
+                raise WaveformError("ffmpeg_missing", "没有 ffmpeg") from e
+            except OSError as e:
+                raise WaveformError("decode_failed", "无法启动媒体解码") from e
+
+        def fallback(error):
+            if backend != "auto" or error.code != "unsupported_format":
+                raise error
+            external = TOOLS.external_ffmpeg()
+            if not external:
+                raise WaveformError(
+                    "unsupported_format", "该格式不受原生解码支持；请配置 bundle 外的 MOMO_FFMPEG 后重试",
+                    error.diagnostic,
+                ) from error
+            _require_current(request)
+            remaining()
+            try:
+                return consume(start_ffmpeg(fd, external, external=True))
+            except OSError as start_error:
+                raise WaveformError("decode_failed", "无法启动外部 FFmpeg") from start_error
+
+        try:
+            proc = MEDIA.start_pcm(request.path, request.rate)
+            return consume(proc)
+        except MEDIA.MediaError as e:
+            return fallback(WaveformError(e.code, str(e), e.diagnostic))
+        except WaveformError as e:
+            return fallback(e)
+        except FileNotFoundError as e:
+            raise WaveformError("media_missing", "无法启动 momo-media helper") from e
+        except OSError as e:
+            raise WaveformError("decode_failed", "无法启动原生媒体解码") from e
 
 
 def _publish(request: WaveformRequest, out: dict, remaining: Callable[[], float],

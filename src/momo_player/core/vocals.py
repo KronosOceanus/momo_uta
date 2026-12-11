@@ -50,6 +50,12 @@ class SeparationTimeout(RuntimeError):
     code = "timeout"
 
 
+class AudioChanged(RuntimeError):
+    """The input no longer matches the file this execution started with."""
+
+    code = "audio_changed"
+
+
 class Ticket:
     """同一 uid 的一次执行；等待方持有它直到观察到该次终态。"""
 
@@ -59,6 +65,7 @@ class Ticket:
         self._queued_at = time.monotonic()
         self._cancel = threading.Event()
         self._proc: subprocess.Popen | None = None
+        self._committed = False
         self._state = {"state": "queued", "since": time.time()}
 
 
@@ -174,7 +181,7 @@ def cancel(uid: str, include_running: bool = True,
         if ticket is None and selected is not current:
             return _snapshot(selected, uid)
         state = selected._state["state"]
-        if state not in _ACTIVE:
+        if state not in _ACTIVE or selected._committed:
             return {"ok": True, **_snapshot(selected, uid)}
         if state == "running" and not include_running:
             return {"ok": False, **_snapshot(selected, uid), "error": "任务正在执行"}
@@ -330,53 +337,122 @@ def _run_process(cmd: list[str], *, timeout: float, env: dict | None = None,
                 ticket._proc = None
 
 
+def _input_version(audio: str) -> tuple[int, ...]:
+    st = os.stat(audio)
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+def _publish(wav: Path, meta_path: Path, staged_wav: Path, metadata: dict) -> None:
+    if not metadata["has_vocals"]:
+        FS.atomic_write_json(meta_path, metadata, indent=1)
+        return
+
+    # WAV and metadata are separate files. Preserve the previous WAV until the
+    # atomic metadata write succeeds, or remove the new WAV on a failed first run.
+    with tempfile.TemporaryDirectory(prefix=".publish-", dir=wav.parent) as tmp:
+        backup = Path(tmp) / "previous.wav"
+        try:
+            os.link(wav, backup)
+        except FileNotFoundError:
+            pass
+        os.replace(staged_wav, wav)
+        try:
+            FS.atomic_write_json(meta_path, metadata, indent=1)
+        except Exception:
+            if backup.exists():
+                os.replace(backup, wav)
+            else:
+                wav.unlink()
+            raise
+
+
 def _separate(uid: str, audio: str, *, ticket: Ticket | None = None) -> dict:
     if not installed():
         raise RuntimeError("未安装 demucs（pip install demucs）")
+    try:
+        version = _input_version(audio)
+    except FileNotFoundError as exc:
+        raise MEDIA.MediaError("input_missing", "音频文件不存在") from exc
+
+    def require_current():
+        try:
+            current = _input_version(audio)
+        except OSError as exc:
+            raise AudioChanged("音频文件已变更") from exc
+        if current != version:
+            raise AudioChanged("音频文件已变更")
+
     d, wav, meta_path = paths(uid)
     TMP_ROOT.mkdir(parents=True, exist_ok=True)
-    tmp = TMP_ROOT / f"{uid}-{os.getpid()}-{int(time.time() * 1000)}"
-    shutil.rmtree(tmp, ignore_errors=True)
-    tmp.mkdir(parents=True, exist_ok=True)
-    d.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix="job-", dir=TMP_ROOT))
     try:
+        d.mkdir(parents=True, exist_ok=True)
         backend = TOOLS.selected_media_backend()
-        demucs_input = audio
-        if backend == "native":
-            staged_input = tmp / "input.wav"
+        native_backend = backend in {"native", "auto"}
+        timeout = float(VC["run_timeout_s"])
+
+        def canceled():
+            return _is_canceled(uid, ticket)
+
+        def convert(native, external, src, dst, *, timeout_message, **kwargs):
             try:
-                info = MEDIA.probe(
-                    audio, timeout=min(20.0, float(VC["run_timeout_s"])),
-                    cancel_requested=lambda: _is_canceled(uid, ticket),
-                )
-                if _is_canceled(uid, ticket):
-                    raise Cancelled()
-                required = MEDIA.estimate_demucs_space(info["duration"])
-                free = shutil.disk_usage(tmp).free
-                if free < required:
-                    raise MEDIA.MediaError(
-                        "insufficient_space",
-                        f"人声分离空间不足（需要约 {required // (1024 * 1024)} MiB）",
-                    )
-                MEDIA.to_wav(
-                    audio, staged_input, rate=44_100, channels=2,
-                    timeout=float(VC["run_timeout_s"]),
-                    cancel_requested=lambda: _is_canceled(uid, ticket),
-                )
-            except MEDIA.MediaError as e:
-                if e.code == "cancelled" or _is_canceled(uid, ticket):
-                    raise Cancelled() from e
-                if e.code == "timeout":
-                    raise SeparationTimeout("人声分离输入转码超时") from e
+                try:
+                    native(src, dst, timeout=timeout, cancel_requested=canceled, **kwargs)
+                except MEDIA.MediaError as error:
+                    if canceled() or backend != "auto" or error.code != "unsupported_format":
+                        raise
+                    ffmpeg = TOOLS.external_ffmpeg()
+                    if not ffmpeg:
+                        raise MEDIA.MediaError(
+                            "unsupported_format",
+                            "该格式不受原生解码支持；请配置 bundle 外的 MOMO_FFMPEG 后重试",
+                            error.diagnostic,
+                        ) from error
+                    if canceled():
+                        raise Cancelled() from error
+                    require_current()
+                    external(ffmpeg, src, dst, timeout=timeout, cancel_requested=canceled, **kwargs)
+            except MEDIA.MediaError as error:
+                if error.code == "cancelled" or canceled():
+                    raise Cancelled() from error
+                if error.code == "timeout":
+                    raise SeparationTimeout(timeout_message) from error
                 raise
+
+        demucs_input = audio
+        if native_backend:
+            staged_input = tmp / "input.wav"
+            input_timeout_message = "人声分离输入转码超时"
+            try:
+                info = MEDIA.probe(audio, timeout=min(20.0, timeout), cancel_requested=canceled)
+            except MEDIA.MediaError as error:
+                if error.code == "cancelled" or canceled():
+                    raise Cancelled() from error
+                if error.code == "timeout":
+                    raise SeparationTimeout(input_timeout_message) from error
+                raise
+            if canceled():
+                raise Cancelled()
+            require_current()
+            required = MEDIA.estimate_demucs_space(info["duration"])
+            if shutil.disk_usage(tmp).free < required:
+                raise MEDIA.MediaError(
+                    "insufficient_space",
+                    f"人声分离空间不足（需要约 {required // (1024 * 1024)} MiB）",
+                )
+            convert(MEDIA.to_wav, MEDIA.to_wav_external, audio, staged_input,
+                    timeout_message=input_timeout_message, rate=44_100, channels=2)
+            if canceled():
+                raise Cancelled()
             if not staged_input.is_file():
-                raise MEDIA.MediaError("output_failed", "原生媒体未生成标准输入 WAV")
+                raise MEDIA.MediaError("output_failed", "媒体转码未生成标准输入 WAV")
             demucs_input = str(staged_input)
 
+        require_current()
         cmd = _demucs_cmd() + ["--two-stems=vocals",
                                 "-n", MODEL, "-o", str(tmp), demucs_input]
         env = dict(os.environ)
-        if backend == "native":
+        if native_backend:
             # Demucs/FFmpeg creates large f32le intermediates via tempfile; keep
             # them on the same volume whose free space was checked above.
             env["TMPDIR"] = str(tmp)
@@ -394,20 +470,13 @@ def _separate(uid: str, audio: str, *, ticket: Ticket | None = None) -> dict:
 
         if _is_canceled(uid, ticket):
             raise Cancelled()
-        backend = TOOLS.selected_media_backend()
         staged_wav = tmp / "vocals-16k.wav"
-        if backend == "native":
+        if native_backend:
             try:
-                MEDIA.to_mono_16k(
-                    src, staged_wav, timeout=float(VC["run_timeout_s"]),
-                    cancel_requested=lambda: _is_canceled(uid, ticket),
-                )
-            except MEDIA.MediaError as e:
-                if e.code == "cancelled" or _is_canceled(uid, ticket):
-                    raise Cancelled() from e
-                if e.code == "timeout":
-                    raise SeparationTimeout("人声分离转码超时") from e
-                raise RuntimeError(f"原生媒体转码失败 [{e.code}]: {e}") from e
+                convert(MEDIA.to_mono_16k, MEDIA.to_mono_16k_external, src, staged_wav,
+                        timeout_message="人声分离转码超时")
+            except MEDIA.MediaError as error:
+                raise RuntimeError(f"媒体转码失败 [{error.code}]: {error}") from error
         else:
             ffmpeg = TOOLS.find_tool("ffmpeg", "MOMO_FFMPEG")
             if not ffmpeg:
@@ -439,13 +508,15 @@ def _separate(uid: str, audio: str, *, ticket: Ticket | None = None) -> dict:
         with _lock:
             if ticket and ticket._cancel.is_set():
                 raise Cancelled()
-            if ticket and ticket._begin_commit:
-                ticket._begin_commit()
+            require_current()
+            if ticket and ticket._begin_commit and ticket._begin_commit() is False:
+                raise Cancelled()
             if ticket and ticket._cancel.is_set():
                 raise Cancelled()
-            if m["has_vocals"]:
-                os.replace(staged_wav, wav)
-            FS.atomic_write_json(meta_path, m, indent=1)
+            require_current()
+            _publish(wav, meta_path, staged_wav, m)
+            if ticket:
+                ticket._committed = True
         return m
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

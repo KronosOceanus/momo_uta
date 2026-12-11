@@ -69,11 +69,41 @@ def media_path() -> str | None:
     return None
 
 
+def external_ffmpeg() -> str | None:
+    """Return only an explicitly configured executable outside application resources."""
+    value = os.environ.get("MOMO_FFMPEG")
+    if not value:
+        return None
+    candidate = Path(value)
+    if not candidate.is_absolute():
+        return None
+    try:
+        resolved = candidate.resolve(strict=True)
+        if not resolved.is_file() or not os.access(resolved, os.X_OK):
+            return None
+        forbidden = {BUNDLE.resolve()}
+        if getattr(sys, "frozen", False):
+            forbidden.add(Path(sys.executable).resolve().parent)
+            meipass = getattr(sys, "_MEIPASS", None)
+            if meipass:
+                forbidden.add(Path(meipass).resolve())
+        # Reject both a bundle-local alias pointing out and an external alias pointing in.
+        lexical = Path(os.path.normpath(candidate))
+        if any(parent.suffix.lower() == ".app" for path in (candidate, lexical, resolved)
+               for parent in path.parents):
+            return None
+        if any(path.is_relative_to(root) for path in (lexical, resolved) for root in forbidden):
+            return None
+        return str(resolved)
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
 def selected_media_backend() -> str:
-    """Return the A-stage explicit backend; production default remains FFmpeg."""
+    """Return an explicitly selected media backend; release default remains legacy FFmpeg."""
     value = os.environ.get("MOMO_MEDIA_BACKEND", "ffmpeg").strip().lower()
-    if value not in {"native", "ffmpeg"}:
-        raise ValueError("MOMO_MEDIA_BACKEND must be native or ffmpeg")
+    if value not in {"native", "ffmpeg", "auto"}:
+        raise ValueError("MOMO_MEDIA_BACKEND must be native, ffmpeg, or auto")
     return value
 
 
@@ -94,7 +124,7 @@ def missing_tools() -> list[str]:
     except ValueError:
         missing.append("media_backend")
         backend = "ffmpeg"
-    if backend == "native":
+    if backend in {"native", "auto"}:
         if not media_path():
             missing.append("momo-media")
     elif not find_tool("ffmpeg", "MOMO_FFMPEG"):

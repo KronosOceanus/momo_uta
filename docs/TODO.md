@@ -135,15 +135,15 @@
 
 ### 方案 B：候选发布前的格式与异常验收
 
-- 状态：🚧 B1 进行中；今天到此收尾。B2 明日继续，今天未实现运行时回退，也未改生产代码。
-- **B1 格式矩阵/错误分类（当前）**：两架构（macOS 27.2.1 arm64 + Apple Silicon Rosetta x86_64）native probe/decode 成功：96 kHz PCM WAV、5.1 PCM WAV、Ogg/Vorbis、Ogg/Opus、双音轨 AAC/M4A；WMA v1/v2 in ASF 两架构均为 `decode_failed`，diagnostic `AVFoundationErrorDomain:-11828`，不推断为 `unsupported_format`。30 分钟合成 AAC/M4A 两架构均完整解码成功，约 54.9 MiB PCM；结果不代表所有编码/系统版本兼容。夹具、数据和限制详见[方案 B当前记录](implementation/原生媒体解码方案B-2026-12-09.md)。
+- 状态：✅ B1 本轮证据已记录（APE/DSD 暂缓）；B2 已实现，B3/B4 本机验收完成。未执行正式发行切换。
+- **B1 格式矩阵/错误分类（本轮记录）**：两架构（macOS 27.2.1 arm64 + Apple Silicon Rosetta x86_64）native probe/decode 成功：96 kHz PCM WAV、5.1 PCM WAV、Ogg/Vorbis、Ogg/Opus、双音轨 AAC/M4A；WMA v1/v2 in ASF 两架构均为 `decode_failed`，diagnostic `AVFoundationErrorDomain:-11828`，不推断为 `unsupported_format`。30 分钟合成 AAC/M4A 两架构均完整解码成功，约 54.9 MiB PCM；结果不代表所有编码/系统版本兼容。夹具、数据和限制详见[方案 B当前记录](implementation/原生媒体解码方案B-2026-12-09.md)。
 - B1 暂缓项：APE、DSD 等待可合法使用的固定样本；公开样本下载不稳定，不阻塞后续 B2/B3。超 30 分钟音频、更多 WMA profile 和异常容器未覆盖。
-- **B2 错误分类与回退边界（明日继续）**：固定夹具验证 `no_audio_track` / `unsupported_format` / `decode_failed`；仅明确 `unsupported_format` 且用户显式配置有效 bundle 外 `MOMO_FFMPEG` 才允许回退一次。`decode_failed`、无音轨、取消/超时/权限/空间错误不回退；普通 PATH 与 bundle 内 FFmpeg 不得使用。waveform/vocals 两条链路均需自动化测试。
-- B3 长音频与异常恢复：取消、超时、子进程回收、文件变化、磁盘不足、临时输出/缓存清理、异常容器与资源边界；不得留下半成品。
-- B4 双架构候选与文档：可用 macOS 上 arm64/Rosetta x86_64 验证；候选 full 保留 FFmpeg。按实际构建更新格式支持声明与发布资料。
+- **B2 错误分类与回退边界（已实现）**：`auto` 下，waveform 和通过原生预检的 vocals 转码仅对明确 `unsupported_format` 尝试一次显式配置的外部 FFmpeg。不搜索 PATH、不使用包内工具；默认与严格 `native` 不变。真实固定夹具验证负向分类，正向使用合成错误，尚无真实 `decoderNotFound` 样本。
+- **B3 长音频与异常恢复（本机验收完成）**：已验证失败清理、缓存保护、输入变更和后续重试。arm64 原生波形测至 60 分钟；真实 Demucs 测至 30 分钟，采样进程树峰值约 6.1 GiB，不外推至 60 分钟或低内存机器。数据及范围见[方案 B 的 B3 记录](implementation/原生媒体解码方案B-2026-12-09.md#L561)。
+- **B4 双架构候选与文档（本机验收完成）**：arm64/Rosetta x86_64 的 thin/full ZIP 与 DMG 均通过校验、启动与原生 PCM 烟测；两组 full 保留 FFmpeg，且内置 Demucs 在缓存模型和空 PATH 下通过。首次联网取模型、Developer ID、公证及外部分发未验收。详见[方案 B 的 B4 记录](implementation/原生媒体解码方案B-2026-12-09.md#L575)。
 
 ### A7：正式发行切换（单独门槛，不属当前实施）
 
-- 状态：⏸ 等方案 B 全部验收及另行授权。
+- 状态：⏸ 方案 B 本机候选验收完成；A7 等另行授权，外部分发门槛尚未验证。
 - 届时才将正式默认切到 native，移除 full 随包 FFmpeg，并更新 PyInstaller spec、release workflow、`check_release.py`、PATH 注入、许可/安装文档。
 - 发布候选验收 arm64/x86_64 thin/full、签名、包内容、启动、人声分离与回归；保留旧版回滚路径。macOS 12/Intel 不作通过声明。
