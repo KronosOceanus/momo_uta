@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""检查已构建的 thin/full 发布包：版本、架构、helper、签名和选定格式。"""
+"""检查已构建的 thin/full 包：版本、架构、helper、签名和选定格式。"""
 from __future__ import annotations
 
 import os
@@ -24,9 +24,9 @@ def version() -> str:
 
 
 def package_format() -> str:
-    value = os.environ.get("MOMO_PACKAGE_FORMAT", "zip")
-    if value not in ("zip", "dmg", "both"):
-        raise SystemExit(f"unsupported MOMO_PACKAGE_FORMAT={value} (use zip, dmg or both)")
+    value = os.environ.get("MOMO_PACKAGE_FORMAT", "app")
+    if value not in ("app", "zip", "dmg", "both"):
+        raise SystemExit(f"unsupported MOMO_PACKAGE_FORMAT={value} (use app, zip, dmg or both)")
     return value
 
 
@@ -84,8 +84,9 @@ def check(variant: str, arch: str, want: str) -> bool:
     app = DIST / arch / variant / "桃歌.app"
     z = DIST / arch / f"桃歌-{want}-{variant}-{arch}.zip"
     dmg = DIST / arch / f"桃歌-{want}-{variant}-{arch}.dmg"
-    want_zip = package_format() in ("zip", "both")
-    want_dmg = package_format() in ("dmg", "both")
+    fmt = package_format()
+    want_zip = fmt in ("zip", "both")
+    want_dmg = fmt in ("dmg", "both")
     helper = app / "Contents" / "Helpers" / "momo-audio"
     media_helper = app / "Contents" / "Helpers" / "momo-media"
     exe = app / "Contents" / "MacOS" / f"momo-uta-{variant}"
@@ -156,7 +157,7 @@ def check(variant: str, arch: str, want: str) -> bool:
                 print(f"✗ {arch}/{variant}: zip 内没有可执行文件")
                 ok = False
     if ok:
-        print(f"✓ {arch}/{variant}: {want} / {arch} / helper / codesign / {package_format()}")
+        print(f"✓ {arch}/{variant}: {want} / {arch} / helper / codesign / {fmt}")
     return ok
 
 

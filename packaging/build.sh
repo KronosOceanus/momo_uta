@@ -24,10 +24,10 @@ if [ "$ARCH" = "x86_64" ] && [ "$HOST_ARCH" = "arm64" ]; then
   export PATH
 fi
 
-PACKAGE_FORMAT="${MOMO_PACKAGE_FORMAT:-zip}"
+PACKAGE_FORMAT="${MOMO_PACKAGE_FORMAT:-app}"
 case "$PACKAGE_FORMAT" in
-  zip|dmg|both) ;;
-  *) echo "unsupported MOMO_PACKAGE_FORMAT=$PACKAGE_FORMAT (use zip, dmg or both)" >&2; exit 2 ;;
+  app|zip|dmg|both) ;;
+  *) echo "unsupported MOMO_PACKAGE_FORMAT=$PACKAGE_FORMAT (use app, zip, dmg or both)" >&2; exit 2 ;;
 esac
 
 PYTHON="${MOMO_PYTHON:-.venv/bin/python}"
@@ -116,27 +116,32 @@ if [ "$PACKAGE_FORMAT" = "dmg" ] || [ "$PACKAGE_FORMAT" = "both" ]; then
   ./packaging/dmg.sh "$APP" "$DMG"
 fi
 
-{
-  echo "桃歌 — 打包版本"
-  echo "version: ${VERSION:-unknown}"
-  echo "commit: $(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
-  echo "date: $(date '+%Y-%m-%d %H:%M:%S')"
-  echo
-  for a in arm64 x86_64; do
-    for v in thin full; do
-      z="$DIST_ROOT/$a/桃歌-${VERSION}-${v}-${a}.zip"
-      if [ -f "$z" ]; then
-        sum=$(shasum -a 256 "$z" | awk '{print $1}')
-        echo "$a/$v  $z  sha256=$sum"
-      fi
-      d="$DIST_ROOT/$a/桃歌-${VERSION}-${v}-${a}.dmg"
-      if [ -f "$d" ]; then
-        sum=$(shasum -a 256 "$d" | awk '{print $1}')
-        echo "$a/$v  $d  sha256=$sum"
-      fi
+if [ "$PACKAGE_FORMAT" = "app" ]; then
+  # Local app-only builds do not publish artifact metadata.
+  rm -f "$DIST_ROOT/VERSIONS.txt"
+else
+  {
+    echo "桃歌 — 打包版本"
+    echo "version: ${VERSION:-unknown}"
+    echo "commit: $(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    echo "date: $(date '+%Y-%m-%d %H:%M:%S')"
+    echo
+    for a in arm64 x86_64; do
+      for v in thin full; do
+        z="$DIST_ROOT/$a/桃歌-${VERSION}-${v}-${a}.zip"
+        if [ -f "$z" ]; then
+          sum=$(shasum -a 256 "$z" | awk '{print $1}')
+          echo "$a/$v  $z  sha256=$sum"
+        fi
+        d="$DIST_ROOT/$a/桃歌-${VERSION}-${v}-${a}.dmg"
+        if [ -f "$d" ]; then
+          sum=$(shasum -a 256 "$d" | awk '{print $1}')
+          echo "$a/$v  $d  sha256=$sum"
+        fi
+      done
     done
-  done
-} > "$DIST_ROOT/VERSIONS.txt"
+  } > "$DIST_ROOT/VERSIONS.txt"
+fi
 # Keep dist/native/momo-audio: the development app loads it at runtime.
 # The signed package contains its own copy under Contents/Helpers.
 if [ -n "${MOMO_NOTARY_PROFILE:-}" ]; then
@@ -149,4 +154,9 @@ if [ -n "${MOMO_NOTARY_PROFILE:-}" ]; then
   fi
 fi
 echo "built $APP"
-echo "built $ZIP"
+if [ "$PACKAGE_FORMAT" = "zip" ] || [ "$PACKAGE_FORMAT" = "both" ]; then
+  echo "built $ZIP"
+fi
+if [ "$PACKAGE_FORMAT" = "dmg" ] || [ "$PACKAGE_FORMAT" = "both" ]; then
+  echo "built $DMG"
+fi

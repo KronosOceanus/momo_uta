@@ -16,8 +16,8 @@
 2026-12-07 v1.6.12：
   arm64 / x86_64 的 thin / full .app
   GitHub Release 只发布 DMG
-  本地构建默认输出 .app + ZIP，不生成 DMG
-  具体 commit / sha256 见 dist/VERSIONS.txt
+  本地构建默认只输出 .app，不生成 ZIP / DMG / VERSIONS.txt
+  需要 ZIP 或 DMG 时显式设置 MOMO_PACKAGE_FORMAT
 ```
 
 ```text
@@ -27,8 +27,11 @@
 ```
 
 ```bash
-# 本地构建（默认 .app + ZIP，不生成 DMG）
+# 本地构建（默认只输出 .app）
 ./packaging/build.sh thin|full
+
+# 需要 ZIP 时才显式指定
+MOMO_PACKAGE_FORMAT=zip ./packaging/build.sh thin|full
 
 # GitHub 发布（只生成 DMG）
 MOMO_PACKAGE_FORMAT=dmg ./packaging/build.sh thin|full
@@ -43,13 +46,14 @@ MOMO_PYINSTALLER=.venv-x86/bin/pyinstaller \
 
 ```text
 产物（默认本地格式，按当前构建机架构）：
-  dist/<arch>/thin/桃歌.app              ~231 MB
-  dist/<arch>/full/桃歌.app              ~860 MB
-  dist/<arch>/桃歌-<version>-thin-<arch>.zip    ~97 MB
-  dist/<arch>/桃歌-<version>-full-<arch>.zip    ~288 MB
-  dist/VERSIONS.txt
+  dist/<arch>/thin/桃歌.app
+  dist/<arch>/full/桃歌.app
 
-MOMO_PACKAGE_FORMAT=dmg 时改为：
+MOMO_PACKAGE_FORMAT=zip 时才额外生成：
+  dist/<arch>/桃歌-<version>-thin-<arch>.zip
+  dist/<arch>/桃歌-<version>-full-<arch>.zip
+
+MOMO_PACKAGE_FORMAT=dmg 时生成：
   dist/<arch>/桃歌-<version>-thin-<arch>.dmg
   dist/<arch>/桃歌-<version>-full-<arch>.dmg
 ```
@@ -57,10 +61,11 @@ MOMO_PACKAGE_FORMAT=dmg 时改为：
 `MOMO_TARGET_ARCH` 默认取 `uname -m`，`amd64` 会归一为 `x86_64`。
 Apple Silicon 与 Intel 的产物互不覆盖。
 
-本地默认校验 ZIP；检查 GitHub 产物时设置环境变量：
+本地默认校验 `.app`；检查 ZIP / GitHub DMG 时显式设置格式：
 
 ```bash
-MOMO_PACKAGE_FORMAT=zip make check-release   # 本地默认
+MOMO_PACKAGE_FORMAT=app make check-release   # 本地默认
+MOMO_PACKAGE_FORMAT=zip make check-release   # ZIP
 MOMO_PACKAGE_FORMAT=dmg make check-release   # GitHub DMG
 ```
 
@@ -280,16 +285,12 @@ full.app    ~860 MB
 ```
 
 ```text
-thin.zip    ~97 MB
-full.zip    ~288 MB
-```
-
-```text
+ZIP 仅在显式 MOMO_PACKAGE_FORMAT=zip 时生成。
 zip 是 .app 的 --keepParent 压缩；
 体积受文件系统块大小影响，du 会显示略大。
 ```
 
-当前构建 sha256 见：
+ZIP / DMG 构建的 sha256 见：
 
 ```text
 dist/VERSIONS.txt
@@ -318,7 +319,8 @@ full 的体积主要来自 torch、torch 依赖和 ffmpeg。
 ```text
 PyInstaller onedir
   → .app
-  → 本地：ZIP
+  → 本地默认：只保留 .app
+  → 显式 zip：ZIP
   → GitHub：DMG
 ```
 

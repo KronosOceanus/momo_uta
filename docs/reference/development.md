@@ -191,7 +191,7 @@ demo 模式按需发布 window.__MOMO_DEMO_API__。
 
 ```text
 产物：dist/<arch>/<variant>/桃歌.app
-DMG / ZIP：dist/<arch>/
+ZIP / DMG：仅在显式设置 MOMO_PACKAGE_FORMAT 时生成
 包校验：make check-release
 ```
 
