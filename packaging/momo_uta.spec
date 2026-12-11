@@ -1,8 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
 """Build one of three macOS apps:
 
-  MOMO_VARIANT=thin  no bundled demucs, external demucs/ffmpeg
-  MOMO_VARIANT=full  bundles demucs + torch; ffmpeg remains external
+  MOMO_VARIANT=thin  no bundled demucs; external demucs, optional external FFmpeg
+  MOMO_VARIANT=full  bundles demucs + torch; no bundled FFmpeg
 """
 import os
 import re

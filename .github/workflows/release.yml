@@ -61,6 +61,24 @@ jobs:
             fi
           fi
 
+      - name: Cache Demucs checkpoint
+        if: matrix.variant == 'full'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/torch/hub/checkpoints
+          key: demucs-htdemucs-${{ runner.os }}-${{ matrix.arch }}-v1
+
+      - name: Verify full Demucs without FFmpeg
+        if: matrix.variant == 'full'
+        shell: bash
+        env:
+          MOMO_TEST_REAL_DEMUCS: '1'
+        run: |
+          set -euo pipefail
+          . .venv/bin/activate
+          python -m unittest \
+            tests.test_media_native.TestNativeMediaIntegration.test_real_demucs_standard_wav_succeeds_without_ffmpeg
+
       - name: Build
         shell: bash
         run: |

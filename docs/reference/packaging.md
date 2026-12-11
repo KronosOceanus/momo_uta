@@ -22,8 +22,8 @@
 
 ```text
 已配置 PyInstaller onedir，两种版本、两种架构都能构建：
-  thin  薄壳版（外部 demucs / ffmpeg）
-  full  完整版（内置 demucs + torch + ffmpeg）
+  thin  薄壳版（外部 demucs；FFmpeg 仅在 auto 模式下可选）
+  full  完整版（内置 demucs + torch；不捆绑 FFmpeg）
 ```
 
 ```bash
@@ -87,7 +87,7 @@ x86_64 构建必须使用 x86_64 Python、PyInstaller 和 Swift helper；
 只改 `target_arch` 不会把 arm64 扩展模块变成 x86_64。
 
 Intel full 使用 Python 3.11 + torch 2.0.0 + torchaudio 2.0.1 + demucs 4.0.1；
-x86_64 ffmpeg 通过 `MOMO_FFMPEG` 显式传入。
+x86_64 full 的可选外部 FFmpeg 通过 `MOMO_FFMPEG` 显式传入；默认原生路径不需要它。
 
 Apple Silicon 上交叉构建 x86_64 时，构建脚本自动把 `packaging/rosetta-bin`
 加入 PATH，让 PyInstaller 通过 arm64 lipo 处理 x86_64 二进制。
@@ -98,9 +98,11 @@ Apple Silicon + Rosetta 可以运行 x86 Python，但 Swift helper 还需要 x86
 thin / full 都随包：
 
 ```text
+Contents/Helpers/momo-audio
+Contents/Helpers/momo-media
 ```
 
-full 另外随包 ffmpeg 和 `ffmpeg-GPLv3.txt`。  
+thin / full 都不随包 FFmpeg；
 第三方说明见 `THIRD_PARTY_NOTICES.md`。
 
 原生音频 helper：
@@ -127,8 +129,8 @@ pyproject 不注册 console script，避免安装出一个不可用的 momo-uta 
 
 | 版本 | 文件 | 内容 | 体积 |
 |---|---|---|---|
-| thin | `桃歌.app`（`<arch>/thin`） | 播放器 + 歌词 + LRC + 翻译 + 外部 demucs / ffmpeg | ~231 MB |
-| full | `桃歌.app`（`<arch>/full`） | thin + demucs + torch + ffmpeg | ~860 MB |
+| thin | `桃歌.app`（`<arch>/thin`） | 播放器 + 歌词 + LRC + 翻译 + 外部 demucs | ~231 MB |
+| full | `桃歌.app`（`<arch>/full`） | thin + demucs + torch；不捆绑 FFmpeg | ~860 MB |
 
 ```text
 两者共享同一份用户数据：
@@ -266,13 +268,12 @@ eval/              评测资产
 ```text
 demucs
 torch
-ffmpeg
 ```
 
 ```text
 demucs / torch 是包体大头。
-full 会在构建时查找 ffmpeg：MOMO_FFMPEG、PATH、/opt/homebrew/bin、/usr/local/bin。
-缺失时构建直接失败，不会生成缺 ffmpeg 的 full 包。
+full 不查找、不捆绑 FFmpeg。
+可选外部 FFmpeg 只在 auto 模式下通过 MOMO_FFMPEG 显式提供。
 ```
 
 ## 5. 体积
@@ -304,11 +305,11 @@ Sudachi 词典        ~193 MB
 PyObjC / pywebview  ~5–10 MB
 JMDict 表           ~10 MB
 应用/前端           ~1 MB
-full 额外 torch/ffmpeg
+full 额外 torch + demucs
 ```
 
 ```text
-full 的体积主要来自 torch、torch 依赖和 ffmpeg。
+full 的体积主要来自 torch、torch 依赖和 demucs。
 ```
 
 
@@ -467,7 +468,7 @@ Dock 重新显示
 ```text
 1. 没有签名 / 公证
 2. 没有自动更新
-3. thin 的外部 demucs / ffmpeg 需要用户自己安装
+3. thin 的外部 demucs 需要用户自己安装；外部 FFmpeg 仅在 auto 模式下可选
 4. thin / full 共享同一份 Application Support 数据
 5. 尚未做 universal2
 6. 尚未做正式首启迁移
