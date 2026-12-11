@@ -124,26 +124,27 @@
 
 ## 原生媒体解码路线图
 
-> 方案与验收细节： [方案 A](implementation/原生媒体解码方案A-2026-12-09.md)（实现/候选基线） · [方案 B](implementation/原生媒体解码方案B-2026-12-09.md)（发布前强化验收）。本节只追踪当前状态与下一步，不重复完整设计。
+> 方案与验收细节： [方案 A](implementation/原生媒体解码方案A-2026-12-09.md)（实现/候选基线） · [方案 B](implementation/原生媒体解码方案B-2026-12-09.md)（发布前强化验收）。本节只追踪状态，不替代 A7 候选证据。
 >
-> 范围决定（2026-12-10）：macOS 12 与 Intel 真机验证不做；属于未验证平台，不列为待办、不宣称兼容。方案 B/A7 完成前不改正式默认、release workflow 或 full 包内 FFmpeg。
+> 范围决定（2026-12-10）：macOS 12 与 Intel 真机验证不做；属于未验证平台，不列为待办、不宣称兼容。本机候选验收不等于发布授权。
 
 ### 方案 A：实现与候选验证
 
-- 状态：✅ A0–A6 本机可验证的软件实现和测试已完成；未执行正式发行切换。
-- 记录：双架构候选、测试和未完成的外部发布门见[方案 A记录](implementation/原生媒体解码方案A-2026-12-09.md)。Developer ID/notarization 等外部分发验收未做；macOS 12/Intel 按上述决定不做。
+- 状态：✅ A0–A6 软件实现和方案 B 本机候选验收已有记录；这些结果不代表 A7 发布候选已验证，也不表示已切换正式发行。
+- 记录：双架构候选、测试和未完成的外部分发门见[方案 A记录](implementation/原生媒体解码方案A-2026-12-09.md)及[方案 B记录](implementation/原生媒体解码方案B-2026-12-09.md)。
 
-### 方案 B：候选发布前的格式与异常验收
+### A7：正式发行切换
 
-- 状态：✅ B1 本轮证据已记录（APE/DSD 暂缓）；B2 已实现，B3/B4 本机验收完成。未执行正式发行切换。
-- **B1 格式矩阵/错误分类（本轮记录）**：两架构（macOS 27.2.1 arm64 + Apple Silicon Rosetta x86_64）native probe/decode 成功：96 kHz PCM WAV、5.1 PCM WAV、Ogg/Vorbis、Ogg/Opus、双音轨 AAC/M4A；WMA v1/v2 in ASF 两架构均为 `decode_failed`，diagnostic `AVFoundationErrorDomain:-11828`，不推断为 `unsupported_format`。30 分钟合成 AAC/M4A 两架构均完整解码成功，约 54.9 MiB PCM；结果不代表所有编码/系统版本兼容。夹具、数据和限制详见[方案 B当前记录](implementation/原生媒体解码方案B-2026-12-09.md)。
-- B1 暂缓项：APE、DSD 等待可合法使用的固定样本；公开样本下载不稳定，不阻塞后续 B2/B3。超 30 分钟音频、更多 WMA profile 和异常容器未覆盖。
-- **B2 错误分类与回退边界（已实现）**：`auto` 下，waveform 和通过原生预检的 vocals 转码仅对明确 `unsupported_format` 尝试一次显式配置的外部 FFmpeg。不搜索 PATH、不使用包内工具；默认与严格 `native` 不变。真实固定夹具验证负向分类，正向使用合成错误，尚无真实 `decoderNotFound` 样本。
-- **B3 长音频与异常恢复（本机验收完成）**：已验证失败清理、缓存保护、输入变更和后续重试。arm64 原生波形测至 60 分钟；真实 Demucs 测至 30 分钟，采样进程树峰值约 6.1 GiB，不外推至 60 分钟或低内存机器。数据及范围见[方案 B 的 B3 记录](implementation/原生媒体解码方案B-2026-12-09.md#L561)。
-- **B4 双架构候选与文档（本机验收完成）**：arm64/Rosetta x86_64 的 thin/full ZIP 与 DMG 均通过校验、启动与原生 PCM 烟测；两组 full 保留 FFmpeg，且内置 Demucs 在缓存模型和空 PATH 下通过。首次联网取模型、Developer ID、公证及外部分发未验收。详见[方案 B 的 B4 记录](implementation/原生媒体解码方案B-2026-12-09.md#L575)。
+- 状态：✅ A7 切换实现和本机候选验收完成，未推送、未发布。证据见 [方案 A 的 A7 记录](implementation/原生媒体解码方案A-2026-12-09.md#L407)。
+- 发行默认使用原生 `momo-media`。`MOMO_MEDIA_BACKEND=auto` 必须显式启用；仅当原生明确返回 `unsupported_format`，且用户提供 bundle 外可执行 FFmpeg 的绝对路径 `MOMO_FFMPEG` 时，才尝试一次外部回退。损坏、无音轨、解码/权限/磁盘/超时/取消等其他错误不得回退。
+- `MOMO_MEDIA_BACKEND=ffmpeg` 保留为本地回滚、对照与测试后端；不得把它描述成发行默认或包内工具。`native` 为严格原生模式。
+- `thin` / `full` 发行包均不捆绑 FFmpeg。FFmpeg 是可选的用户自备工具：不由应用搜索 PATH 来启用 `auto`、不下载、不托管、不静默安装；无效路径或指向 app/PyInstaller bundle 的路径不得使用。
+- 四组候选（arm64 / Rosetta x86_64 × thin / full）的 ZIP/DMG、ad-hoc 签名、空 PATH 启动和原生 PCM 通过；两个 full 内置 Demucs 用缓存模型通过。首次联网下载和人工界面交互未验收。
+- 签名与公证是外部分发门槛：区分 ad-hoc 本机检查、Developer ID 签名、notarytool 提交/公证结果与外部分发验收，不互相推定。macOS 12 与 Intel 真机仍未验证，不作通过或兼容声明。
+- A7 起始基线：B2–B4 回滚点 `fa2cfe1`；基线候选保留 FFmpeg。A7 结果与历史 B4 证据分别记录。
 
-### A7：正式发行切换（单独门槛，不属当前实施）
+#### 历史 B4 证据（保留，不代表 A7）
 
-- 状态：⏸ 方案 B 本机候选验收完成；A7 等另行授权，外部分发门槛尚未验证。
-- 届时才将正式默认切到 native，移除 full 随包 FFmpeg，并更新 PyInstaller spec、release workflow、`check_release.py`、PATH 注入、许可/安装文档。
-- 发布候选验收 arm64/x86_64 thin/full、签名、包内容、启动、人声分离与回归；保留旧版回滚路径。macOS 12/Intel 不作通过声明。
+- arm64 / Rosetta x86_64 的 thin/full ZIP 与 DMG 均通过旧版 B4 候选的校验、启动与原生 PCM 烟测；两组 full 保留随包 FFmpeg。
+- 两组 full 的包内 Demucs 在缓存模型和空 PATH 下完成分离；首次联网取模型曾遇到连接拒绝/超时，未验证。
+- 旧候选包与签名均为本机证据；Developer ID、公证及外部分发未验收。完整范围和限制见[方案 B 的 B4 记录](implementation/原生媒体解码方案B-2026-12-09.md#L575)。这些结果不得用作 A7 无 FFmpeg 候选的通过证据。

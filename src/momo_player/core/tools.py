@@ -100,8 +100,8 @@ def external_ffmpeg() -> str | None:
 
 
 def selected_media_backend() -> str:
-    """Return an explicitly selected media backend; release default remains legacy FFmpeg."""
-    value = os.environ.get("MOMO_MEDIA_BACKEND", "ffmpeg").strip().lower()
+    """Default to strict native media; FFmpeg modes require an explicit opt-in."""
+    value = os.environ.get("MOMO_MEDIA_BACKEND", "native").strip().lower()
     if value not in {"native", "ffmpeg", "auto"}:
         raise ValueError("MOMO_MEDIA_BACKEND must be native, ffmpeg, or auto")
     return value

@@ -2,11 +2,10 @@
 """Build one of three macOS apps:
 
   MOMO_VARIANT=thin  no bundled demucs, external demucs/ffmpeg
-  MOMO_VARIANT=full  bundles demucs + torch + ffmpeg
+  MOMO_VARIANT=full  bundles demucs + torch; ffmpeg remains external
 """
 import os
 import re
-import shutil
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
@@ -30,7 +29,6 @@ datas = [
     (str(ROOT / "data" / "curated" / "counters.json"), "data/curated"),
     (str(ROOT / "data" / "corpus" / "ndl_reading_stats.json"), "data/corpus"),
     (str(ROOT / "src" / "momo_player" / "static"), "momo_player/static"),
-    (str(ROOT / "packaging" / "licenses"), "licenses"),
     (str(ROOT / "LICENSE"), "."),
     (str(ROOT / "THIRD_PARTY_NOTICES.md"), "."),
 ]
@@ -54,48 +52,14 @@ hiddenimports = [
     "momo_player.core.vocals",
 ]
 
-def _find_tool(name: str, env: str, extra: list[str]) -> Path | None:
-    candidates = []
-    value = os.environ.get(env)
-    if value:
-        candidates.append(Path(value))
-    found = shutil.which(name)
-    if found:
-        candidates.append(Path(found))
-    candidates += [Path(x) for x in extra]
-    for path in candidates:
-        try:
-            if path.is_file() and os.access(path, os.X_OK):
-                return path
-        except OSError:
-            pass
-    return None
-
-
-def _find_ffmpeg() -> Path | None:
-    return _find_tool("ffmpeg", "MOMO_FFMPEG",
-                      ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"])
-
-
-binaries = []
-
-
-
 if VARIANT == "full":
     datas += collect_data_files("demucs")
     hiddenimports += collect_submodules("demucs")
     hiddenimports += ["torch"]
-    ffmpeg = _find_ffmpeg()
-    if ffmpeg is None:
-        raise SystemExit(
-            "full 构建需要 ffmpeg；请安装后确保在 PATH，"
-            "或设置 MOMO_FFMPEG=/path/to/ffmpeg")
-    binaries.append((str(ffmpeg), "bin"))
 
 a = Analysis(
     [str(ROOT / "src" / "momo_uta_app" / "__main__.py")],
     pathex=[str(ROOT / "src")],
-    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],

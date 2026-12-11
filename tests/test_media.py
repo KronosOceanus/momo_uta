@@ -21,7 +21,7 @@ class TestMediaFacade(unittest.TestCase):
                  patch.object(tools.sys, "frozen", False, create=True):
                 self.assertEqual(media.media_path(), str(helper.resolve()))
 
-    def test_bundle_helper_available_when_ffmpeg_path_is_skipped(self):
+    def test_bundle_helper_available_without_path_configuration(self):
         with tempfile.TemporaryDirectory() as tmp:
             contents = Path(tmp) / "桃歌.app" / "Contents"
             root = contents / "Frameworks"
@@ -29,18 +29,17 @@ class TestMediaFacade(unittest.TestCase):
             helper.parent.mkdir(parents=True)
             helper.write_text("#!/bin/sh\n", encoding="utf-8")
             helper.chmod(helper.stat().st_mode | stat.S_IXUSR)
-            env = {"MOMO_MEDIA_TEST_SKIP_BUNDLE_PATH": "1"}
-            with patch.dict(os.environ, env, clear=True), \
+            with patch.dict(os.environ, {}, clear=True), \
                  patch.object(tools, "BUNDLE", root), \
                  patch.object(tools.sys, "executable", str(contents / "MacOS" / "momo-uta")), \
                  patch.object(tools.sys, "frozen", True, create=True):
                 self.assertEqual(media.media_path(), str(helper.resolve()))
 
-    def test_backend_selection_keeps_legacy_default(self):
+    def test_backend_selection_defaults_to_native_and_supports_explicit_legacy(self):
         with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(tools.selected_media_backend(), "ffmpeg")
-        with patch.dict(os.environ, {"MOMO_MEDIA_BACKEND": "native"}):
             self.assertEqual(tools.selected_media_backend(), "native")
+        with patch.dict(os.environ, {"MOMO_MEDIA_BACKEND": "ffmpeg"}):
+            self.assertEqual(tools.selected_media_backend(), "ffmpeg")
         with patch.dict(os.environ, {"MOMO_MEDIA_BACKEND": "invalid"}):
             with self.assertRaises(ValueError):
                 tools.selected_media_backend()

@@ -298,17 +298,13 @@ class TestNativeMediaIntegration(unittest.TestCase):
             self.assertNotEqual(proc.returncode, 0)
             self.assertEqual(media.decode_error(stderr).code, "cancelled")
 
-    def test_native_waveform_does_not_resolve_or_spawn_ffmpeg(self):
+    def test_default_waveform_does_not_resolve_or_spawn_ffmpeg(self):
         with tempfile.TemporaryDirectory(prefix="momo-media-waveform-") as tmp:
             root = Path(tmp)
             source = root / "input.wav"
             make_stereo_wav(source, seconds=0.5)
-            env = {
-                "MOMO_MEDIA_BACKEND": "native",
-                "MOMO_MEDIA": str(HELPER),
-                "MOMO_MEDIA_TEST_SKIP_BUNDLE_PATH": "1",
-            }
-            with patch.dict(os.environ, env), patch.object(waveform, "WAVE_DIR", root / "cache"), \
+            env = {"MOMO_MEDIA": str(HELPER), "PATH": ""}
+            with patch.dict(os.environ, env, clear=True), patch.object(waveform, "WAVE_DIR", root / "cache"), \
                  patch.object(tools, "find_tool", side_effect=AssertionError("FFmpeg lookup forbidden")):
                 out = waveform.peaks(source, force=True)
             self.assertNotIn("error", out)
@@ -344,9 +340,8 @@ class TestNativeMediaIntegration(unittest.TestCase):
                     out.writeframes(frames)
                 return subprocess.CompletedProcess(command, 0, "", "")
 
-            env = {"MOMO_MEDIA_BACKEND": "native", "MOMO_MEDIA": str(HELPER),
-                   "MOMO_MEDIA_TEST_SKIP_BUNDLE_PATH": "1"}
-            with patch.dict(os.environ, env), \
+            env = {"MOMO_MEDIA": str(HELPER), "PATH": ""}
+            with patch.dict(os.environ, env, clear=True), \
                  patch.object(vocals, "VOCALS", root / "vocals"), \
                  patch.object(vocals, "TMP_ROOT", root / "tmp"), \
                  patch.object(vocals, "installed", return_value=True), \
@@ -375,12 +370,11 @@ class TestNativeMediaIntegration(unittest.TestCase):
             make_stereo_wav(source, seconds=8.0)
             env = dict(os.environ)
             env.update({
-                "MOMO_MEDIA_BACKEND": "native",
                 "MOMO_MEDIA": HELPER,
-                "MOMO_MEDIA_TEST_SKIP_BUNDLE_PATH": "1",
                 "PATH": "",
             })
             env.pop("MOMO_FFMPEG", None)
+            env.pop("MOMO_MEDIA_BACKEND", None)
             with patch.dict(os.environ, env, clear=True), \
                  patch.object(vocals, "VOCALS", root / "vocals"), \
                  patch.object(vocals, "TMP_ROOT", root / "tmp"):

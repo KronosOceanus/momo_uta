@@ -1,32 +1,15 @@
 # Third-Party Notices
 
-momo uta 本身使用 MIT License。  
-打包版包含以下第三方程序或库。
+momo uta 本身使用 MIT License。
 
-## FFmpeg（仅 full 包）
+## A7 媒体后端与 FFmpeg
 
-```text
-版本：7.1
-许可证：GNU General Public License v3
-用途：音频解码 / 格式转换 / 人声分离辅助
-```
+A7 的 `thin` / `full` 候选均不捆绑 FFmpeg。默认媒体解码使用随包提供的原生 `momo-media` helper。`auto` 模式仅在原生后端明确返回 `unsupported_format`，且用户通过 `MOMO_FFMPEG` 指定了 bundle 外、有效的 FFmpeg 绝对路径时，才可能调用该外部程序。其他错误不会触发回退。
 
-`full` 包随带：
+FFmpeg 是用户自行选择、安装和配置的可选工具，不由桃歌分发、托管、下载或静默安装。用户从其他来源取得的 FFmpeg，其版本、构建选项、依赖、许可证及相应义务由该实际构建和分发方的材料决定；不能仅依据本项目历史候选包中的许可证结论推断用户所安装版本。
 
-```text
-bin/ffmpeg
-licenses/ffmpeg-GPLv3.txt
-```
+本地回滚或对照测试仍可显式选择 `MOMO_MEDIA_BACKEND=ffmpeg`；该测试后端不是发行默认，也不表示 app 内带有 FFmpeg。
 
-源代码：
+## 其他组件
 
-```text
-https://ffmpeg.org/
-```
-
-`thin` 包不包含 ffmpeg；需要系统自行安装。
-
-## 说明
-
-这些组件以独立可执行文件或独立动态库形式随包分发。  
-发布或再分发时应保留上述许可证和版权声明。
+A7 本机候选的 ZIP 与 DMG 均确认未包含旧 FFmpeg 许可证文本。仓库保留历史许可证，供 B4 旧候选追溯。其他第三方组件及许可证以实际分发包与相应组件的许可证为准；本记录不等同于正式分发合规、Developer ID 或公证验收。
