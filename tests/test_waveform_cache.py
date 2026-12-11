@@ -56,6 +56,41 @@ class TestWaveform(unittest.TestCase):
         self.enterContext(patch.object(waveform.subprocess, "Popen", side_effect=spawn))
         return procs
 
+    def mock_auto_fallback(self, external_programs):
+        """Run native unsupported-format once, then exercise external FFmpeg."""
+        if isinstance(external_programs, str):
+            external_programs = [external_programs]
+        external_programs = list(external_programs)
+        native_procs, external_procs = [], []
+        self.enterContext(patch.object(waveform.TOOLS, "selected_media_backend", return_value="auto"))
+        self.enterContext(patch.object(waveform.TOOLS, "external_ffmpeg", return_value="external-ffmpeg"))
+
+        def native_start(*_args, **_kwargs):
+            proc = _REAL_POPEN(
+                [sys.executable, "-c", "import sys; sys.stderr.write("
+                 "'{\\\"error\\\":\\\"unsupported_format\\\",\\\"message\\\":\\\"unsupported\\\"}\\n'); sys.exit(1)"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+            )
+            native_procs.append(proc)
+            return proc
+
+        def external_start(args, **kwargs):
+            self.assertEqual(args[0], "external-ffmpeg")
+            self.assertIn("-map", args)
+            index = min(len(external_procs), len(external_programs) - 1)
+            proc = _REAL_POPEN([sys.executable, "-c", external_programs[index]], **kwargs)
+            external_procs.append(proc)
+            return proc
+
+        self.enterContext(patch.object(waveform.MEDIA, "start_pcm", side_effect=native_start))
+        self.enterContext(patch.object(waveform.subprocess, "Popen", side_effect=external_start))
+        return native_procs, external_procs
+
+    def assert_all_reaped(self, *groups):
+        for group in groups:
+            for proc in group:
+                self.assert_reaped(proc)
+
     def assert_code(self, code, call, **kwargs):
         with self.assertRaises(waveform.WaveformError) as caught:
             call(**kwargs)
@@ -92,6 +127,126 @@ class TestWaveform(unittest.TestCase):
         os.utime(replacement, ns=(st.st_atime_ns, st.st_mtime_ns))
         replacement.replace(self.audio)
         self.assertNotEqual(waveform.prepare(self.audio).key, original.key)
+
+    def test_auto_falls_back_only_for_explicit_unsupported_format(self):
+        native = _REAL_POPEN(
+            [sys.executable, "-c", "import sys; sys.stderr.write("
+             "'{\"error\":\"unsupported_format\",\"message\":\"unsupported\"}\\n'); sys.exit(1)"],
+            stdout=waveform.subprocess.PIPE, stderr=waveform.subprocess.PIPE,
+            start_new_session=True,
+        )
+        self.addCleanup(native.wait)
+        procs = []
+
+        def spawn(args, **kwargs):
+            self.assertEqual(native.returncode, 1)
+            self.assertEqual(args[0], "external-ffmpeg")
+            self.assertEqual(args[args.index("-protocol_whitelist") + 1], "file,pipe")
+            self.assertEqual(args[args.index("-map") + 1], "0:a:0")
+            fd, = kwargs["pass_fds"]
+            self.assertEqual(args[args.index("-i") + 1], f"/dev/fd/{fd}")
+            procs.append(_REAL_POPEN([sys.executable, "-c", _EMIT_PCM], **kwargs))
+            return procs[-1]
+
+        self.enterContext(patch.object(waveform.TOOLS, "selected_media_backend", return_value="auto"))
+        self.enterContext(patch.object(waveform.TOOLS, "external_ffmpeg", return_value="external-ffmpeg"))
+        start = self.enterContext(patch.object(waveform.MEDIA, "start_pcm", return_value=native))
+        external = self.enterContext(patch.object(waveform.subprocess, "Popen", side_effect=spawn))
+        out = self.generate()
+        self.assertEqual(out["duration"], 0.07)
+        start.assert_called_once()
+        external.assert_called_once()
+        self.assert_reaped(procs[0])
+        self.assertEqual(waveform.cached(self.request), out)
+
+    def test_auto_does_not_fallback_for_native_errors_or_without_explicit_tool(self):
+        self.enterContext(patch.object(waveform.TOOLS, "selected_media_backend", return_value="auto"))
+        fallback = self.enterContext(patch.object(waveform.TOOLS, "external_ffmpeg", return_value="external-ffmpeg"))
+        spawn = self.enterContext(patch.object(waveform.subprocess, "Popen"))
+        for code in ("decode_failed", "no_audio_track"):
+            with self.subTest(code=code):
+                with patch.object(waveform.MEDIA, "start_pcm",
+                                  side_effect=waveform.MEDIA.MediaError(code, code)):
+                    self.assert_code(code, self.generate)
+        fallback.assert_not_called()
+        spawn.assert_not_called()
+
+        fallback.return_value = None
+        with patch.object(waveform.MEDIA, "start_pcm", side_effect=waveform.MEDIA.MediaError(
+                "unsupported_format", "unsupported")):
+            self.assert_code("unsupported_format", self.generate)
+        spawn.assert_not_called()
+
+    def test_external_fallback_failure_reaps_and_retry_can_publish(self):
+        native, external = self.mock_auto_fallback([
+            _EMIT_PCM + "; raise SystemExit(1)",
+            _EMIT_PCM,
+        ])
+        self.assert_code("decode_failed", self.generate)
+        self.assert_no_cache()
+        self.assert_all_reaped(native, external)
+
+        out = self.generate()
+        self.assertEqual(out["duration"], 0.07)
+        self.assertEqual(len(native), 2)
+        self.assertEqual(len(external), 2)
+        self.assert_all_reaped(native, external)
+        self.assertEqual(waveform.cached(self.request), out)
+
+    def test_external_fallback_cancel_reaps_and_does_not_publish(self):
+        marker = self.root / "external-running"
+        native, external = self.mock_auto_fallback(
+            _EMIT_PCM + f"; open({str(marker)!r}, 'w').close(); import time; time.sleep(30)"
+        )
+        self.assert_code("canceled", self.generate, cancel_requested=marker.exists)
+        self.assertEqual(len(native), 1)
+        self.assertEqual(len(external), 1)
+        self.assert_all_reaped(native, external)
+        self.assert_no_cache()
+
+    def test_external_fallback_timeout_reaps_and_does_not_publish(self):
+        native, external = self.mock_auto_fallback(
+            _EMIT_PCM + "; os.close(1); import time; time.sleep(30)"
+        )
+        self.assert_code("timeout", self.generate, deadline=time.monotonic() + 0.3)
+        self.assertEqual(len(native), 1)
+        self.assertEqual(len(external), 1)
+        self.assert_all_reaped(native, external)
+        self.assert_no_cache()
+
+    def test_external_fallback_source_change_before_spawn_is_rejected(self):
+        native, external = self.mock_auto_fallback(_EMIT_PCM)
+        native_start = waveform.MEDIA.start_pcm.side_effect
+
+        def change_before_native(*args, **kwargs):
+            proc = native_start(*args, **kwargs)
+            self.audio.write_bytes(b"changed before fallback")
+            return proc
+
+        waveform.MEDIA.start_pcm.side_effect = change_before_native
+        self.assert_code("audio_changed", self.generate)
+        self.assertEqual(len(native), 1)
+        self.assertEqual(external, [])
+        self.assert_all_reaped(native)
+        self.assert_no_cache()
+
+    def test_external_fallback_source_change_never_publishes(self):
+        program = _EMIT_PCM + f"; open({str(self.audio)!r}, 'wb').write(b'changed')"
+        native, external = self.mock_auto_fallback(program)
+        self.assert_code("audio_changed", self.generate)
+        self.assertEqual(len(native), 1)
+        self.assertEqual(len(external), 1)
+        self.assert_all_reaped(native, external)
+        self.assert_no_cache()
+
+    def test_strict_native_does_not_try_external_ffmpeg(self):
+        with patch.object(waveform.TOOLS, "selected_media_backend", return_value="native"), \
+             patch.object(waveform.TOOLS, "external_ffmpeg") as lookup, \
+             patch.object(waveform.MEDIA, "start_pcm", side_effect=waveform.MEDIA.MediaError(
+                 "unsupported_format", "unsupported")):
+            self.assert_code("unsupported_format", self.generate)
+        lookup.assert_not_called()
+        self.assert_no_cache()
 
     def test_missing_audio_and_missing_ffmpeg_preserve_sync_errors(self):
         with self.assertRaises(waveform.WaveformError) as caught:
