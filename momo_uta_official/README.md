@@ -34,10 +34,10 @@ https://api.github.com/repos/KronosOceanus/momo_uta/releases/latest
 并按资产名自动匹配：
 
 ```text
-Taoge-<version>-thin-arm64.dmg
-Taoge-<version>-thin-x86_64.dmg
-Taoge-<version>-full-arm64.dmg
-Taoge-<version>-full-x86_64.dmg
+momo_uta-<version>-thin-arm64.dmg
+momo_uta-<version>-thin-x86_64.dmg
+momo_uta-<version>-full-arm64.dmg
+momo_uta-<version>-full-x86_64.dmg
 ```
 
 失败时回退到 Releases 页面。

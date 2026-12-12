@@ -189,7 +189,7 @@ x86_64 → macos-15-intel（Intel）
 ```
 
 每个 job 只生成 DMG，最后 release job 统一上传 DMG 和 checksums。
-GitHub 会去掉资产名中的中文，因此 release 资产名使用 `Taoge-...`；
+GitHub 会去掉资产名中的中文，因此 release 资产名使用 `momo_uta-...`；
 App、窗口和文件名内部仍是「桃歌」。
 
 Release 正文由 `scripts/release_notes.py` 从 `CHANGELOG.md` 提取当前版本段，
