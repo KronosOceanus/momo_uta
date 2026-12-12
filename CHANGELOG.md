@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.6.20] - 2026-12-12
+
+### 官网与下载
+
+- 移除首页截图上重复的窗口标题栏，保留截图自身的 macOS 控制按钮。
+- 移除 Chrome 判定为危险站点的 `ghfast.top` 备用加速；下载主按钮继续使用 `gh-proxy.com`，并保留 GitHub 原链和 SHA256 文件。
+- Windows 版“关注开发进展”改为指向 `KronosOceanus/momo_uta_windows`。
+
 ## [1.6.19] - 2026-12-11
 
 ### 媒体与打包

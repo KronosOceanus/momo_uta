@@ -7,13 +7,11 @@
   const CACHE_KEY = 'momo-uta-release-v1';
   const CACHE_TTL = 5 * 60 * 1000;
   const PROXY_PRIMARY = 'https://gh-proxy.com/';
-  const PROXY_FALLBACK = 'https://ghfast.top/';
 
   const versionEl = document.getElementById('latest-version');
   const statusEl = document.getElementById('download-status');
   const checksumsEl = document.getElementById('checksums-link');
   const buttons = [...document.querySelectorAll('[data-asset]')];
-  const fallbackLinks = [...document.querySelectorAll('[data-fallback]')];
   const originalLinks = [...document.querySelectorAll('[data-original]')];
 
   function setStatus(text) {
@@ -59,11 +57,6 @@
       } else {
         button.href = latest;
       }
-    }
-
-    for (const link of fallbackLinks) {
-      const asset = assetFor(link.dataset.fallback);
-      link.href = asset?.browser_download_url ? PROXY_FALLBACK + asset.browser_download_url : latest;
     }
 
     for (const link of originalLinks) {

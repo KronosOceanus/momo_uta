@@ -124,7 +124,7 @@
 
 ## 原生媒体解码
 
-- 状态：✅ 已随 `v1.6.19` 发布；四份 DMG 已上传，Release 和官网均正常。
+- 状态：✅ 已随 `v1.6.20` 发布；四份 DMG 已上传，Release 和官网均正常。
 - 发行默认：原生 `momo-media`，`thin` / `full` 都不随包 FFmpeg。
 - `MOMO_MEDIA_BACKEND=auto` 必须显式启用；只在原生返回 `unsupported_format` 且用户通过 `MOMO_FFMPEG` 指定 bundle 外绝对路径时回退一次。其他错误不回退。
 - `MOMO_MEDIA_BACKEND=ffmpeg` 只保留给本地回滚、对照和测试，不是发行默认。
