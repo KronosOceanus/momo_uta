@@ -5,20 +5,6 @@
 >
 > 标记：🚧 进行中；⬜ 未做；⏸ 暂缓。
 
-## P0 · 发布门禁
-
-### 1. Release 前必须跑完整测试
-
-- 状态：⬜ 未做
-- 问题：`release.yml` 在 `v*` tag 上直接构建和发布，只额外跑了一个 Demucs 集成用例，没有跑 `make test`。
-- 风险：打 tag 前忘记本地测试，会把未验证版本直接发出去；CHANGELOG 里的测试数字目前不是 CI 保证。
-- 方向：
-  - 增加独立的 `test` job，运行 `make test`
-  - `build` job 设置 `needs: test`
-  - 测试失败时禁止 build / publish
-  - 保留现有 full Demucs 门禁
-- 验收：故意让一个 Python 或 Node 测试失败，tag workflow 必须在 build 前失败。
-
 ## P1 · 结构性风险
 
 ### 2. 动态载荷缺少静态契约
