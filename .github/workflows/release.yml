@@ -125,10 +125,10 @@ jobs:
               base=$(basename "$f")
               # GitHub drops non-ASCII release asset names; keep the public
               # filename ASCII while the app inside remains 桃歌.
-              name=$(printf '%s' "$base" | sed 's/^桃歌-/Taoge-/')
+              name=$(printf '%s' "$base" | sed 's/^桃歌-/momo_uta-/')
               cp "$f" "release/$name"
             done
-          (cd release && sha256sum * > "Taoge-${version}-checksums.txt")
+          (cd release && sha256sum * > "momo_uta-${version}-checksums.txt")
 
       - name: Prepare release notes
         shell: bash
