@@ -24,8 +24,8 @@ class TestUpdateCheck(unittest.TestCase):
 
     def test_new_release_is_reported(self):
         payload = {
-            "tag_name": "v1.6.20",
-            "html_url": "https://github.com/KronosOceanus/momo_uta/releases/tag/v1.6.20",
+            "tag_name": "v1.6.21",
+            "html_url": "https://github.com/KronosOceanus/momo_uta/releases/tag/v1.6.21",
             "body": "修复内容\n第二行",
             "published_at": "2026-12-07T00:00:00Z",
         }
@@ -33,13 +33,13 @@ class TestUpdateCheck(unittest.TestCase):
             result = update.check_update(force=True)
         self.assertTrue(result["ok"])
         self.assertTrue(result["has_update"])
-        self.assertEqual((result["current"], result["latest"]), ("1.6.19", "1.6.20"))
+        self.assertEqual((result["current"], result["latest"]), ("1.6.20", "1.6.21"))
         self.assertEqual(result["notes"], "修复内容\n第二行")
 
     def test_same_release_is_current(self):
         payload = {
-            "tag_name": "v1.6.19",
-            "html_url": "https://github.com/KronosOceanus/momo_uta/releases/tag/v1.6.19",
+            "tag_name": "v1.6.20",
+            "html_url": "https://github.com/KronosOceanus/momo_uta/releases/tag/v1.6.20",
             "body": "",
         }
         with patch.object(update.urllib.request, "urlopen", return_value=Response(payload)):
@@ -55,8 +55,8 @@ class TestUpdateCheck(unittest.TestCase):
 
     def test_cached_result_is_reused_without_force(self):
         payload = {
-            "tag_name": "v1.6.20",
-            "html_url": "https://github.com/KronosOceanus/momo_uta/releases/tag/v1.6.20",
+            "tag_name": "v1.6.21",
+            "html_url": "https://github.com/KronosOceanus/momo_uta/releases/tag/v1.6.21",
             "body": "",
         }
         with patch.object(update.urllib.request, "urlopen", return_value=Response(payload)) as request:
