@@ -1,132 +1,174 @@
 # TODO
 
-## 长期
-
-> 长期方向与待评估项。
-> 已完成事项以 git log / tests 为准。
+> 当前版本：v1.6.20
+> 这里只保留未完成事项；已完成事项以 git log、CHANGELOG 和测试为准。
 >
 > 标记：🚧 进行中；⬜ 未做；⏸ 暂缓。
 
-### 待做
+## P0 · 发布门禁
 
-#### 1. 合盖唤醒后的播放时间跳变
+### 1. Release 前必须跑完整测试
 
-- 状态：⏸ 暂缓（以后再做）
-- 现象：播放中合盖再开盖，进度/波形按睡眠时长跳变；实际音频可能正常。
-- 已做防护：`playback/controller.js` 的 freeze/resync、`playback/native-audio.js` 的 stale 状态、播放帧的 0.8s 外推上限。
-- 不足：合盖通常不触发 `visibilitychange` / `focus` / `pageshow`，freeze 不会执行；还需确认 `AVAudioPlayerNode.lastRenderTime` 在 sleep/wake 后是否连续。
+- 状态：⬜ 未做
+- 问题：`release.yml` 在 `v*` tag 上直接构建和发布，只额外跑了一个 Demucs 集成用例，没有跑 `make test`。
+- 风险：打 tag 前忘记本地测试，会把未验证版本直接发出去；CHANGELOG 里的测试数字目前不是 CI 保证。
 - 方向：
-  - 07 ticker 记录墙钟，gap > 2s 时先 `resync`，不绘制旧外推值；
-  - 如 helper 的 sampleTime 也跳，唤醒后按最近可信状态恢复；
-  - 更准确可监听 `NSWorkspace.didWakeNotification`。
-- 验收：播放中合盖 10 秒/10 分钟再开盖，进度不按睡眠时长跳；暂停中合盖保持暂停且时间不变。
-- 补充现象（2026-11-29）：暂停播放，合盖一段时间后开盖，首次状态/播放请求可能报 `helper_timeout`；helper 可能被系统挂起、管道失效或进程重启，需要和“时间跳变”分开排查。
-- 补充验收：暂停中合盖 10 分钟，开盖后第一次播放/seek 不应要求重启 app；若 helper 失效，应自动重建并恢复暂停状态。
+  - 增加独立的 `test` job，运行 `make test`
+  - `build` job 设置 `needs: test`
+  - 测试失败时禁止 build / publish
+  - 保留现有 full Demucs 门禁
+- 验收：故意让一个 Python 或 Node 测试失败，tag workflow 必须在 build 前失败。
 
-#### 2. 输出设备切换后的自动恢复
+## P1 · 结构性风险
 
-- 状态：⏸ 暂缓（最小防御已做）
-- 现状：`status` 已返回 `engine` 状态；`playing && engine=false` 时前端会停止假装播放并提示“音频输出已变化，请重新播放”。
-- 未做：自动重建 AVAudioEngine / 重新 connect / 从当前位置恢复播放。
-- 原因：设备切换不是高频操作，完整重建容易引入新的播放边界问题。
-- 方向：需要时监听 `AVAudioEngine.configurationChangeNotification`，重建 engine 后恢复 current/loop/rate/key。
-- 验收：播放/暂停中插拔耳机、切换 AirPods、切换默认输出，状态与实际输出一致。
-
-#### 3. LRC 表格整表重绘
+### 2. 动态载荷缺少静态契约
 
 - 状态：⬜ 未做
-- 现状：很多编辑动作调用 `renderLrcTable()` 重建整个表格；短歌词无感，长歌词/连续输入时可能有布局开销。
-- 可以做：只更新受影响行，或至少用 `requestAnimationFrame` 合并一帧内的重绘。
-- 注意：这不是 job；是纯前端渲染优化。
-- 优先级：低到中，先用实际长歌词测帧时间再决定。
+- 现状：
+  - HTTP、job、歌词和缓存大量使用 `dict` 传载荷
+  - 没有 TypedDict / dataclass 边界
+  - 没有 mypy / pyright
+  - `src/` 约 129 处 `except Exception`
+  - 约 582 个函数，中位数约 9 行
+- 风险：
+  - 返回字段拼错、可选字段缺失只能靠测试兜住
+  - 宽泛异常捕获掩盖真实失败
+- 方向：
+  - 先给 HTTP 响应、job 快照、歌词行、媒体 probe 结果建立 TypedDict 或 dataclass
+  - 逐步引入 pyright/mypy 的类型检查，不要求一次全仓通过
+  - 把 `except Exception` 收窄到明确边界，保留的必须记录原因
+- 验收：核心边界有类型定义；新增字段不会靠字符串约定维持。
 
-#### 4. 扩展歌词匹配来源
-
-- 状态：🚧 QQ 手动来源代码保留为备用、默认关闭；其他来源待评估
-- 现状：自动与正式手动 rematch 默认只查网易云；QQ 适配器和 `source=qq` 的 `pick` 路径保留备用，页面不提供入口。
-- 目标：继续扩展来源，统一时间轴校验、候选评分、去重和来源标记。
-- 可评估来源：
-  - LRCLIB（开放 LRC 库）
-  - QQ 音乐
-  - Uta-Net 等日文歌词站
-  - 本地/用户导入的 LRC 作为候选
-- 设计方向：
-  - 新增 provider 接口：`search(title, artist)` / `fetch(candidate)`
-  - 统一返回：id、name、artist、duration、source、lrc、tlyric
-  - 统一走 `valid_lrc`（时间轴 + 最少行数）
-  - 候选按来源去重，再统一评分
-  - rematch 列表标记来源，pick 按 source + id 抓正文
-- 注意：
-  - 各站 API/页面稳定性不同，失败要按来源隔离，不能一个来源挂了拖垮全部
-  - 请求频率、超时和版权边界
-  - 翻译缺失时不要伪造
-  - 不改变现有“候选正文只在 pick 时抓”的策略
-- 验收：
-  - 网易云不可用时其他来源仍可返回候选
-  - 多来源重复候选只出现一次
-  - 无时间轴候选仍可进入列表，pick 时明确报错
-  - 自动匹配和手动 pick 使用同一套校验
-
-
-#### 5. 多时间戳粘贴
+### 3. `library.py` 模块级可变状态
 
 - 状态：⬜ 未做
-- 优先级：中
-- 现状：粘贴正则只识别每行第一个时间戳；`[00:10][01:20]副歌` 的第二段时间会留在正文里。
-- 目标：一行多个前导时间戳展开成多行，时间和文本分离正确。
-- 参考：`Downloads/LRC-Editor-main` 的 `LrcPasteParser.java`。
-- 验收：
-  - `[00:10][01:20]副歌` → 两条，时间分别为 10 / 80 秒。
-  - 无时间戳行仍保持 `t=null`。
-  - 展开后仍做时间顺序校验和撤销快照。
+- 现状：
+  - `CACHE` / `BY_UID` / `_SCAN_*` 是模块级全局
+  - 多把锁共同维护
+  - 测试中需要手工 `CACHE.clear()` 重置
+- 风险：这是当前最脆弱的并发状态；未来增加后台任务或并发刷新时容易出错。
+- 方向：
+  - 把状态收进一个明确的 LibraryState 对象
+  - 锁和状态放在同一个 owner 内
+  - 测试使用显式 reset/fixture，不直接改模块全局
+- 验收：并发扫描、刷新、重建和测试重置都有统一入口。
 
-#### 6. LRC 批量编辑增强
+## P2 · 文档与工作区
+
+### 4. 文档开始漂移
 
 - 状态：⬜ 未做
-- 优先级：中
-- 现状：单行打点、整体 offset、普通多选；缺少按时间戳成组和批量时间操作。
-- 目标：
-  - 自动选择相同时间戳的所有行
-  - 自动扩选 N 行
-  - 给选中行批量打当前播放时间
-  - 选中行时间戳统一 ±ms
-- 参考：`Downloads/LRC-Editor-main` 的 `LyricEditorView.java` / `LrcDocument.java`。
-- 注意：批量操作必须走同一个 undo snapshot，不能绕过撤销。
-- 验收：同时间戳多行、多选打点、多选偏移后都能一次撤销。
+- 现状：
+  - `docs/` 有 84 个 Markdown，约 32,383 行
+  - `src/` 约 11,414 行 Python
+  - 文档/Python 比例约 2.84:1
+  - `docs/契约.md` 还标注 v1.6.19，当前已是 v1.6.20
+- 风险：带版本号的文档会持续过期；读者容易把历史审计当现状。
+- 方向：
+  - 只保留无版本的设计文档和 reference
+  - 版本变化沉到 CHANGELOG
+  - 历史审计继续放 `historical/`
+  - 契约只保留稳定不变量，减少版本号出现
+- 验收：新增版本不再要求改多份“当前版本”文档。
 
-## 架构优化（大改）
+### 5. 仓库兼作运行时数据目录
 
-> 这些不是单点优化，而是会碰多个模块的结构调整。
-> 不要求一次完成；每项都应先补等价性测试，再迁移。
+- 状态：⬜ 未做
+- 现状：
+  - `data/` 约 2.4G
+  - 当前 `git status` 挂着 48 个未跟踪 `.nhlrc`
+- 风险：工作区长期不干净，真实改动容易被噪音淹没。
+- 方向：
+  - 开发环境默认数据目录移出仓库
+  - 或明确忽略运行时歌词/缓存，只保留 fixture 和示例
+  - 清理规则写进 `reference/development.md`
+- 验收：日常开发 `git status` 默认只显示代码改动。
 
-### 1. 原生音频事件化实机验证
+## P3 · 代码与本地清理
+
+### 6. 两个巨型函数
+
+- 状态：⬜ 未做
+- 位置：
+  - `src/momo_uta_app/__main__.py` 的 `_run_app`，约 315 行
+  - `src/momo_player/core/importing.py` 的 `import_paths`，约 294 行
+- 风险：这是代码库里最明显的脚本式结构，测试和异常路径都难覆盖。
+- 方向：
+  - 按职责拆成窗口/菜单、桥接 API、任务启动、关闭握手等小函数
+  - 导入按扫描、配对、去重、提交拆阶段
+  - 每拆一步补等价性测试
+- 验收：两个函数都降到可读长度，行为不变。
+
+### 7. 本地 `dist/` 残留和 clean-dist
+
+- 状态：⬜ 未做
+- 现状：
+  - `dist/x86_64/full` 仍是 1.6.10
+  - 旧 full 里还带 `Contents/Frameworks/bin/ffmpeg`
+  - `dist/` 被 gitignore，但会误导本地 `check-release`
+- 方向：
+  - 增加 `make clean-dist`
+  - 清理旧架构、旧版本和 test 产物
+  - 保留当前 arm64 的 thin/full 与原生 helper
+- 验收：clean-dist 后 `dist/` 只包含当前版本和显式保留的本地产物。
+
+## 功能待办
+
+### 8. 合盖唤醒后的播放时间跳变
+
+- 状态：⏸ 暂缓
+- 现象：播放中合盖再开盖，进度/波形按睡眠时长跳变；实际音频可能正常。
+- 已做防护：`playback/controller.js` 的 freeze/resync、`playback/native-audio.js` 的 stale 状态、0.8s 外推上限。
+- 方向：07 ticker 记录墙钟，gap > 2s 时先 resync；需要时监听 `NSWorkspace.didWakeNotification`。
+- 验收：合盖 10 秒/10 分钟再开盖，进度不按睡眠时长跳；暂停中合盖保持暂停。
+
+### 9. 输出设备切换后的自动恢复
+
+- 状态：⏸ 暂缓
+- 现状：`status` 已返回 engine 状态；`playing && engine=false` 会停止假装播放并提示重新播放。
+- 未做：自动重建 AVAudioEngine、重新 connect，并从当前位置恢复。
+- 方向：监听 `AVAudioEngine.configurationChangeNotification`，恢复 current/loop/rate/key。
+- 验收：插拔耳机、切换 AirPods、切换默认输出时，状态与实际输出一致。
+
+### 10. LRC 表格整表重绘
+
+- 状态：⬜ 未做
+- 现状：很多编辑动作调用 `renderLrcTable()` 重建整个表格。
+- 方向：只更新受影响行，或用 `requestAnimationFrame` 合并重绘。
+- 验收：长歌词连续输入无明显布局卡顿。
+
+### 11. 扩展歌词匹配来源
+
+- 状态：🚧 QQ 手动来源保留备用、默认关闭；其他来源待评估
+- 现状：自动与正式手动 rematch 默认只查网易云。
+- 方向：统一 provider 接口、时间轴校验、候选评分和去重；各来源失败隔离。
+- 参考来源：LRCLIB、QQ、Uta-Net、本地 LRC。
+
+### 12. 多时间戳粘贴
+
+- 状态：⬜ 未做
+- 现状：粘贴正则只识别每行第一个时间戳。
+- 目标：`[00:10][01:20]副歌` 展开成两条，时间分别为 10 / 80 秒。
+- 验收：无时间戳行仍保持 `t=null`，展开后仍做顺序校验和撤销快照。
+
+### 13. LRC 批量编辑增强
+
+- 状态：⬜ 未做
+- 目标：同时间戳自动成组、自动扩选 N 行、批量打当前时间、批量 ±ms。
+- 注意：所有批量操作必须走同一个 undo snapshot。
+
+## 平台与分发
+
+### 14. 原生音频事件化实机验证
 
 - 状态：🚧 未完成
-- 优先级：中
-- 范围：
-  - 验证设备切换、合盖唤醒和发行 helper 的实机行为
-- 风险：
-  - 必须覆盖 EOF、重启、事件缺口/迟到、切歌和异步 ended 的顺序
+- 范围：设备切换、合盖唤醒、发行 helper 的实机行为。
+- 风险：需要覆盖 EOF、重启、事件缺口/迟到、切歌和异步 ended 的顺序。
 - [分期方案与一期协议](implementation/原生音频事件化实施方案.md)
 
-### 2. 打包与分发工程
+### 15. Developer ID、公证和正式分发
 
-- 优先级：低到中（看是否对外分发）
-- 现状：
-  - ad-hoc 签名
-  - 未公证
-- 目标：
-  - Developer ID + notarization
-  - 可选 universal2
-  - 正式首启迁移
-- 注意：
-  - 不要和代码重构混在一起
-
-## 原生媒体解码
-
-- 状态：✅ 已随 `v1.6.20` 发布；四份 DMG 已上传，Release 和官网均正常。
-- 发行默认：原生 `momo-media`，`thin` / `full` 都不随包 FFmpeg。
-- `MOMO_MEDIA_BACKEND=auto` 必须显式启用；只在原生返回 `unsupported_format` 且用户通过 `MOMO_FFMPEG` 指定 bundle 外绝对路径时回退一次。其他错误不回退。
-- `MOMO_MEDIA_BACKEND=ffmpeg` 只保留给本地回滚、对照和测试，不是发行默认。
-- 详细实现和证据：[媒体解码 reference](reference/media.md) · [方案 A](implementation/原生媒体解码方案A-2026-12-09.md) · [方案 B](implementation/原生媒体解码方案B-2026-12-09.md) · [发布审计](audits/从1.6.12开始的更新审计-2026-12-11.md)。
-- 仍未验收：Developer ID / 公证 / 外部分发；macOS 12 和 Intel 真机按决定不验证，不宣称兼容。
+- 状态：⬜ 未做
+- 现状：ad-hoc 签名，未公证。
+- 目标：Developer ID + notarization、可选 universal2、正式首启迁移。
+- 注意：不要和代码重构混在一起。
