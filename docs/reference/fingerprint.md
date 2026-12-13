@@ -24,7 +24,7 @@ uid = 音频指纹
 
 ```text
 nhlrc 文件名
-library.BY_UID
+library.resolve(uid)
 歌单成员
 歌词/翻译/offset 的关联键
 前后端歌曲 API
