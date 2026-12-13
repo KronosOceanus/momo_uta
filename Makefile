@@ -1,13 +1,14 @@
 # momo uta · 常用命令
 PY := $(shell [ -x .venv/bin/python ] && echo .venv/bin/python || echo python3)
 
-.PHONY: help test test-python arch arch-python config-check app \
+.PHONY: help test test-python arch arch-python config-check app typecheck-core \
         build-tables build-resource build-holdout build-prose build-lyrics \
         eval-dummy eval eval-real eval-kanji eval-gen eval-test eval-llm \
         ceiling stats tables-check build-stats audit gold-audit audit-patches \
         clean-cache clean-index clean-vocals clean-tmp all api check-release
 
 help:
+	@echo "make typecheck-core # 检查 job 与 media probe 静态契约"
 	@echo "make test            # 完整检查（需要支持 --test 和 --experimental-vm-modules 的 Node.js）"
 	@echo "make test-python     # Python 架构检查与测试"
 	@echo "make app             # 桌面应用（唯一入口）"
@@ -57,6 +58,9 @@ arch: arch-python
 
 arch-python:
 	$(PY) scripts/check_arch.py
+
+typecheck-core:
+	$(PY) -m mypy --config-file pyproject.toml
 
 lint-python:
 	$(PY) -m pyflakes src scripts tests

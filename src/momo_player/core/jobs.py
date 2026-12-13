@@ -12,10 +12,32 @@ from __future__ import annotations
 import threading
 import time
 import uuid
+from collections.abc import Callable
+from typing import Literal, TypedDict, cast
 
 from momo_yomi.config import JOB
 
 from . import diag
+
+
+JobState = Literal["queued", "running", "canceling", "done", "failed", "canceled"]
+
+
+class JobSnapshot(TypedDict):
+    """Public, serializable view of one job; private executor controls are omitted."""
+
+    id: str
+    kind: str
+    key: str
+    state: JobState
+    stage: str
+    error: str | None
+    error_code: str | None
+    result: object | None
+    since: float
+    updated: float
+    committing: bool
+
 
 _lock = threading.RLock()
 _finished = threading.Condition(_lock)
@@ -56,17 +78,17 @@ def _finish_locked(job, *, result=None, error=None):
     return state
 
 
-def _copy(job: dict) -> dict:
-    return {k: v for k, v in job.items() if not k.startswith("_")}
+def _copy(job: dict) -> JobSnapshot:
+    return cast(JobSnapshot, {k: v for k, v in job.items() if not k.startswith("_")})
 
 
-def get(job_id: str) -> dict | None:
+def get(job_id: str) -> JobSnapshot | None:
     with _lock:
         job = _jobs.get(job_id)
         return _copy(job) if job else None
 
 
-def wait(job_id: str, timeout: float, *, committing_ok=False) -> dict | None:
+def wait(job_id: str, timeout: float, *, committing_ok=False) -> JobSnapshot | None:
     """仅供旧同步接口等待同一任务，不创建额外执行器。"""
     with _finished:
         job = _jobs.get(job_id)
@@ -81,8 +103,8 @@ def wait(job_id: str, timeout: float, *, committing_ok=False) -> dict | None:
     return None
 
 
-def start(kind: str, key, runner, cancel=None, max_active=None, *, dedupe=True,
-          block_canceling=False) -> dict:
+def start(kind: str, key, runner: Callable[[], object], cancel=None, max_active=None, *, dedupe=True,
+          block_canceling=False) -> JobSnapshot:
     """默认复用同键活动任务；可选择在同键任务取消完毕前拒绝重试。"""
     job_id = uuid.uuid4().hex
     key = str(key)
@@ -191,14 +213,14 @@ def set_stage(stage: str) -> None:
         job["updated"] = time.time()
 
 
-def active(kind: str | None = None) -> list[dict]:
+def active(kind: str | None = None) -> list[JobSnapshot]:
     with _lock:
         return [_copy(j) for j in _jobs.values()
                 if j["state"] in ("queued", "running", "canceling")
                 and (kind is None or j["kind"] == kind)]
 
 
-def cancel(job_id: str) -> dict | None:
+def cancel(job_id: str) -> JobSnapshot | None:
     with _lock:
         job = _jobs.get(job_id)
         if not job:
@@ -219,7 +241,7 @@ def cancel(job_id: str) -> dict | None:
     return out
 
 
-def cancel_all(kind: str | None = None) -> list[dict]:
+def cancel_all(kind: str | None = None) -> list[JobSnapshot]:
     with _lock:
         ids = [j["id"] for j in _jobs.values()
                if j["state"] in ("queued", "running", "canceling")
@@ -227,7 +249,7 @@ def cancel_all(kind: str | None = None) -> list[dict]:
     return [j for j in (cancel(i) for i in ids) if j]
 
 
-def shutdown(*, grace_s: float = 5.0) -> list[dict]:
+def shutdown(*, grace_s: float = 5.0) -> list[JobSnapshot]:
     """Close admission, cancel safe work, and wait for irreversible commits.
 
     The grace period limits waiting for cancelable workers to clean up. Once

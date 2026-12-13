@@ -9,11 +9,11 @@
 
 ### 2. 动态载荷缺少静态契约
 
-- 状态：⬜ 未做
+- 状态：🚧 进行中（首批 job 快照、media probe 已建立 TypedDict；HTTP、歌词行与异常审计未做）
+- 首批方案与实施记录：[动态载荷静态契约最小实施方案](implementation/动态载荷静态契约最小实施方案-2026-12-13.md)
 - 现状：
-  - HTTP、job、歌词和缓存大量使用 `dict` 传载荷
-  - 没有 TypedDict / dataclass 边界
-  - 没有 mypy / pyright
+  - HTTP、歌词和缓存仍大量使用 `dict`；job 快照与媒体 probe 已有局部类型边界
+  - mypy 已加入 dev extra，并配置 `make typecheck-core`；当前本机因 PyPI wheel 下载超时，尚未运行成功
   - `src/` 约 129 处 `except Exception`
   - 约 582 个函数，中位数约 9 行
 - 风险：
