@@ -13,7 +13,7 @@
 - 首批方案与实施记录：[动态载荷静态契约最小实施方案](implementation/动态载荷静态契约最小实施方案-2026-12-13.md)
 - 现状：
   - HTTP、歌词和缓存仍大量使用 `dict`；job 快照与媒体 probe 已有局部类型边界
-  - mypy 已加入 dev extra，并配置 `make typecheck-core`；当前本机因 PyPI wheel 下载超时，尚未运行成功
+  - job 快照与媒体 probe 的轻量契约测试随 `make test` 运行；本轮不引入第三方静态类型检查器
   - `src/` 约 129 处 `except Exception`
   - 约 582 个函数，中位数约 9 行
 - 风险：
@@ -21,7 +21,7 @@
   - 宽泛异常捕获掩盖真实失败
 - 方向：
   - 先给 HTTP 响应、job 快照、歌词行、媒体 probe 结果建立 TypedDict 或 dataclass
-  - 逐步引入 pyright/mypy 的类型检查，不要求一次全仓通过
+  - 将轻量契约测试随类型边界一同扩展，继续通过 `make test` 验证
   - 把 `except Exception` 收窄到明确边界，保留的必须记录原因
 - 验收：核心边界有类型定义；新增字段不会靠字符串约定维持。
 
