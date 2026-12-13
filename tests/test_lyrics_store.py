@@ -8,7 +8,6 @@ from momo_player.core import library as LIB
 from momo_player.core import lrc_files as LRF
 from momo_player.core.lyrics import audio as AUDIO
 from momo_player.core.lyrics import cache as LC
-from momo_player.core.library import CACHE
 from momo_player.service import song as SONG
 from tests import _rows as H
 
@@ -16,6 +15,11 @@ from tests import _rows as H
 def rows():
     return [{"t": 5.0, "text": "君の名前"}, {"t": 9.0, "text": "呼んでくれた"},
             {"t": 13.0, "text": "また会おう"}]
+
+
+def library_item():
+    entries = LIB.snapshot()
+    return entries[0][1] if entries else None
 
 
 class TestStoreLocation(unittest.TestCase):
@@ -68,12 +72,10 @@ class TestManualReading(unittest.TestCase):
     def _env(self, root):
         audio = root / "歌手 - 曲.mp3"
         audio.touch()
-        CACHE.clear()
         it = {"key": "k1", "uid": LRF.uid_of(audio), "file": str(audio),
               "stem": audio.stem, "orig": "曲", "title": "曲",
               "artist": "歌手", "has_lyric": True, "group": ""}
-        CACHE["0"] = it
-        LIB.BY_UID[it["uid"]] = it
+        LIB.reset_library_state(cache={"0": it})
         return audio
 
     def test_edit_reading_writes_store(self):
@@ -125,7 +127,7 @@ class TestManualReading(unittest.TestCase):
                 H.save(LRF, audio, rows(), {})
                 uid = LRF.uid_of(audio)
                 SONG.song_payload(uid)
-                H.save_lyrics(SONG, LRF, CACHE["0"], rows(), "align")
+                H.save_lyrics(SONG, LRF, library_item(), rows(), "align")
                 before = H.load(LRF, audio, uid)
                 lines = [{"t": 5.0, "text": "君の名前", "trans": "",
                           "lid": before["line_ids"][0],
@@ -137,7 +139,7 @@ class TestManualReading(unittest.TestCase):
                          {"t": None, "text": "", "trans": ""},
                          {"t": 9.0, "text": "呼んでくれた", "trans": ""},
                          {"t": 13.0, "text": "また会おう", "trans": ""}]
-                res = H.save_lyrics(SONG, LRF, CACHE["0"], lines, "align")
+                res = H.save_lyrics(SONG, LRF, library_item(), lines, "align")
                 self.assertTrue(res.get("ok"), res)
                 doc = SVC_LRC.lrc_action({"action": "load", "uid": uid})
                 self.assertEqual([x["text"] for x in doc["rows"]],
@@ -161,7 +163,7 @@ class TestManualReading(unittest.TestCase):
                 H.save(LRF, audio, rows(), {})
                 uid = LRF.uid_of(audio)
                 SONG.song_payload(uid)
-                H.save_lyrics(SONG, LRF, CACHE["0"], rows(), "align")
+                H.save_lyrics(SONG, LRF, library_item(), rows(), "align")
                 SONG.edit_line_action({"uid": uid, "line": 0, "start": 0,
                                        "reading": "きみだ"})
                 before = LRF.load_rows(audio, uid)
@@ -184,7 +186,7 @@ class TestManualReading(unittest.TestCase):
                  patch.object(AUDIO, "audio_duration", return_value=60):
                 first = [{"t": 5.0, "text": "君", "trans": "you"},
                          {"t": 9.0, "text": "花", "trans": "flower"}]
-                self.assertTrue(H.save_lyrics(SONG, LRF, CACHE["0"], first, "align")["ok"])
+                self.assertTrue(H.save_lyrics(SONG, LRF, library_item(), first, "align")["ok"])
                 uid = LRF.uid_of(audio)
                 self.assertEqual(H.load(LRF, audio, uid)["translations"],
                                  {0: "you", 1: "flower"})
@@ -192,7 +194,7 @@ class TestManualReading(unittest.TestCase):
                           {"t": 4.5, "text": "空", "trans": ""},
                           {"t": 5.0, "text": "君", "trans": "you"},
                           {"t": 9.0, "text": "花", "trans": "flower"}]
-                self.assertTrue(H.save_lyrics(SONG, LRF, CACHE["0"], second, "align")["ok"])
+                self.assertTrue(H.save_lyrics(SONG, LRF, library_item(), second, "align")["ok"])
                 self.assertEqual(H.load(LRF, audio, uid)["translations"],
                                  {0: "sky", 2: "you", 3: "flower"})
 
@@ -207,7 +209,7 @@ class TestManualReading(unittest.TestCase):
                 lines = [{"t": 1.0, "text": "君", "trans": "you"},
                          {"t": 2.0, "text": "", "trans": ""},
                          {"t": 3.0, "text": "花", "trans": "flower"}]
-                self.assertTrue(H.save_lyrics(SONG, LRF, CACHE["0"], lines, "align")["ok"])
+                self.assertTrue(H.save_lyrics(SONG, LRF, library_item(), lines, "align")["ok"])
                 uid = LRF.uid_of(audio)
                 doc = SVC_LRC.lrc_action({"action": "load", "uid": uid})
                 self.assertEqual([(x["text"], x.get("trans", "")) for x in doc["rows"]],
@@ -241,7 +243,7 @@ class TestManualReading(unittest.TestCase):
                  patch.object(LC, "CACHE", root / "cache"), \
                  patch.object(AUDIO, "audio_duration", return_value=60):
                 lines = [{"t": 5.0, "text": "君", "trans": "you"}]
-                self.assertTrue(H.save_lyrics(SONG, LRF, CACHE["0"], lines, "align",
+                self.assertTrue(H.save_lyrics(SONG, LRF, library_item(), lines, "align",
                                                  trans_lang="en")["ok"])
                 uid = LRF.uid_of(audio)
                 self.assertEqual(H.load(LRF, audio, uid)["trans_lang"], "en")
@@ -297,12 +299,10 @@ class TestSaveAlignment(unittest.TestCase):
             root = Path(tmp)
             audio = root / "歌手 - 曲.mp3"
             audio.touch()
-            CACHE.clear()
             it = {"key": "k2", "uid": LRF.uid_of(audio), "file": str(audio),
               "stem": audio.stem, "orig": "曲", "title": "曲",
               "artist": "歌手", "has_lyric": True, "group": ""}
-            CACHE["0"] = it
-            LIB.BY_UID[it["uid"]] = it
+            LIB.reset_library_state(cache={"0": it})
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
                  patch.object(AUDIO, "audio_duration", return_value=60):
@@ -358,12 +358,10 @@ class TestSharedLyricsSource(unittest.TestCase):
             root = Path(tmp)
             audio = root / "歌手 - 曲.mp3"
             audio.touch()
-            CACHE.clear()
             it = {"key": "k", "uid": LRF.uid_of(audio), "file": str(audio),
                   "stem": audio.stem, "orig": "曲", "title": "曲",
                   "artist": "歌手", "has_lyric": False, "group": ""}
-            CACHE["0"] = it
-            LIB.BY_UID[it["uid"]] = it
+            LIB.reset_library_state(cache={"0": it})
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
                  patch.object(AUDIO, "audio_duration", return_value=60):
@@ -374,7 +372,7 @@ class TestSharedLyricsSource(unittest.TestCase):
             self.assertEqual(len(payload["lines"]), 3)
             # The fixture writes the document directly, without a library refresh.
             # A song read projects those rows without updating the published index.
-            self.assertFalse(CACHE["0"]["has_lyric"])
+            self.assertFalse(library_item()["has_lyric"])
             self.assertFalse(lrc["pending"])
             self.assertEqual([x["text"] for x in lrc["rows"] if x.get("kind") == "lyric"],
                              [x["text"] for x in rows()])

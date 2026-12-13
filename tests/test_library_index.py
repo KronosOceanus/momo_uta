@@ -8,22 +8,20 @@ from momo_player.core import fingerprint as FP
 from momo_player.core import library as LIB
 from momo_player.core import lrc_files as LRF
 from momo_player.core import library_index as LI
-from momo_player.core.library import CACHE
+from tests._library_state import cache_snapshot
 
 
 class TestLibraryIndex(unittest.TestCase):
     def setUp(self):
-        self.old = dict(CACHE)
-        self.old_missing = list(LIB.LAST_MISSING)
-        CACHE.clear()
+        self.old = cache_snapshot()
+        self.old_missing = LIB.missing_snapshot()
+        LIB.reset_library_state()
         self.old_lyrics = LRF.LYRICS
         self._lyr_tmp = tempfile.TemporaryDirectory()
         LRF.LYRICS = Path(self._lyr_tmp.name) / "lyrics"
 
     def tearDown(self):
-        CACHE.clear()
-        CACHE.update(self.old)
-        LIB.LAST_MISSING = self.old_missing
+        LIB.reset_library_state(cache=self.old, last_missing=self.old_missing)
         LRF.LYRICS = self.old_lyrics
         self._lyr_tmp.cleanup()
 

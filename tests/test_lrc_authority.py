@@ -12,7 +12,6 @@ from momo_player.core.lyrics import audio as AUDIO
 from momo_player.core.lyrics import automatic
 from momo_player.core.lyrics.sources import netease
 from momo_player.core.lyrics import cache as LC
-from momo_player.core.library import CACHE
 from momo_player.service import lyrics as LYRICS
 from momo_player.service import song as SONG
 from tests import _rows as H
@@ -36,8 +35,7 @@ class TestAuthority(unittest.TestCase):
         it = {"key": "k", "uid": LRF.uid_of(audio), "file": str(audio),
               "stem": audio.stem, "orig": "曲", "title": "曲", "artist": "歌手",
               "has_lyric": True, "group": ""}
-        CACHE.clear(); CACHE["0"] = it
-        LIB.BY_UID.clear(); LIB.BY_UID[it["uid"]] = it
+        LIB.reset_library_state(cache={"0": it})
         return audio, it
 
     def test_opening_cached_lyrics_does_not_write_nhlrc(self):
@@ -207,7 +205,6 @@ class TestSnapshotsAndPickVersion(unittest.TestCase):
         from momo_player.core import lrc_files as LRF
         from momo_player.core.lyrics import cache as LC
         from momo_player.core import library as LIB
-        from momo_player.core.library import CACHE
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -217,7 +214,7 @@ class TestSnapshotsAndPickVersion(unittest.TestCase):
             item = {"key": "k", "uid": uid, "file": str(audio),
                     "stem": "曲", "orig": "曲", "title": "曲", "artist": "歌手",
                     "has_lyric": True, "group": ""}
-            CACHE.clear(); CACHE["0"] = item; LIB.BY_UID[uid] = item
+            LIB.reset_library_state(cache={"0": item})
             text = "[00:01.00]君\n[00:02.00]花\n[00:03.00]空\n"
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"):

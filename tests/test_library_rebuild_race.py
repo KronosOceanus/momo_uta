@@ -16,8 +16,8 @@ class TestRebuildRace(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.music = self.root / "music"
         self.music.mkdir()
-        self.enterContext(patch.multiple(LIB, CACHE={}, BY_UID={}, LAST_MISSING=[],
-                                         IMPORTS=self.root / "imports.json"))
+        LIB.reset_library_state()
+        self.enterContext(patch.object(LIB, "IMPORTS", self.root / "imports.json"))
         self.enterContext(patch.object(LIB, "music_dirs", return_value=[self.music]))
         self.enterContext(patch.multiple(LIB.LI, INDEX=self.root / "library.json",
                                          _data=None, _dirty=False))
@@ -79,7 +79,7 @@ class TestRebuildRace(unittest.TestCase):
         self.assertEqual([item["file"] for _, item in LIB.snapshot()], [str(base), str(imported)])
         self.assertEqual(LIB.resolve(imported_uid)["file"], str(imported))
         self.assertIsNone(LIB.resolve(stale["uid"]))
-        self.assertEqual(LIB.LAST_MISSING, [])
+        self.assertEqual(LIB.missing_snapshot(), [])
         self.assertEqual(LIB.LI.meta()["last_missing"], [])
         self.assert_index_uid(imported, imported_uid)
         self.assertNotIn(stale["uid"], LIB.LI.paths_by_uid())
@@ -129,8 +129,8 @@ class TestRebuildRace(unittest.TestCase):
         result = self.rebuild_with_interleave(refresh_paths)
 
         self.assertEqual(result, {"ok": True, "library": 1, "missing": 2, "recovered": 0})
-        self.assertEqual(LIB.LAST_MISSING, sorted([old["uid"], gone["uid"]]))
-        self.assertEqual(LIB.LI.meta()["last_missing"], LIB.LAST_MISSING)
+        self.assertEqual(LIB.missing_snapshot(), sorted([old["uid"], gone["uid"]]))
+        self.assertEqual(LIB.LI.meta()["last_missing"], LIB.missing_snapshot())
         self.assertIsNone(LIB.resolve(old["uid"]))
         self.assertIsNone(LIB.resolve(gone["uid"]))
         self.assertEqual(LIB.resolve(refreshed_uid)["file"], str(replaced))

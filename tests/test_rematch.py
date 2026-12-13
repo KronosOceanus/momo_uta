@@ -14,7 +14,6 @@ from momo_player.core.lyrics import audio as AUDIO
 from momo_player.core.lyrics.sources import netease
 from momo_player.core.lyrics.types import Candidate
 from momo_player.core.lyrics import cache as LC
-from momo_player.core.library import CACHE
 from momo_player.service import lyrics as LYRICS
 from momo_player.service.song import song_payload
 from tests import _rows as H
@@ -46,7 +45,7 @@ class TestRematch(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             audio = Path(tmp) / "歌手 - 曲.mp3"
             audio.touch()
-            it = item(audio); CACHE.clear(); CACHE["0"] = it; LIB.BY_UID[it["uid"]] = it
+            it = item(audio); LIB.reset_library_state(cache={"0": it})
             with patch.object(netease, "search_candidate_records", return_value=[]), \
                  patch.object(automatic, "get_lrc", return_value={"id": 999, "lrc": "[00:01.00]旧"}):
                 d = LYRICS.rematch(it["uid"], 60)
@@ -56,7 +55,7 @@ class TestRematch(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             audio = Path(tmp) / "歌手 - 曲.mp3"
             audio.touch()
-            it = item(audio); CACHE.clear(); CACHE["0"] = it; LIB.BY_UID[it["uid"]] = it
+            it = item(audio); LIB.reset_library_state(cache={"0": it})
             cand = Candidate("netease", 999, "曲", ("歌手",), 60.0)
             root = Path(tmp)
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
@@ -149,7 +148,7 @@ class TestRematch(unittest.TestCase):
             root = Path(tmp)
             audio = root / "歌手 - 曲.mp3"
             audio.touch()
-            it = item(audio); CACHE.clear(); CACHE["0"] = it; LIB.BY_UID[it["uid"]] = it
+            it = item(audio); LIB.reset_library_state(cache={"0": it})
             new = "[00:05.00]新しい歌詞\n[00:09.00]二行目\n[00:13.00]三行目\n"
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
@@ -175,7 +174,7 @@ class TestRematch(unittest.TestCase):
             root = Path(tmp)
             audio = root / "歌手 - 曲.mp3"
             audio.touch()
-            it = item(audio); CACHE.clear(); CACHE["0"] = it; LIB.BY_UID[it["uid"]] = it
+            it = item(audio); LIB.reset_library_state(cache={"0": it})
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
                  patch.object(LC, "CACHE", root / "cache"), \
                  patch.object(AUDIO, "audio_duration", return_value=60), \

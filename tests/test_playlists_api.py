@@ -11,7 +11,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from momo_player.core import playlists as PL   # noqa: E402
 from momo_player.core import library as LIB       # noqa: E402
-from momo_player.core.library import CACHE        # noqa: E402
 from momo_player.http import routes as ROUTES      # noqa: E402
 from momo_player.http.server import make_server   # noqa: E402
 
@@ -29,10 +28,9 @@ class TestPlaylistsApi(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls._orig_file = PL.FILE
         PL.set_file(Path(cls.tmp.name) / "playlists.json")
-        CACHE.clear()
-        CACHE.update({str(i): fake_item(f"u{i}", f"曲{i}") for i in range(3)})
+        LIB.reset_library_state(cache={str(i): fake_item(f"u{i}", f"曲{i}") for i in range(3)})
         cls._orig_scan = LIB.scan_library
-        LIB.scan_library = lambda *a, **k: list(CACHE.values())
+        LIB.scan_library = lambda *a, **k: [entry for _, entry in LIB.snapshot()]
         cls.srv = make_server(0)
         cls.port = cls.srv.server_address[1]
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
@@ -122,18 +120,17 @@ class TestImportToList(unittest.TestCase):
         from momo_player.core import fingerprint as FP
         from momo_player.core import importing as IMP
         from momo_player.core import library as LIB
-        from momo_player.core.library import CACHE, BY_UID
         from momo_player.service import playlist as SVC
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             audio = root / "歌手 - 曲.mp3"
             audio.touch()
-            CACHE.clear(); BY_UID.clear()
-            CACHE["0"] = {"key": "k", "uid": "fp1", "file": str(audio),
-                          "stem": audio.stem, "orig": "曲", "title": "曲",
-                          "artist": "歌手", "has_lyric": False, "group": ""}
-            BY_UID["fp1"] = CACHE["0"]
+            LIB.reset_library_state(cache={"0": {
+                "key": "k", "uid": "fp1", "file": str(audio),
+                "stem": audio.stem, "orig": "曲", "title": "曲",
+                "artist": "歌手", "has_lyric": False, "group": "",
+            }})
             old = PL.FILE
             PL.set_file(root / "playlists.json")
             try:
@@ -160,10 +157,9 @@ class TestUnknownUid(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from momo_player.core import library as LIB
-        from momo_player.core.library import CACHE
         from momo_player.service import playlist as SVC
         with tempfile.TemporaryDirectory() as tmp:
-            CACHE.clear(); LIB.BY_UID.clear()
+            LIB.reset_library_state()
             old = PL.FILE
             PL.set_file(Path(tmp) / "playlists.json")
             try:
@@ -181,18 +177,16 @@ class TestMatchAction(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
         from momo_player.core import library as LIB
-        from momo_player.core.library import CACHE
         from momo_player.service import playlist as SVC
         from momo_player.service import lyrics as LYRICS
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            CACHE.clear()
-            it = {"key": "k", "uid": "fp1", "file": str(root / "a.mp3"),
-                  "stem": "歌手 - 曲", "orig": "曲", "title": "曲",
-                  "artist": "歌手", "has_lyric": False, "group": ""}
-            CACHE["0"] = it
-            LIB.BY_UID["fp1"] = it
+            LIB.reset_library_state(cache={"0": {
+                "key": "k", "uid": "fp1", "file": str(root / "a.mp3"),
+                "stem": "歌手 - 曲", "orig": "曲", "title": "曲",
+                "artist": "歌手", "has_lyric": False, "group": "",
+            }})
             old = PL.FILE
             PL.set_file(root / "playlists.json")
             try:

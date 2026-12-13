@@ -79,15 +79,13 @@ class TestLibrary(unittest.TestCase):
             rows = [r for r in LIB.scan_library(self.dir) if r["stem"].endswith("曲A")]
         self.assertTrue(rows)
         self.assertTrue(rows[0]["has_lyric"])
-        old = dict(LIB.CACHE)
-        LIB.CACHE.clear()
+        old = {idx: entry for idx, entry in LIB.snapshot()}
+        LIB.reset_library_state(cache={"0": rows[0]})
         try:
-            LIB.CACHE["0"] = dict(rows[0])
             LIB.refresh(rows[0]["uid"])
-            self.assertTrue(LIB.CACHE["0"]["has_lyric"])
+            self.assertTrue(LIB.snapshot()[0][1]["has_lyric"])
         finally:
-            LIB.CACHE.clear()
-            LIB.CACHE.update(old)
+            LIB.reset_library_state(cache=old)
 
     def test_cache_only_entry_after_index_has_lyric(self):
         """索引命中 rec 时也必须按 title, artist 查缓存，不能只看 nhlrc。"""

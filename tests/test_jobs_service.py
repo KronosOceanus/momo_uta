@@ -8,7 +8,6 @@ from momo_player.core import jobs as JOBS
 from momo_player.core import library as LIB
 from momo_player.core import vocals as VOC
 from momo_player.core.lyrics import http as LYRIC_HTTP
-from momo_player.core.library import CACHE
 from momo_player.service import jobs as SJ
 from momo_player.service import lyrics as LYRICS
 
@@ -25,15 +24,15 @@ def wait(job_id, timeout=3):
 
 class TestJobService(unittest.TestCase):
     def setUp(self):
-        self.old = dict(CACHE)
-        CACHE.clear()
-        CACHE["0"] = {"uid": "u-test", "file": "/tmp/x.mp3", "title": "x",
-                      "artist": "a", "key": "k", "has_lyric": False}
-        LIB.BY_UID["u-test"] = CACHE["0"]
+        self.old = {idx: item for idx, item in LIB.snapshot()}
+        self.old_missing = LIB.missing_snapshot()
+        LIB.reset_library_state(cache={"0": {
+            "uid": "u-test", "file": "/tmp/x.mp3", "title": "x",
+            "artist": "a", "key": "k", "has_lyric": False,
+        }})
 
     def tearDown(self):
-        CACHE.clear()
-        CACHE.update(self.old)
+        LIB.reset_library_state(cache=self.old, last_missing=self.old_missing)
 
     def test_match_job(self):
         with patch.object(LYRICS, "lazy_match", return_value="ok") as lazy:
@@ -205,15 +204,15 @@ class TestJobService(unittest.TestCase):
             self.assertEqual(status.call_count, 2)
 
     def test_rebuild_job(self):
-        old_missing = LIB.LAST_MISSING
-        LIB.LAST_MISSING = ["u-test"]
+        old_missing = list(LIB.missing_snapshot())
+        LIB.reset_library_state(last_missing=["u-test"])
         try:
             with patch.object(LIB, "rebuild_library", return_value={"ok": True, "recovered": 1}):
                 job = SJ.start("rebuild")
                 done = wait(job["id"])
             self.assertEqual(done["result"]["recovered"], 1)
         finally:
-            LIB.LAST_MISSING = old_missing
+            LIB.reset_library_state(last_missing=old_missing)
 
     def test_unknown_kind(self):
         with self.assertRaises(ValueError):
@@ -228,12 +227,13 @@ class TestVocalsBusy(unittest.TestCase):
     def test_vocals_over_limit_is_busy(self):
         from momo_player.core import jobs as J
         old = J._jobs.copy()
-        old_cache = dict(CACHE)
+        old_cache = {idx: item for idx, item in LIB.snapshot()}
+        old_missing = LIB.missing_snapshot()
         try:
-            CACHE.clear()
-            CACHE["0"] = {"uid": "u-test", "file": "/tmp/x.mp3", "title": "x",
-                          "artist": "a", "key": "k", "has_lyric": False}
-            LIB.BY_UID["u-test"] = CACHE["0"]
+            LIB.reset_library_state(cache={"0": {
+                "uid": "u-test", "file": "/tmp/x.mp3", "title": "x",
+                "artist": "a", "key": "k", "has_lyric": False,
+            }})
             J._jobs.update({
                 "a": {"id": "a", "kind": "vocals", "key": "a", "state": "queued"},
                 "b": {"id": "b", "kind": "vocals", "key": "b", "state": "canceling"},
@@ -243,18 +243,19 @@ class TestVocalsBusy(unittest.TestCase):
                     SJ.start("vocals", "u-test")
         finally:
             J._jobs.clear(); J._jobs.update(old)
-            CACHE.clear(); CACHE.update(old_cache)
+            LIB.reset_library_state(cache=old_cache, last_missing=old_missing)
 
 class TestMatchBusy(unittest.TestCase):
     def test_match_over_limit_is_busy(self):
         from momo_player.core import jobs as J
         old = J._jobs.copy()
-        old_cache = dict(CACHE)
+        old_cache = {idx: item for idx, item in LIB.snapshot()}
+        old_missing = LIB.missing_snapshot()
         try:
-            CACHE.clear()
-            CACHE["0"] = {"uid": "u-test", "file": "/tmp/x.mp3", "title": "x",
-                          "artist": "a", "key": "k", "has_lyric": False}
-            LIB.BY_UID["u-test"] = CACHE["0"]
+            LIB.reset_library_state(cache={"0": {
+                "uid": "u-test", "file": "/tmp/x.mp3", "title": "x",
+                "artist": "a", "key": "k", "has_lyric": False,
+            }})
             for i in range(4):
                 J._jobs[f"m{i}"] = {"id": f"m{i}", "kind": "match",
                                     "key": f"k{i}", "state": "running"}
@@ -263,4 +264,4 @@ class TestMatchBusy(unittest.TestCase):
                     SJ.start("match", "u-test")
         finally:
             J._jobs.clear(); J._jobs.update(old)
-            CACHE.clear(); CACHE.update(old_cache)
+            LIB.reset_library_state(cache=old_cache, last_missing=old_missing)

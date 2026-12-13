@@ -8,6 +8,7 @@ import threading
 import json
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from momo_yomi.config import LB, LY as LY_CFG
@@ -24,9 +25,24 @@ from .lyrics import automatic, document, normalize
 
 MUSIC = Path.home() / "Music" / "网易云音乐"
 IMPORTS = ROOT / "data" / "curated" / "imports.json"     # 导入的音频路径（不在 music_dirs 里也能列）
-CACHE: dict = {}          # idx(str) -> 歌曲条目（列表顺序）
-BY_UID: dict = {}         # uid -> 歌曲条目（唯一歌曲身份）
-LAST_MISSING: list[str] = []   # 最近一次加载未解析到的歌单 uid
+
+
+@dataclass
+class LibraryState:
+    """Owner for the live library indexes and scan coordination state."""
+
+    cache: dict[str, dict] = field(default_factory=dict)
+    by_uid: dict[str, dict] = field(default_factory=dict)
+    last_missing: list[str] = field(default_factory=list)
+    lock: threading.RLock = field(default_factory=threading.RLock)
+    scan_lock: threading.Lock = field(default_factory=threading.Lock)
+    scan_changes: dict[str, tuple[dict | None, bool]] | None = None
+    scan_match_status: dict[str, str] = field(default_factory=dict)
+
+
+_STATE = LibraryState()
+_UNSET = object()
+
 
 def music_dirs() -> list[Path]:
     from momo_yomi.config import PL
@@ -82,78 +98,71 @@ def save_import(audio: str, title: str, artist: str) -> None:
         FS.atomic_write_json(IMPORTS, rows, indent=1)
 
 
-_LOCK = threading.RLock()
-_SCAN_LOCK = threading.Lock()
-_SCAN_CHANGES: dict[str, tuple[dict | None, bool]] | None = None
-_SCAN_MATCH_STATUS: dict[str, str] = {}
-
-
 @contextmanager
 def _scan_journal(checkpoint):
-    """全量扫描串行；扫描期间只用 _LOCK 记录增量更新，不锁住遍历。"""
-    global _SCAN_CHANGES
+    """全量扫描串行；扫描期间只用状态锁记录增量更新，不锁住遍历。"""
     changes: dict[str, tuple[dict | None, bool]] = {}
     if checkpoint is None:
-        _SCAN_LOCK.acquire()
+        _STATE.scan_lock.acquire()
     else:
-        while not _SCAN_LOCK.acquire(timeout=0.1):
+        while not _STATE.scan_lock.acquire(timeout=0.1):
             checkpoint()
     try:
-        with _LOCK:
-            _SCAN_CHANGES = changes
-            _SCAN_MATCH_STATUS.clear()
+        with _STATE.lock:
+            _STATE.scan_changes = changes
+            _STATE.scan_match_status.clear()
         try:
             yield changes
         finally:
-            with _LOCK:
-                _SCAN_CHANGES = None
-                _SCAN_MATCH_STATUS.clear()
+            with _STATE.lock:
+                _STATE.scan_changes = None
+                _STATE.scan_match_status.clear()
     finally:
-        _SCAN_LOCK.release()
+        _STATE.scan_lock.release()
 
 
 def _note_scan_change(path: str, entry: dict | None, *, replace: bool = True) -> None:
-    # 调用者持有 _LOCK。None 表示已删除，不能被旧扫描结果恢复。
-    if _SCAN_CHANGES is not None:
+    # 调用者持有状态锁。None 表示已删除，不能被旧扫描结果恢复。
+    if _STATE.scan_changes is not None:
         if replace:
-            _SCAN_CHANGES[path] = (entry, True)
+            _STATE.scan_changes[path] = (entry, True)
         else:
-            _SCAN_CHANGES.setdefault(path, (entry, False))
+            _STATE.scan_changes.setdefault(path, (entry, False))
 
 
 def _publish(entries: list[dict]) -> None:
     """一次性发布新曲库：不先清空 CACHE，uid 索引同步更新。"""
     new = {str(i): e for i, e in enumerate(entries)}
     by_uid = {str(e["uid"]): e for e in entries if e.get("uid")}
-    with _LOCK:
-        old = set(CACHE)
-        CACHE.update(new)
+    with _STATE.lock:
+        old = set(_STATE.cache)
+        _STATE.cache.update(new)
         for k in old - set(new):
-            CACHE.pop(k, None)
-        BY_UID.clear()
-        BY_UID.update(by_uid)
+            _STATE.cache.pop(k, None)
+        _STATE.by_uid.clear()
+        _STATE.by_uid.update(by_uid)
 
 
 def resolve(uid) -> dict | None:
     """按 uid 返回条目快照，不暴露曲库持有的可变对象。"""
     if uid is None:
         return None
-    with _LOCK:
-        entry = BY_UID.get(str(uid))
+    with _STATE.lock:
+        entry = _STATE.by_uid.get(str(uid))
         return dict(entry) if entry is not None else None
 
 
 def set_match_status(uid: str, status: str) -> None:
     """在曲库锁下更新当前条目的匹配状态，包括同 uid 的副本。"""
     uid = str(uid)
-    with _LOCK:
-        entry = BY_UID.get(uid)
+    with _STATE.lock:
+        entry = _STATE.by_uid.get(uid)
         if entry is None:
             return
-        if _SCAN_CHANGES is not None:
-            _SCAN_MATCH_STATUS[uid] = status
+        if _STATE.scan_changes is not None:
+            _STATE.scan_match_status[uid] = status
         entry["match_status"] = status
-        for item in CACHE.values():
+        for item in _STATE.cache.values():
             if item is not entry and str(item.get("uid")) == uid:
                 item["match_status"] = status
 
@@ -163,21 +172,83 @@ def idx_for(uid) -> str | None:
     if uid is None:
         return None
     uid = str(uid)
-    with _LOCK:
-        target = BY_UID.get(uid)
+    with _STATE.lock:
+        target = _STATE.by_uid.get(uid)
         if target is not None:
-            for k, v in CACHE.items():
+            for k, v in _STATE.cache.items():
                 if v is target:
                     return k
-        for k, v in CACHE.items():
+        for k, v in _STATE.cache.items():
             if str(v.get("uid")) == uid:
                 return k
     return None
 
 
 def snapshot() -> list[tuple[str, dict]]:
-    with _LOCK:
-        return [(idx, dict(entry)) for idx, entry in CACHE.items()]
+    with _STATE.lock:
+        return [(idx, dict(entry)) for idx, entry in _STATE.cache.items()]
+
+
+def missing_snapshot() -> list[str]:
+    """返回最近一次缺失 UID 列表的独立快照。"""
+    with _STATE.lock:
+        return list(_STATE.last_missing)
+
+
+def reset_library_state(*, cache=_UNSET, by_uid=_UNSET, last_missing=_UNSET) -> None:
+    """测试入口：串行化重置状态；无参时清空全部，可按需布置指定字段。"""
+    reset_all = cache is by_uid is last_missing is _UNSET
+    copies: dict[int, dict] = {}
+    new_cache = None
+    if cache is not _UNSET:
+        new_cache = {}
+        for key, value in (cache or {}).items():
+            copied = dict(value)
+            new_cache[str(key)] = copied
+            copies[id(value)] = copied
+    new_by_uid = None
+    if by_uid is not _UNSET and by_uid is not None:
+        cache_by_uid_file = {
+            (str(value.get("uid")), str(value.get("file"))): value
+            for value in (new_cache or {}).values() if value.get("uid")
+        }
+        new_by_uid = {}
+        for key, value in by_uid.items():
+            linked = copies.get(id(value))
+            if linked is None:
+                linked = cache_by_uid_file.get(
+                    (str(value.get("uid")), str(value.get("file"))))
+            new_by_uid[str(key)] = linked if linked is not None else dict(value)
+    new_missing = None if last_missing is _UNSET else list(last_missing or [])
+    # Keep the same order as a scan: serialize first, then lock mutable state.
+    with _STATE.scan_lock:
+        with _STATE.lock:
+            if reset_all:
+                _STATE.cache.clear()
+                _STATE.by_uid.clear()
+                _STATE.last_missing.clear()
+            else:
+                if new_cache is not None:
+                    _STATE.cache.clear()
+                    _STATE.cache.update(new_cache)
+                if by_uid is not _UNSET:
+                    if new_by_uid is None:
+                        _STATE.by_uid.clear()
+                        _STATE.by_uid.update({
+                            str(v["uid"]): v for v in _STATE.cache.values() if v.get("uid")
+                        })
+                    else:
+                        _STATE.by_uid.clear()
+                        _STATE.by_uid.update(new_by_uid)
+                elif new_cache is not None:
+                    _STATE.by_uid.clear()
+                    _STATE.by_uid.update({
+                        str(v["uid"]): v for v in _STATE.cache.values() if v.get("uid")
+                    })
+                if new_missing is not None:
+                    _STATE.last_missing[:] = new_missing
+            _STATE.scan_changes = None
+            _STATE.scan_match_status.clear()
 
 
 def _resolve_uid(uid: str) -> tuple[Path, str] | None:
@@ -206,13 +277,12 @@ def refresh(uid: str | None = None, *, force_fp: bool = False,
 
     保存歌词时用 flush=False：只更新内存，退出/扫描时统一落盘。
     """
-    global LAST_MISSING
     if uid is None:
         return _rescan()
-    with _LOCK:
+    with _STATE.lock:
         lost: set[str] = set()
         stored = LRC.store_index({str(uid)})
-        for k, v in list(CACHE.items()):
+        for k, v in list(_STATE.cache.items()):
             if str(v.get("uid")) == str(uid):
                 e = _entry(Path(v["file"]), v.get("group", ""), stored=stored,
                            force_fp=force_fp)
@@ -220,68 +290,68 @@ def refresh(uid: str | None = None, *, force_fp: bool = False,
                 _note_scan_change(v["file"], e)
                 if e:
                     new_uid = str(e["uid"])
-                    CACHE[k] = e
+                    _STATE.cache[k] = e
                     if old_uid:
-                        BY_UID.pop(old_uid, None)
+                        _STATE.by_uid.pop(old_uid, None)
                         remaining = _live_copy(old_uid, exclude=v["file"])
                         if remaining:
-                            BY_UID[old_uid] = remaining
+                            _STATE.by_uid[old_uid] = remaining
                         elif old_uid != new_uid:
                             lost.add(old_uid)
-                    BY_UID[new_uid] = e
+                    _STATE.by_uid[new_uid] = e
                 else:
                     # 文件已经不在：删掉内存条目，避免库列表显示幽灵歌。
-                    CACHE.pop(k, None)
+                    _STATE.cache.pop(k, None)
                     if old_uid:
-                        BY_UID.pop(old_uid, None)
+                        _STATE.by_uid.pop(old_uid, None)
                         remaining = _live_copy(old_uid, exclude=v["file"])
                         if remaining:
-                            BY_UID[old_uid] = remaining
+                            _STATE.by_uid[old_uid] = remaining
                         else:
                             lost.add(old_uid)
                     LI.prune_paths([v["file"]])
                     FP.prune_paths([v["file"]])
                 if lost:
-                    LAST_MISSING = sorted(set(LAST_MISSING) | lost)
+                    _STATE.last_missing[:] = sorted(set(_STATE.last_missing) | lost)
                 if flush:
                     LI.flush()
                     FP.flush()
-                return len(CACHE)
+                return len(_STATE.cache)
         found = _resolve_uid(str(uid))
         if found:
             p, group = found
             e = _entry(p, group, stored=stored, force_fp=force_fp)
             _note_scan_change(str(p), e)
             if e:
-                nums = [int(k) for k in CACHE if str(k).isdigit()]
-                CACHE[str(max(nums) + 1 if nums else 0)] = e
+                nums = [int(k) for k in _STATE.cache if str(k).isdigit()]
+                _STATE.cache[str(max(nums) + 1 if nums else 0)] = e
                 old_uid = str(uid)
                 new_uid = str(e["uid"])
-                BY_UID.pop(old_uid, None)
+                _STATE.by_uid.pop(old_uid, None)
                 remaining = _live_copy(old_uid, exclude=str(p))
                 if remaining:
-                    BY_UID[old_uid] = remaining
+                    _STATE.by_uid[old_uid] = remaining
                 elif old_uid != new_uid:
                     lost.add(old_uid)
-                BY_UID[new_uid] = e
+                _STATE.by_uid[new_uid] = e
             else:
                 lost.add(str(uid))
                 LI.prune_paths([str(p)])
                 FP.prune_paths([str(p)])
         if lost:
-            LAST_MISSING = sorted(set(LAST_MISSING) | lost)
+            _STATE.last_missing[:] = sorted(set(_STATE.last_missing) | lost)
         if flush:
             LI.flush()
             FP.flush()
-        return len(CACHE)
+        return len(_STATE.cache)
 
 
 def add_paths(paths, group: str = "导入") -> list[dict]:
     """只把指定文件加进 CACHE，不动已有 idx，也不扫全库。"""
     out: list[dict] = []
-    with _LOCK:
-        seen = {v["file"]: v for v in CACHE.values()}
-        nums = [int(k) for k in CACHE if str(k).isdigit()]
+    with _STATE.lock:
+        seen = {v["file"]: v for v in _STATE.cache.values()}
+        nums = [int(k) for k in _STATE.cache if str(k).isdigit()]
         nxt = max(nums) + 1 if nums else 0
         for raw in paths:
             p = Path(str(raw)).expanduser()
@@ -294,8 +364,8 @@ def add_paths(paths, group: str = "导入") -> list[dict]:
             e = _entry(p, group)
             if not e or e["file"] in seen:
                 continue
-            CACHE[str(nxt)] = e
-            BY_UID[str(e["uid"])] = e
+            _STATE.cache[str(nxt)] = e
+            _STATE.by_uid[str(e["uid"])] = e
             _note_scan_change(e["file"], e)
             nxt += 1
             seen[e["file"]] = e
@@ -317,7 +387,7 @@ def _has_lyric(title: str, artist: str, uid=None, stored=None) -> bool:
 
 def _live_copy(uid: str, exclude: str | None = None) -> dict | None:
     """找出仍然真实持有 uid 的副本；必须验证文件存在且指纹匹配。"""
-    for x in list(CACHE.values()):
+    for x in list(_STATE.cache.values()):
         if str(x.get("uid")) != str(uid):
             continue
         f = str(x.get("file") or "")
@@ -388,12 +458,12 @@ def _entry(p: Path, group: str, stored=None, force_fp: bool = False, *,
 
 def load_for_playlists() -> list[dict]:
     """启动只加载歌单引用的歌；索引失效时用 imports 补查。"""
-    global LAST_MISSING
 
     uids = list(dict.fromkeys(PL.all_uids()))
     wanted = set(uids)
     if not wanted:
-        LAST_MISSING = []
+        with _STATE.lock:
+            _STATE.last_missing.clear()
         return []
 
     resolved = FP.paths_for_uids(uids)
@@ -464,7 +534,8 @@ def load_for_playlists() -> list[dict]:
         out, loaded_uids = collect()
         missing = wanted - loaded_uids
 
-    LAST_MISSING = sorted(str(u) for u in missing)
+    with _STATE.lock:
+        _STATE.last_missing[:] = sorted(str(u) for u in missing)
     diag.log("library", f"loaded {len(out)}/{len(uids)} missing={len(missing)}")
     LI.flush()
     FP.flush()
@@ -475,11 +546,11 @@ def should_auto_rebuild() -> bool:
     """有缺失才重建；离线后恢复、或缺失集合变化时重试。"""
     if not roots_available():
         return False
-    with _LOCK:
-        if not LAST_MISSING:
+    with _STATE.lock:
+        if not _STATE.last_missing:
             return False
         m = LI.meta()
-        return bool(m.get("last_offline") or m.get("last_missing") != LAST_MISSING)
+        return bool(m.get("last_offline") or m.get("last_missing") != _STATE.last_missing)
 
 
 def rebuild_library(*, checkpoint=None, begin_commit=None) -> dict:
@@ -488,13 +559,12 @@ def rebuild_library(*, checkpoint=None, begin_commit=None) -> dict:
 
 
 def _rebuild_status(old_missing: set[str]) -> dict:
-    """在发布扫描结果的同一个 _LOCK 区间内更新维护状态。"""
-    global LAST_MISSING
-    LAST_MISSING = sorted(set(PL.all_uids()) - set(BY_UID))
-    recovered = len(old_missing - set(LAST_MISSING))
-    meta = {"last_missing": LAST_MISSING, "last_rebuild": time.time(),
+    """在发布扫描结果的同一个状态锁区间内更新维护状态。"""
+    _STATE.last_missing[:] = sorted(set(PL.all_uids()) - set(_STATE.by_uid))
+    recovered = len(old_missing - set(_STATE.last_missing))
+    meta = {"last_missing": list(_STATE.last_missing), "last_rebuild": time.time(),
             "last_recovered": recovered}
-    result = {"ok": True, "library": len(CACHE), "missing": len(LAST_MISSING),
+    result = {"ok": True, "library": len(_STATE.cache), "missing": len(_STATE.last_missing),
               "recovered": recovered}
     if not roots_available():
         meta["last_offline"] = result["offline"] = True
@@ -502,7 +572,7 @@ def _rebuild_status(old_missing: set[str]) -> dict:
     if not LI.flush() or not FP.flush():
         raise JOBS.JobError("cache_write_failed", "曲库索引写入失败")
     if not result.get("offline"):
-        diag.log("library", f"rebuild loaded={len(CACHE)} missing={len(LAST_MISSING)} recovered={recovered}")
+        diag.log("library", f"rebuild loaded={len(_STATE.cache)} missing={len(_STATE.last_missing)} recovered={recovered}")
     return result
 
 
@@ -515,13 +585,13 @@ def flush_indexes() -> None:
 def load_cache_for_playlists() -> int:
     lib = load_for_playlists()
     _publish(lib)
-    return len(CACHE)
+    return len(_STATE.cache)
 
 
 def _rescan(*, rebuild=False, checkpoint=None, begin_commit=None):
     with _scan_journal(checkpoint) as changes:
-        with _LOCK:
-            old_missing = set(LAST_MISSING)
+        with _STATE.lock:
+            old_missing = set(_STATE.last_missing)
         return _scan_and_commit(None, changes, checkpoint=checkpoint, begin_commit=begin_commit,
                                 publish=True, old_missing=old_missing if rebuild else None)
 
@@ -567,7 +637,7 @@ def _scan_and_commit(folder, changes, *, checkpoint, begin_commit, publish=False
     if begin_commit is not None:
         begin_commit()
 
-    with _LOCK:
+    with _STATE.lock:
         # 用扫描期间的新条目/删除覆盖旧快照；不让旧指纹/索引反向覆盖这些更新。
         for path, (entry, replace) in changes.items():
             if not replace:
@@ -595,10 +665,10 @@ def _scan_and_commit(folder, changes, *, checkpoint, begin_commit, publish=False
         if not publish:
             return [dict(e) for e in out]
         for entry in out:
-            status = _SCAN_MATCH_STATUS.get(str(entry.get("uid")))
+            status = _STATE.scan_match_status.get(str(entry.get("uid")))
             if status is not None:
                 entry["match_status"] = status
         _publish(out)
         if old_missing is not None:
             return _rebuild_status(old_missing)
-        return len(CACHE)
+        return len(_STATE.cache)

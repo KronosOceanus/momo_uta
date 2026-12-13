@@ -10,7 +10,6 @@ from momo_player.core import lyric_rows as R
 from momo_player.core import lrc_files as LRF
 from momo_player.core.lyrics import audio as AUDIO
 from momo_player.core.lyrics import cache as LC
-from momo_player.core.library import CACHE
 from momo_player.service import lrc as SVC_LRC
 from momo_player.service import song as SONG
 from tests import _rows as H
@@ -24,9 +23,7 @@ def _item(audio):
 
 def _cache(audio):
     item = _item(audio)
-    CACHE.clear()
-    CACHE["0"] = item
-    LIB.BY_UID[item["uid"]] = item
+    LIB.reset_library_state(cache={"0": item})
     return item
 
 
@@ -141,7 +138,7 @@ class TestV2TokenRepair(unittest.TestCase):
             with patch.object(LRF, "LYRICS", root / "lyrics"):
                 item = _item(audio)
                 item["file"] = str(audio)
-                CACHE.clear(); CACHE["0"] = item; LIB.BY_UID[item["uid"]] = item
+                LIB.reset_library_state(cache={"0": item})
                 self.assertTrue(LRF.save_rows(audio, rows)["ok"])
                 got = LRF.load_rows(audio)
                 self.assertEqual(len(got["rows"][0]["tokens"]), 3)

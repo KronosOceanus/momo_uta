@@ -7,23 +7,20 @@ from unittest.mock import patch
 from momo_player.core import fingerprint as FP
 from momo_player.core import library as LIB
 from momo_player.core import lrc_files as LRF
-from momo_player.core.library import CACHE
+from tests._library_state import cache_snapshot
 
 
 class TestSelectiveLibrary(unittest.TestCase):
     def setUp(self):
-        self.old = dict(CACHE)
-        self.old_missing = list(LIB.LAST_MISSING)
-        CACHE.clear()
-        LIB.LAST_MISSING = []
+        self.old = cache_snapshot()
+        self.old_missing = LIB.missing_snapshot()
+        LIB.reset_library_state()
         self.old_lyrics = LRF.LYRICS
         self._lyr_tmp = tempfile.TemporaryDirectory()
         LRF.LYRICS = Path(self._lyr_tmp.name) / "lyrics"
 
     def tearDown(self):
-        CACHE.clear()
-        CACHE.update(self.old)
-        LIB.LAST_MISSING = self.old_missing
+        LIB.reset_library_state(cache=self.old, last_missing=self.old_missing)
         LRF.LYRICS = self.old_lyrics
         self._lyr_tmp.cleanup()
 
@@ -129,16 +126,16 @@ class TestSelectiveLibrary(unittest.TestCase):
                     PL.set_file(old)
             scan.assert_not_called()
             self.assertEqual(lib, [])
-            self.assertEqual(LIB.LAST_MISSING, ["u1"])
+            self.assertEqual(LIB.missing_snapshot(), ["u1"])
 
     def test_rebuild_library_recovers_missing(self):
-        old_missing = list(LIB.LAST_MISSING)
+        old_missing = list(LIB.missing_snapshot())
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             a = root / "X - A.mp3"; a.touch()
             entry = {"uid": "u1", "file": str(a), "title": "A", "artist": "X",
                      "stem": a.stem, "key": "k", "group": "g", "has_lyric": False}
-            LIB.LAST_MISSING = ["u1"]
+            LIB.reset_library_state(last_missing=["u1"])
             try:
                 with patch.object(LIB, "music_dirs", return_value=[root]), \
                      patch.object(LIB, "load_imports", return_value=[]), \
@@ -150,12 +147,12 @@ class TestSelectiveLibrary(unittest.TestCase):
                 self.assertEqual(r["missing"], 0)
                 li.set_meta.assert_called_once()
             finally:
-                LIB.LAST_MISSING = old_missing
+                LIB.reset_library_state(last_missing=old_missing)
 
     def test_auto_rebuild_only_for_changed_or_unseen_missing(self):
-        old_missing = list(LIB.LAST_MISSING)
+        old_missing = list(LIB.missing_snapshot())
         try:
-            LIB.LAST_MISSING = ["u1"]
+            LIB.reset_library_state(last_missing=["u1"])
             with patch.object(LIB.LI, "meta", return_value={}):
                 self.assertTrue(LIB.should_auto_rebuild())
             with patch.object(LIB.LI, "meta", return_value={"last_missing": ["u1"]}):
@@ -163,7 +160,7 @@ class TestSelectiveLibrary(unittest.TestCase):
             with patch.object(LIB.LI, "meta", return_value={"last_missing": ["u2"]}):
                 self.assertTrue(LIB.should_auto_rebuild())
         finally:
-            LIB.LAST_MISSING = old_missing
+            LIB.reset_library_state(last_missing=old_missing)
 
 
 if __name__ == "__main__":
@@ -178,11 +175,10 @@ class TestStaleIndexUid(unittest.TestCase):
         from momo_player.core import library as LIB
         from momo_player.core import playlists as PL
         from momo_player.core import fingerprint as FP
-        from momo_player.core.library import CACHE
 
-        old = dict(CACHE)
-        old_missing = list(LIB.LAST_MISSING)
-        CACHE.clear(); LIB.LAST_MISSING = []
+        old = cache_snapshot()
+        old_missing = LIB.missing_snapshot()
+        LIB.reset_library_state()
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
@@ -198,10 +194,9 @@ class TestStaleIndexUid(unittest.TestCase):
                 finally:
                     PL.set_file(old_file)
                 self.assertEqual(lib, [])
-                self.assertEqual(LIB.LAST_MISSING, ["u-old"])
+                self.assertEqual(LIB.missing_snapshot(), ["u-old"])
         finally:
-            CACHE.clear(); CACHE.update(old)
-            LIB.LAST_MISSING = old_missing
+            LIB.reset_library_state(cache=old, last_missing=old_missing)
 
 
 class TestSecondImportsFill(unittest.TestCase):
@@ -213,10 +208,10 @@ class TestSecondImportsFill(unittest.TestCase):
         from momo_player.core import playlists as PL
         from momo_player.core import fingerprint as FP
         from momo_player.core import library_index as LI
-        from momo_player.core.library import CACHE
 
-        old = dict(CACHE); old_missing = list(LIB.LAST_MISSING)
-        CACHE.clear(); LIB.LAST_MISSING = []
+        old = cache_snapshot()
+        old_missing = LIB.missing_snapshot()
+        LIB.reset_library_state()
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
@@ -237,10 +232,40 @@ class TestSecondImportsFill(unittest.TestCase):
                 finally:
                     PL.set_file(old_file)
                 self.assertEqual([e["file"] for e in lib], [str(good)])
-                self.assertEqual(LIB.LAST_MISSING, [])
+                self.assertEqual(LIB.missing_snapshot(), [])
         finally:
-            CACHE.clear(); CACHE.update(old)
-            LIB.LAST_MISSING = old_missing
+            LIB.reset_library_state(cache=old, last_missing=old_missing)
+
+
+class TestRebuildMetadataSnapshot(unittest.TestCase):
+    def test_rebuild_meta_does_not_alias_live_missing_state(self):
+        from unittest.mock import patch
+        from momo_player.core import library_index as LI
+
+        old_cache = cache_snapshot()
+        old_missing = LIB.missing_snapshot()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                with patch.object(LIB, "music_dirs", return_value=[root]), \
+                     patch.object(LIB, "load_imports", return_value=[]), \
+                     patch.object(LIB.PL, "all_uids", return_value=["u1"]), \
+                     patch.object(LI, "INDEX", root / "library.json"), \
+                     patch.object(LI, "_data", {}), patch.object(LI, "_dirty", False), \
+                     patch.object(LI, "flush", return_value=True), \
+                     patch.object(LIB.FP, "INDEX", root / "fingerprints.json"), \
+                     patch.object(LIB.FP, "_CACHE", {}), patch.object(LIB.FP, "_DIRTY", False), \
+                     patch.object(LIB.FP, "flush", return_value=True):
+                    LIB.reset_library_state()
+                    LIB.rebuild_library()
+                    self.assertEqual(LI.meta()["last_missing"], ["u1"])
+
+                    LIB.reset_library_state(last_missing=["u2"])
+
+                    self.assertEqual(LI.meta()["last_missing"], ["u1"])
+                    self.assertTrue(LIB.should_auto_rebuild())
+        finally:
+            LIB.reset_library_state(cache=old_cache, last_missing=old_missing)
 
 
 class TestEmptyPlaylistsMissing(unittest.TestCase):
@@ -248,11 +273,11 @@ class TestEmptyPlaylistsMissing(unittest.TestCase):
         from unittest.mock import patch
         from momo_player.core import library as LIB
         from momo_player.core import playlists as PL
-        old = list(LIB.LAST_MISSING)
+        old = list(LIB.missing_snapshot())
         try:
             with patch.object(PL, "all_uids", return_value=[]):
-                LIB.LAST_MISSING = ["old"]
+                LIB.reset_library_state(last_missing=["old"])
                 self.assertEqual(LIB.load_for_playlists(), [])
-                self.assertEqual(LIB.LAST_MISSING, [])
+                self.assertEqual(LIB.missing_snapshot(), [])
         finally:
-            LIB.LAST_MISSING = old
+            LIB.reset_library_state(last_missing=old)

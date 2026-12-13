@@ -8,14 +8,15 @@ from momo_player.core import library as LIB
 
 class TestLibraryIdentity(unittest.TestCase):
     def setUp(self):
-        self.cache = dict(LIB.CACHE)
-        self.by_uid = dict(LIB.BY_UID)
+        self.cache = dict(LIB.snapshot())
+        uids = {str(item["uid"]) for _, item in LIB.snapshot() if item.get("uid")}
+        self.by_uid = {uid: LIB.resolve(uid) for uid in uids}
+        self.missing = LIB.missing_snapshot()
+        LIB.reset_library_state()
 
     def tearDown(self):
-        LIB.CACHE.clear()
-        LIB.CACHE.update(self.cache)
-        LIB.BY_UID.clear()
-        LIB.BY_UID.update(self.by_uid)
+        LIB.reset_library_state(cache=self.cache, by_uid=self.by_uid,
+                                last_missing=self.missing)
 
     def test_uid_survives_reindex(self):
         a = {"uid": "aaa", "title": "A", "file": "/tmp/a.mp3"}
@@ -54,14 +55,13 @@ class TestLibraryIdentity(unittest.TestCase):
         from unittest.mock import patch
         old = {"uid": "old", "title": "A", "file": "/tmp/a.mp3"}
         new = {"uid": "new", "title": "A", "file": "/tmp/a.mp3"}
-        LIB.CACHE.clear(); LIB.CACHE["0"] = old
-        LIB.BY_UID.clear(); LIB.BY_UID["old"] = old
+        LIB.reset_library_state(cache={"0": old}, by_uid={"old": old})
         with patch.object(LIB, "_entry", return_value=new), \
              patch.object(LIB.LI, "flush"):
             LIB.refresh("old")
-        self.assertNotIn("old", LIB.BY_UID)
-        self.assertIs(LIB.BY_UID["new"], new)
-        self.assertIs(LIB.CACHE["0"], new)
+        self.assertIsNone(LIB.resolve("old"))
+        self.assertEqual(LIB.resolve("new"), new)
+        self.assertEqual(dict(LIB.snapshot())["0"], new)
 
     def test_refresh_keeps_old_uid_if_another_copy_remains(self):
         from unittest.mock import patch
@@ -71,16 +71,15 @@ class TestLibraryIdentity(unittest.TestCase):
             old = {"uid": "same", "title": "A", "file": str(a)}
             copy = {"uid": "same", "title": "A", "file": str(c)}
             new = {"uid": "new", "title": "A", "file": str(a)}
-            LIB.CACHE.clear(); LIB.CACHE["0"] = old; LIB.CACHE["1"] = copy
-            LIB.BY_UID.clear(); LIB.BY_UID["same"] = old
+            LIB.reset_library_state(cache={"0": old, "1": copy}, by_uid={"same": old})
             def entry(path, group, **kw):
                 return new if str(path) == str(a) else copy
             with patch.object(LIB, "_entry", side_effect=entry), \
                  patch.object(LIB.LI, "flush"):
                 LIB.refresh("same")
-            self.assertIs(LIB.BY_UID["same"], copy)   # 旧 uid 指向剩余副本
-            self.assertIs(LIB.BY_UID["new"], new)
-            self.assertIs(LIB.CACHE["0"], new)
+            self.assertEqual(LIB.resolve("same"), copy)   # 旧 uid 指向剩余副本
+            self.assertEqual(LIB.resolve("new"), new)
+            self.assertEqual(dict(LIB.snapshot())["0"], new)
 
     def test_refresh_live_copy_not_stale_cache(self):
         from unittest.mock import patch
@@ -91,8 +90,7 @@ class TestLibraryIdentity(unittest.TestCase):
             ea = {"uid": old, "title": "A", "file": str(a), "group": ""}
             eb = {"uid": old, "title": "A", "file": str(b), "group": ""}
             ec = {"uid": old, "title": "A", "file": str(c), "group": ""}
-            LIB.CACHE.clear(); LIB.CACHE.update({"0": ea, "1": eb, "2": ec})
-            LIB.BY_UID.clear(); LIB.BY_UID[old] = ea
+            LIB.reset_library_state(cache={"0": ea, "1": eb, "2": ec}, by_uid={old: ea})
 
             def entry(path, group, **kw):
                 f = str(path)
@@ -101,7 +99,7 @@ class TestLibraryIdentity(unittest.TestCase):
             with patch.object(LIB, "_entry", side_effect=entry), \
                  patch.object(LIB.LI, "flush"):
                 LIB.refresh(old)
-            self.assertNotIn(old, LIB.BY_UID)       # B/C 都已替换
+            self.assertIsNone(LIB.resolve(old))       # B/C 都已替换
 
     def test_refresh_keeps_live_copy_after_stale_sibling(self):
         from unittest.mock import patch
@@ -112,8 +110,7 @@ class TestLibraryIdentity(unittest.TestCase):
             ea = {"uid": old, "title": "A", "file": str(a), "group": ""}
             eb = {"uid": old, "title": "A", "file": str(b), "group": ""}
             ec = {"uid": old, "title": "A", "file": str(c), "group": ""}
-            LIB.CACHE.clear(); LIB.CACHE.update({"0": ea, "1": eb, "2": ec})
-            LIB.BY_UID.clear(); LIB.BY_UID[old] = ea
+            LIB.reset_library_state(cache={"0": ea, "1": eb, "2": ec}, by_uid={old: ea})
 
             def entry(path, group, **kw):
                 f = str(path)
@@ -123,8 +120,8 @@ class TestLibraryIdentity(unittest.TestCase):
             with patch.object(LIB, "_entry", side_effect=entry), \
                  patch.object(LIB.LI, "flush"):
                 LIB.refresh(old)
-            self.assertEqual(LIB.BY_UID[old]["file"], str(c))   # 只有 C 仍然匹配
-            self.assertEqual(LIB.BY_UID[old]["file"], str(c))
+            self.assertEqual(LIB.resolve(old)["file"], str(c))   # 只有 C 仍然匹配
+            self.assertEqual(LIB.resolve(old)["file"], str(c))
 
     def test_real_wav_three_copies_uses_live_file(self):
         import struct
@@ -142,14 +139,26 @@ class TestLibraryIdentity(unittest.TestCase):
             make(paths[0], 2000); make(paths[1], 3000)   # A/B 内容被替换，C 仍完好
             items = [{"uid": uid, "title": "A", "file": str(p), "group": ""}
                      for p in paths]
-            LIB.CACHE.clear(); LIB.CACHE.update({str(i): x for i, x in enumerate(items)})
-            LIB.BY_UID.clear(); LIB.BY_UID[uid] = items[0]
+            LIB.reset_library_state(cache={str(i): x for i, x in enumerate(items)},
+                                     by_uid={uid: items[0]})
             with patch.object(LIB.LI, "put"), patch.object(LIB.LI, "flush"):
                 LIB.refresh(uid)
-            self.assertIn(uid, LIB.BY_UID)
-            self.assertEqual(LIB.BY_UID[uid]["file"], str(paths[2]))
+            self.assertIsNotNone(LIB.resolve(uid))
+            self.assertEqual(LIB.resolve(uid)["file"], str(paths[2]))
             self.assertNotEqual(FP.fingerprint(paths[0], force=True), uid)
             self.assertNotEqual(FP.fingerprint(paths[1], force=True), uid)
+
+    def test_reset_seeds_state_and_missing_snapshot_is_detached(self):
+        entry = {"uid": "seed", "title": "seed", "file": "/tmp/seed.mp3"}
+        LIB.reset_library_state(cache={"4": entry}, by_uid={"seed": entry},
+                                last_missing=["lost"])
+
+        missing = LIB.missing_snapshot()
+        missing.clear()
+
+        self.assertEqual(LIB.resolve("seed"), entry)
+        self.assertEqual(LIB.idx_for("seed"), "4")
+        self.assertEqual(LIB.missing_snapshot(), ["lost"])
 
     def test_unknown_ref(self):
         LIB._publish([])
