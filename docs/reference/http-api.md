@@ -41,7 +41,7 @@ HTTP 层由 http/routes.py 分发；
 | `/` | 播放器 HTML，注入 `__CFG` 和 `data-theme` |
 | `/static/*` | 静态 CSS/JS |
 | `/api/pl` | 歌单列表 + 展开状态 |
-| `/api/library` | 当前已加载 CACHE 快照 |
+| `/api/library` | 当前已加载曲库快照 |
 | `/api/song/<uid>` | 单曲 payload |
 | `/audio/<uid>` | 音频流，支持 Range |
 | `/api/wave/<uid>` | 波形缓存探测，`src=mix` 或 `src=vocals` |
@@ -73,7 +73,7 @@ HTTP 层由 http/routes.py 分发；
 
 ```text
 这是数组，不是 {ok:true, rows:...}。
-/api/library 只代表 CACHE，不是 music_dirs 全量。
+/api/library 只代表当前已加载的曲库快照，不是 music_dirs 全量。
 ```
 
 ### 1.3 `/api/song/<uid>`

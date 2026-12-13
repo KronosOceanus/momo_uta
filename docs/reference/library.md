@@ -1,7 +1,7 @@
 # 曲库、歌单与导入
 
 > 本文说明曲库快照、uid、歌单、导入配对和 offset。
-> 内存状态由 `library.LibraryState` owner 管理；调用方使用 `snapshot()`、`resolve()`、`missing_snapshot()`，不直接访问模块级 CACHE/BY_UID。
+> 内存状态由 `library.LibraryState` owner 管理；调用方使用 `snapshot()`、`resolve()`、`missing_snapshot()`，不直接访问内部 `cache` / `by_uid`。
 > 身份算法见 [fingerprint](fingerprint.md)，缓存见 [cache](cache.md)。
 
 ## 0. 一句话
@@ -42,12 +42,12 @@ has_lyric / suspect
 ```
 
 ```text
-CACHE 只代表“本次已加载的曲库”，
+当前曲库快照只代表“本次已加载的曲库”，
 不等于 music_dirs 全量。
 ```
 
 ```text
-/api/library 读的是 CACHE 快照，不是全盘扫描。
+/api/library 读的是当前曲库快照，不是全盘扫描。
 ```
 
 ## 2. idx / uid / key
@@ -212,7 +212,7 @@ data/curated/playlists.json
 
 ```text
 build(lib)
-  → 把 uid 映射成当前 CACHE entry
+  → 把 uid 映射成当前曲库条目
   → 找不到的 uid 保留在文件里，只增加 missing 计数
 ```
 
@@ -389,7 +389,7 @@ offset 只影响歌词/波形显示对齐，
 ## 13. 已知限制
 
 ```text
-1. CACHE 是已加载子集，不是全库。
+1. 当前曲库快照是已加载子集，不是全库。
 2. idx 会随加载/重建变化。
 3. 歌单暂时找不到的 uid 会保留，并计入 missing。
 4. 自动重建只由缺失触发。

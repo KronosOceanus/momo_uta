@@ -217,7 +217,7 @@ make clean-cache / clean-index / clean-vocals 只删可重建数据。
 ```text
 1. 原生 ESM，无 bundler；新增模块要改 app.js 装配。
 2. check_js 只做静态检查。
-3. 测试共享 CACHE，需要 setUp/tearDown 维护。
+3. 测试共享 `LibraryState`，需要通过 `reset_library_state()` 布置和恢复。
 4. 人声真实分离依赖外部 demucs/ffmpeg，通常不跑。
 5. 打包尚未纳入 Makefile 默认测试链。
 6. 整页热重载和重复应用挂载不支持。
