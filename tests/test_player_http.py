@@ -17,7 +17,6 @@ from momo_player.core.lyrics import automatic         # noqa: E402
 from momo_player.core import lrc_files as LRF     # noqa: E402
 from momo_player.core import user_config as UC    # noqa: E402
 from momo_yomi.config import PUI                  # noqa: E402
-from momo_player.core.library import CACHE        # noqa: E402
 from momo_player.http import routes as ROUTES      # noqa: E402
 from momo_player.http.server import make_server   # noqa: E402
 
@@ -41,9 +40,7 @@ class TestPlayerHttp(unittest.TestCase):
         cls._lyr_tmp = tempfile.TemporaryDirectory()
         cls._lyr_patch = patch.object(LRF, "LYRICS", Path(cls._lyr_tmp.name) / "lyrics")
         cls._lyr_patch.start()
-        CACHE.clear()
-        CACHE["0"] = CACHE_ITEM
-        LIB.BY_UID[CACHE_ITEM["uid"]] = CACHE_ITEM
+        LIB.reset_library_state(cache={"0": CACHE_ITEM})
         # 让 song_payload 拿到固定歌词，不走网络
         cls._orig_get = automatic.get_lrc
         automatic.get_lrc = lambda *a, **k: {"lrc": FAKE_LRC, "tlyric": "", "name": "テスト曲",
@@ -60,11 +57,12 @@ class TestPlayerHttp(unittest.TestCase):
         automatic.get_lrc = cls._orig_get
 
     def setUp(self):
-        # 每个用例重新放一份固定 CACHE，避免上一条写歌词/refresh 污染下一条。
-        CACHE.clear()
-        CACHE["0"] = dict(CACHE_ITEM)
-        LIB.BY_UID.clear()
-        LIB.BY_UID[CACHE_ITEM["uid"]] = CACHE["0"]
+        LIB.reset_library_state(cache={"0": CACHE_ITEM})
+
+    def _set_audio_path(self, path):
+        item = LIB.resolve(CACHE_ITEM["uid"])
+        item["file"] = str(path)
+        LIB.reset_library_state(cache={"0": item})
 
     def url(self, path):
         return f"http://127.0.0.1:{self.port}{path}"
@@ -238,7 +236,7 @@ class TestPlayerHttp(unittest.TestCase):
     def test_audio_response_has_security_headers(self):
         with tempfile.TemporaryDirectory() as tmp:
             audio = Path(tmp) / "fake.mp3"; audio.write_bytes(b"0123456789")
-            CACHE["0"]["file"] = str(audio)
+            self._set_audio_path(audio)
             r = self.get("/audio/" + CACHE_ITEM["uid"])
             self.assertEqual(r.headers.get("X-Frame-Options"), "DENY")
             self.assertEqual(r.headers.get("X-Content-Type-Options"), "nosniff")
@@ -266,7 +264,7 @@ class TestPlayerHttp(unittest.TestCase):
     def test_head_audio_has_headers_and_no_body(self):
         with tempfile.TemporaryDirectory() as tmp:
             audio = Path(tmp) / "fake.mp3"; audio.write_bytes(b"0123456789")
-            CACHE["0"]["file"] = str(audio)
+            self._set_audio_path(audio)
             req = urllib.request.Request(
                 self.url("/audio/" + CACHE_ITEM["uid"]), method="HEAD",
                 headers=self.auth_headers())

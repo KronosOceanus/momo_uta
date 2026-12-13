@@ -23,7 +23,6 @@ from momo_uta_app.desktop_bridge import momo_app_call
 from momo_player.core import library as LIB
 from momo_player.core import lrc_files as LRF
 from momo_player.core import vocals as VOC
-from momo_player.core.library import CACHE
 from momo_player.http.server import make_server
 from momo_player.http.routes import TOKEN
 
@@ -41,7 +40,7 @@ class TestUiSmoke(unittest.TestCase):
         LIB._publish(lib)
         if not lib:
             raise unittest.SkipTest("库里没有歌，跳过界面测试")
-        cls.uid = next((v.get("uid") for v in CACHE.values() if v.get("has_lyric")), None)
+        cls.uid = next((v.get("uid") for _, v in LIB.snapshot() if v.get("has_lyric")), None)
         if cls.uid is None:
             raise unittest.SkipTest("库里没有带歌词的歌")
         cls.srv = make_server(0)

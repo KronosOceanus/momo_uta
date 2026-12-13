@@ -66,8 +66,8 @@ class TestAsyncJobsHttp(unittest.TestCase):
         music.mkdir()
         self.audio = music / "歌手 - 曲.wav"
         self.audio.write_bytes(b"fixture audio")
-        self.enterContext(patch.multiple(LIB, CACHE={}, BY_UID={}, LAST_MISSING=[],
-                                        IMPORTS=root / "imports.json"))
+        LIB.reset_library_state()
+        self.enterContext(patch.object(LIB, "IMPORTS", root / "imports.json"))
         self.enterContext(patch.object(LIB, "music_dirs", return_value=[music]))
         self.enterContext(patch.multiple(LI, INDEX=root / "library.json", _data=None, _dirty=False))
         self.enterContext(patch.multiple(FP, INDEX=root / "fingerprint.json", _CACHE=None, _DIRTY=False))
@@ -225,7 +225,7 @@ class TestAsyncJobsHttp(unittest.TestCase):
         stale_audio.write_bytes(b"obsolete audio")
         self.stale_item = LIB._entry(stale_audio, "old")
         LIB._publish([self.stale_item])
-        LIB.LAST_MISSING = [self.uid]
+        LIB.reset_library_state(last_missing=[self.uid])
         self.enterContext(patch.object(LIB.PL, "all_uids", return_value=[self.uid]))
         LI.flush()
         FP.flush()
@@ -236,7 +236,7 @@ class TestAsyncJobsHttp(unittest.TestCase):
         self.assertEqual(LI.paths_by_uid(), {self.stale_item["uid"]: [self.stale_item["file"]]})
         self.assertEqual(FP.paths_for_uids([self.uid]), {})
         self.assertEqual(LIB.snapshot(), [("0", self.stale_item)])
-        self.assertEqual(LIB.LAST_MISSING, [self.uid])
+        self.assertEqual(LIB.missing_snapshot(), [self.uid])
         self.assertEqual(LI.meta(), {})
 
     def test_qq_rematch_and_pick_replace_document_without_old_translation(self):
@@ -404,7 +404,7 @@ class TestAsyncJobsHttp(unittest.TestCase):
             self.cancel_while_paused(path, "committing", after_gate=True)
         self.assertEqual(self.assert_outcome(path, "done"),
                          {"ok": True, "library": 1, "missing": 0, "recovered": 1})
-        self.assertEqual(LIB.LAST_MISSING, [])
+        self.assertEqual(LIB.missing_snapshot(), [])
         self.assertEqual(LIB.resolve(self.uid)["file"], str(self.audio))
         self.assertIsNone(LIB.resolve(self.stale_item["uid"]))
         index = json.loads(LI.INDEX.read_bytes())

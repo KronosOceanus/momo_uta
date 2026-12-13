@@ -13,9 +13,9 @@ class TestOfflineLibrary(unittest.TestCase):
     def test_missing_root_skips_startup_prune(self):
         with tempfile.TemporaryDirectory() as tmp:
             missing = Path(tmp) / "offline" / "a.mp3"
-            old = list(LIB.LAST_MISSING)
+            old = list(LIB.missing_snapshot())
             try:
-                LIB.LAST_MISSING = []
+                LIB.reset_library_state(last_missing=[])
                 with patch.object(LIB, "music_dirs", return_value=[missing.parent]), \
                      patch.object(PL, "all_uids", return_value=["u1"]), \
                      patch.object(FP, "paths_for_uids", return_value={"u1": [str(missing)]}), \
@@ -32,7 +32,7 @@ class TestOfflineLibrary(unittest.TestCase):
                 fp_prune.assert_not_called()
                 self.assertTrue(set_meta.call_args.args[0].get("last_offline"))
             finally:
-                LIB.LAST_MISSING = old
+                LIB.reset_library_state(last_missing=old)
 
     def test_scan_with_missing_root_does_not_prune(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -49,16 +49,16 @@ class TestOfflineLibrary(unittest.TestCase):
     def test_offline_meta_allows_retry_after_restore(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            old = list(LIB.LAST_MISSING)
+            old = list(LIB.missing_snapshot())
             try:
-                LIB.LAST_MISSING = ["u1"]
+                LIB.reset_library_state(last_missing=["u1"])
                 with patch.object(LIB, "music_dirs", return_value=[root / "offline"]):
                     self.assertFalse(LIB.should_auto_rebuild())
                 with patch.object(LIB, "music_dirs", return_value=[root]), \
                      patch.object(LI, "meta", return_value={"last_offline": True}):
                     self.assertTrue(LIB.should_auto_rebuild())
             finally:
-                LIB.LAST_MISSING = old
+                LIB.reset_library_state(last_missing=old)
 
 
 if __name__ == "__main__":

@@ -174,7 +174,6 @@ class TestRowsService(unittest.TestCase):
         from unittest.mock import patch
         from momo_player.core import lrc_files as LRF
         from momo_player.core import library as LIB
-        from momo_player.core.library import CACHE
         from momo_player.service import lyric_document as LD
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -185,9 +184,7 @@ class TestRowsService(unittest.TestCase):
             item = {"key": "k", "uid": uid, "file": str(audio),
                     "stem": "曲", "orig": "曲", "title": "曲", "artist": "歌手",
                     "has_lyric": True, "group": ""}
-            CACHE.clear()
-            CACHE["0"] = item
-            LIB.BY_UID[uid] = item
+            LIB.reset_library_state(cache={"0": item})
             rows = [{"kind": "lyric", "text": "君", "t": 1.0,
                      "lid": "l_aaa", "tokens": [], "trans": "你"}]
             with patch.object(LRF, "LYRICS", root / "lyrics"):
@@ -206,7 +203,6 @@ class TestRowsEditReading(unittest.TestCase):
         from unittest.mock import patch
         from momo_player.core import lrc_files as LRF
         from momo_player.core import library as LIB
-        from momo_player.core.library import CACHE
         from momo_player.service import lyric_document as LD
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -217,9 +213,7 @@ class TestRowsEditReading(unittest.TestCase):
             item = {"key": "k", "uid": uid, "file": str(audio),
                     "stem": "曲", "orig": "曲", "title": "曲", "artist": "歌手",
                     "has_lyric": True, "group": ""}
-            CACHE.clear()
-            CACHE["0"] = item
-            LIB.BY_UID[uid] = item
+            LIB.reset_library_state(cache={"0": item})
             rows = [{"kind": "lyric", "text": "君", "t": 1.0, "lid": "l_aaa",
                      "tokens": [{"tid": "t_aaa", "start": 0, "end": 1,
                                  "base": "君", "ruby": "きみ", "level": "AB"}],
@@ -240,7 +234,6 @@ class TestRowsPlayback(unittest.TestCase):
         from unittest.mock import patch
         from momo_player.core import lrc_files as LRF
         from momo_player.core import library as LIB
-        from momo_player.core.library import CACHE
         from momo_player.service import lyric_document as LD
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -251,9 +244,7 @@ class TestRowsPlayback(unittest.TestCase):
             item = {"key": "k", "uid": uid, "file": str(audio),
                     "stem": "曲", "orig": "曲", "title": "曲", "artist": "歌手",
                     "has_lyric": True, "group": ""}
-            CACHE.clear()
-            CACHE["0"] = item
-            LIB.BY_UID[uid] = item
+            LIB.reset_library_state(cache={"0": item})
             rows = [
                 {"kind": "lyric", "text": "late", "t": 9.0, "lid": "l_late",
                  "tokens": [], "trans": ""},
@@ -321,7 +312,6 @@ class TestV2Payload(unittest.TestCase):
         from unittest.mock import patch
         from momo_player.core import lrc_files as LRF
         from momo_player.core import library as LIB
-        from momo_player.core.library import CACHE
         from momo_player.service import song as SONG
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -332,9 +322,7 @@ class TestV2Payload(unittest.TestCase):
             item = {"key": "k", "uid": uid, "file": str(audio),
                     "stem": "曲", "orig": "曲", "title": "曲", "artist": "歌手",
                     "has_lyric": True, "group": ""}
-            CACHE.clear()
-            CACHE["0"] = item
-            LIB.BY_UID[uid] = item
+            LIB.reset_library_state(cache={"0": item})
             rows = [
                 {"kind": "lyric", "text": "late", "t": 9.0, "lid": "l_late",
                  "tokens": [], "trans": ""},
@@ -357,7 +345,6 @@ class TestV2EditLine(unittest.TestCase):
         from unittest.mock import patch
         from momo_player.core import lrc_files as LRF
         from momo_player.core import library as LIB
-        from momo_player.core.library import CACHE
         from momo_player.service import song as SONG
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -368,9 +355,7 @@ class TestV2EditLine(unittest.TestCase):
             item = {"key": "k", "uid": uid, "file": str(audio),
                     "stem": "曲", "orig": "曲", "title": "曲", "artist": "歌手",
                     "has_lyric": True, "group": ""}
-            CACHE.clear()
-            CACHE["0"] = item
-            LIB.BY_UID[uid] = item
+            LIB.reset_library_state(cache={"0": item})
             rows = [{"kind": "lyric", "text": "君", "t": 1.0, "lid": "l_aaa",
                      "tokens": [{"tid": "t_aaa", "start": 0, "end": 1,
                                  "base": "君", "ruby": "きみ", "level": "AB"}],
@@ -388,7 +373,6 @@ class TestV2EditLine(unittest.TestCase):
         from unittest.mock import patch
         from momo_player.core import lrc_files as LRF
         from momo_player.core import library as LIB
-        from momo_player.core.library import CACHE
         from momo_player.service import song as SONG
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -399,7 +383,7 @@ class TestV2EditLine(unittest.TestCase):
             item = {"key": "k", "uid": uid, "file": str(audio),
                     "stem": "曲", "orig": "曲", "title": "曲", "artist": "歌手",
                     "has_lyric": True, "group": ""}
-            CACHE.clear(); CACHE["0"] = item; LIB.BY_UID[uid] = item
+            LIB.reset_library_state(cache={"0": item})
             rows = [{"kind": "lyric", "text": "君", "t": 1.0, "lid": "l_aaa",
                      "tokens": [], "trans": ""}]
             with patch.object(LRF, "LYRICS", root / "lyrics"), \
@@ -447,7 +431,6 @@ class TestNhlrcEmptyPayload(unittest.TestCase):
         from unittest.mock import patch
         from momo_player.core import lrc_files as LRF
         from momo_player.core import library as LIB
-        from momo_player.core.library import CACHE
         from momo_player.service import song as SONG
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -457,14 +440,14 @@ class TestNhlrcEmptyPayload(unittest.TestCase):
             item = {"key": "k", "uid": uid, "file": str(audio),
                     "stem": "曲", "orig": "曲", "title": "曲", "artist": "歌手",
                     "has_lyric": False, "group": ""}
-            CACHE.clear(); CACHE["0"] = item; LIB.BY_UID[uid] = item
+            LIB.reset_library_state(cache={"0": item})
             with patch.object(LRF, "LYRICS", root / "lyrics"):
                 self.assertTrue(LRF.save_rows(
                     audio, [{"kind": "metadata", "text": "[ar:X]"}])["ok"])
                 out = SONG.song_payload(uid)
             self.assertFalse(out["pending"])
             self.assertEqual(out["lines"], [])
-            self.assertFalse(item["has_lyric"])
+            self.assertFalse(LIB.resolve(uid)["has_lyric"])
 
     def test_external_body_change_invalidates_tail_mapping(self):
         rows = [
