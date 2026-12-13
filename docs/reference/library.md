@@ -1,13 +1,14 @@
 # 曲库、歌单与导入
 
-> 本文说明 CACHE、uid、歌单、导入配对和 offset。
+> 本文说明曲库快照、uid、歌单、导入配对和 offset。
+> 内存状态由 `library.LibraryState` owner 管理；调用方使用 `snapshot()`、`resolve()`、`missing_snapshot()`，不直接访问模块级 CACHE/BY_UID。
 > 身份算法见 [fingerprint](fingerprint.md)，缓存见 [cache](cache.md)。
 
 ## 0. 一句话
 
 ```text
-CACHE = 当前会话的曲库快照
-BY_UID = 唯一歌曲身份索引
+当前会话曲库快照 = cache
+UID 查询索引 = by_uid
 playlists = uid 列表
 imports = 不在 music_dirs 里的音频路径
 ```
@@ -20,9 +21,17 @@ uid 才是歌曲身份。
 ## 1. 内存模型
 
 ```python
-CACHE: dict[str, dict]   # idx -> entry
-BY_UID: dict[str, dict]  # uid -> entry
+# library.py 内部，由一个 LibraryState owner 持有
+LibraryState.cache: dict[str, dict]   # idx -> entry
+LibraryState.by_uid: dict[str, dict]  # uid -> 条目查询索引
+LibraryState.last_missing: list[str]
 ```
+
+生产调用方不直接读写这些内部容器：`snapshot()` / `resolve()` 返回条目副本，`missing_snapshot()` 返回独立 UID 列表。`_publish()` 和 reset 派生索引时，`by_uid` 指向 cache 中同 UID 的同一条目；默认重复 UID 选择 cache 插入顺序中的最后一项。`refresh()` 为保留经文件/指纹重新验证的 live-copy，可能把一个新构造的条目放入 `by_uid`，而该对象尚未写回另一条重复 UID 的 cache entry，因此不应假设任意时刻全局 `by_uid` 与 cache 都共享对象身份。对具体 refresh 分支的 identity 要求由针对性测试定义。
+
+### 测试夹具入口（非生产 API）
+
+`reset_library_state()` 无参时清空 owner；只传 `last_missing` 时只替换缺失 UID；只传 `cache` 时按最后一个同 UID 条目重建索引。显式传 `by_uid` 必须同时传 `cache`，并且映射完整覆盖每个 UID；每个 value 必须是 cache seed 中同 UID 的原始对象（不是等值副本）。这允许测试显式选择重复 UID 的某个副本；只传 `by_uid`、传 `by_uid=None` 或传入不匹配对象都会抛 `ValueError`。
 
 entry 主要字段：
 
@@ -63,7 +72,7 @@ load_for_playlists()
   → 缺失的再从 imports 补
   → _entry 组装
   → publish
-  → LAST_MISSING
+  → 更新 owner 内 last_missing（通过 missing_snapshot() 读取）
 ```
 
 ```text
@@ -132,12 +141,12 @@ refresh(uid)
 ```
 
 ```text
-uid 已在 CACHE：
+uid 已在当前曲库缓存中：
   → _entry(force_fp=True)
-  → 换 uid 时清理旧 BY_UID
-  → 用 _live_copy 找仍在的旧副本
+  → 换 uid 时清理旧 UID 索引项
+  → 用 _live_copy 找仍然匹配的旧副本
 
-uid 不在 CACHE：
+uid 不在当前曲库缓存中：
   → 只从已有索引/imports 找
   → 不扫全库
 ```
@@ -150,8 +159,8 @@ uid 不在 CACHE：
 ## 7. 自动重建
 
 ```text
-LAST_MISSING
-  最近一次加载没解析到的歌单 uid
+missing_snapshot()
+  最近一次加载没解析到的歌单 uid（返回独立列表快照）
 ```
 
 ```text

@@ -4,28 +4,33 @@ import unittest
 from pathlib import Path
 
 from momo_player.core import library as LIB
+from tests._library_state import (
+    assert_all_uid_indexes_are_cache_entries,
+    assert_uid_index_is,
+    assert_uid_index_is_cache_entry,
+    capture_library_state,
+    restore_library_state,
+)
 
 
 class TestLibraryIdentity(unittest.TestCase):
     def setUp(self):
-        self.cache = dict(LIB.snapshot())
-        uids = {str(item["uid"]) for _, item in LIB.snapshot() if item.get("uid")}
-        self.by_uid = {uid: LIB.resolve(uid) for uid in uids}
-        self.missing = LIB.missing_snapshot()
+        self.cache, self.by_uid, self.missing = capture_library_state()
         LIB.reset_library_state()
 
     def tearDown(self):
-        LIB.reset_library_state(cache=self.cache, by_uid=self.by_uid,
-                                last_missing=self.missing)
+        restore_library_state(self.cache, self.by_uid, self.missing)
 
     def test_uid_survives_reindex(self):
         a = {"uid": "aaa", "title": "A", "file": "/tmp/a.mp3"}
         b = {"uid": "bbb", "title": "B", "file": "/tmp/b.mp3"}
         LIB._publish([a, b])
+        assert_all_uid_indexes_are_cache_entries()
         self.assertEqual(LIB.resolve("aaa"), a)
         self.assertEqual(LIB.idx_for("aaa"), "0")
 
         LIB._publish([b, a])
+        assert_all_uid_indexes_are_cache_entries()
         self.assertEqual(LIB.resolve("aaa"), a)
         self.assertEqual(LIB.resolve("bbb"), b)
         self.assertEqual(LIB.idx_for("aaa"), "1")
@@ -36,6 +41,7 @@ class TestLibraryIdentity(unittest.TestCase):
     def test_readers_cannot_mutate_published_entries(self):
         entry = {"uid": "aaa", "title": "A", "file": "/tmp/a.mp3"}
         LIB._publish([entry])
+        assert_all_uid_indexes_are_cache_entries()
         resolved = LIB.resolve("aaa")
         snapshot = LIB.snapshot()[0][1]
         resolved["title"] = "other"
@@ -48,6 +54,7 @@ class TestLibraryIdentity(unittest.TestCase):
         a = {"uid": "aaa", "title": "A", "file": "/tmp/a.mp3"}
         b = {"uid": "bbb", "title": "B", "file": "/tmp/b.mp3"}
         LIB._publish([a, b])
+        assert_all_uid_indexes_are_cache_entries()
         self.assertIsNone(LIB.resolve("0"))
         self.assertEqual(LIB.resolve("aaa"), a)
 
@@ -56,9 +63,12 @@ class TestLibraryIdentity(unittest.TestCase):
         old = {"uid": "old", "title": "A", "file": "/tmp/a.mp3"}
         new = {"uid": "new", "title": "A", "file": "/tmp/a.mp3"}
         LIB.reset_library_state(cache={"0": old}, by_uid={"old": old})
+        assert_all_uid_indexes_are_cache_entries()
         with patch.object(LIB, "_entry", return_value=new), \
              patch.object(LIB.LI, "flush"):
             LIB.refresh("old")
+        assert_uid_index_is("new", new)
+        assert_uid_index_is_cache_entry("new")
         self.assertIsNone(LIB.resolve("old"))
         self.assertEqual(LIB.resolve("new"), new)
         self.assertEqual(dict(LIB.snapshot())["0"], new)
@@ -72,11 +82,15 @@ class TestLibraryIdentity(unittest.TestCase):
             copy = {"uid": "same", "title": "A", "file": str(c)}
             new = {"uid": "new", "title": "A", "file": str(a)}
             LIB.reset_library_state(cache={"0": old, "1": copy}, by_uid={"same": old})
+            assert_all_uid_indexes_are_cache_entries()
             def entry(path, group, **kw):
                 return new if str(path) == str(a) else copy
             with patch.object(LIB, "_entry", side_effect=entry), \
                  patch.object(LIB.LI, "flush"):
                 LIB.refresh("same")
+            assert_uid_index_is("same", copy)
+            assert_uid_index_is("new", new)
+            assert_uid_index_is_cache_entry("new")
             self.assertEqual(LIB.resolve("same"), copy)   # 旧 uid 指向剩余副本
             self.assertEqual(LIB.resolve("new"), new)
             self.assertEqual(dict(LIB.snapshot())["0"], new)
@@ -152,6 +166,7 @@ class TestLibraryIdentity(unittest.TestCase):
         entry = {"uid": "seed", "title": "seed", "file": "/tmp/seed.mp3"}
         LIB.reset_library_state(cache={"4": entry}, by_uid={"seed": entry},
                                 last_missing=["lost"])
+        assert_all_uid_indexes_are_cache_entries()
 
         missing = LIB.missing_snapshot()
         missing.clear()
@@ -159,6 +174,35 @@ class TestLibraryIdentity(unittest.TestCase):
         self.assertEqual(LIB.resolve("seed"), entry)
         self.assertEqual(LIB.idx_for("seed"), "4")
         self.assertEqual(LIB.missing_snapshot(), ["lost"])
+
+    def test_reset_duplicate_uid_defaults_to_last_cache_entry(self):
+        first = {"uid": "duplicate", "title": "first", "file": "/tmp/first.mp3"}
+        last = {"uid": "duplicate", "title": "last", "file": "/tmp/last.mp3"}
+        LIB.reset_library_state(cache={"0": first, "1": last})
+        self.assertEqual(LIB.resolve("duplicate"), last)
+        assert_all_uid_indexes_are_cache_entries()
+
+        LIB.reset_library_state(cache={"0": first, "1": last},
+                                by_uid={"duplicate": first})
+        self.assertEqual(LIB.resolve("duplicate"), first)
+        assert_all_uid_indexes_are_cache_entries()
+
+    def test_reset_rejects_detached_or_incomplete_uid_index(self):
+        entry = {"uid": "seed", "title": "seed", "file": "/tmp/seed.mp3"}
+        other = {"uid": "other", "title": "other", "file": "/tmp/other.mp3"}
+        with self.assertRaisesRegex(ValueError, "requires cache"):
+            LIB.reset_library_state(by_uid={"seed": entry})
+        with self.assertRaisesRegex(ValueError, "omit by_uid"):
+            LIB.reset_library_state(cache={"0": entry}, by_uid=None)
+        with self.assertRaisesRegex(ValueError, "cache seed object"):
+            LIB.reset_library_state(cache={"0": entry}, by_uid={"seed": dict(entry)})
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            LIB.reset_library_state(cache={"0": entry}, by_uid={"other": entry})
+        with self.assertRaisesRegex(ValueError, "cover every UID"):
+            LIB.reset_library_state(cache={"0": entry, "1": other},
+                                    by_uid={"seed": entry})
+        self.assertEqual(LIB.snapshot(), [])
+        assert_all_uid_indexes_are_cache_entries()
 
     def test_unknown_ref(self):
         LIB._publish([])

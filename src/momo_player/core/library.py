@@ -196,57 +196,49 @@ def missing_snapshot() -> list[str]:
 
 
 def reset_library_state(*, cache=_UNSET, by_uid=_UNSET, last_missing=_UNSET) -> None:
-    """测试入口：串行化重置状态；无参时清空全部，可按需布置指定字段。"""
-    reset_all = cache is by_uid is last_missing is _UNSET
-    copies: dict[int, dict] = {}
-    new_cache = None
+    """测试入口：无参清空全部；只传 last_missing 保留缓存与 UID 索引。
+
+    传 cache 会替换缓存并重建索引；重复 UID 取 cache 插入顺序中的最后一项。
+    要选择其他副本，可与 cache 同传完整的 by_uid 映射：每个 UID 对应的值
+    必须是 cache seed 内同 UID 的原始对象（不能是等值副本）。无效映射在
+    修改状态前抛 ValueError。装入 owner 的条目及缺失列表均为浅拷贝。
+    未传 last_missing 时保留原值（无参调用除外）；空容器表示清空。
+    """
+    if cache is by_uid is last_missing is _UNSET:
+        cache, last_missing = {}, []
+    if by_uid is not _UNSET and (cache is _UNSET or by_uid is None):
+        raise ValueError("a by_uid mapping requires cache; omit by_uid to derive it")
+
+    new_cache = new_by_uid = None
     if cache is not _UNSET:
-        new_cache = {}
-        for key, value in (cache or {}).items():
-            copied = dict(value)
-            new_cache[str(key)] = copied
-            copies[id(value)] = copied
-    new_by_uid = None
-    if by_uid is not _UNSET and by_uid is not None:
-        cache_by_uid_file = {
-            (str(value.get("uid")), str(value.get("file"))): value
-            for value in (new_cache or {}).values() if value.get("uid")
-        }
-        new_by_uid = {}
-        for key, value in by_uid.items():
-            linked = copies.get(id(value))
-            if linked is None:
-                linked = cache_by_uid_file.get(
-                    (str(value.get("uid")), str(value.get("file"))))
-            new_by_uid[str(key)] = linked if linked is not None else dict(value)
+        seed = {str(idx): entry for idx, entry in (cache or {}).items()}
+        new_cache = {idx: dict(entry) for idx, entry in seed.items()}
+        new_by_uid = {str(entry["uid"]): entry for entry in new_cache.values()
+                      if entry.get("uid")}
+        if by_uid is not _UNSET:
+            copied = {id(entry): new_cache[idx] for idx, entry in seed.items()}
+            selected = {}
+            for key, entry in by_uid.items():
+                uid = str(key)
+                linked = copied.get(id(entry))
+                if linked is None:
+                    raise ValueError(f"by_uid entry {uid!r} must be a cache seed object")
+                if uid in selected or not linked.get("uid") or str(linked["uid"]) != uid:
+                    raise ValueError(f"by_uid key {uid!r} is duplicated or does not match its entry UID")
+                selected[uid] = linked
+            if selected.keys() != new_by_uid.keys():
+                raise ValueError("by_uid seed must cover every UID in cache exactly once")
+            new_by_uid = selected
+
     new_missing = None if last_missing is _UNSET else list(last_missing or [])
     # Keep the same order as a scan: serialize first, then lock mutable state.
     with _STATE.scan_lock:
         with _STATE.lock:
-            if reset_all:
-                _STATE.cache.clear()
-                _STATE.by_uid.clear()
-                _STATE.last_missing.clear()
-            else:
-                if new_cache is not None:
-                    _STATE.cache.clear()
-                    _STATE.cache.update(new_cache)
-                if by_uid is not _UNSET:
-                    if new_by_uid is None:
-                        _STATE.by_uid.clear()
-                        _STATE.by_uid.update({
-                            str(v["uid"]): v for v in _STATE.cache.values() if v.get("uid")
-                        })
-                    else:
-                        _STATE.by_uid.clear()
-                        _STATE.by_uid.update(new_by_uid)
-                elif new_cache is not None:
-                    _STATE.by_uid.clear()
-                    _STATE.by_uid.update({
-                        str(v["uid"]): v for v in _STATE.cache.values() if v.get("uid")
-                    })
-                if new_missing is not None:
-                    _STATE.last_missing[:] = new_missing
+            if new_cache is not None:
+                _STATE.cache = new_cache
+                _STATE.by_uid = new_by_uid
+            if new_missing is not None:
+                _STATE.last_missing[:] = new_missing
             _STATE.scan_changes = None
             _STATE.scan_match_status.clear()
 
