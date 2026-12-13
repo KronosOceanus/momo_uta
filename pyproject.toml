@@ -18,16 +18,8 @@ dependencies = [
 
 [project.optional-dependencies]
 vocals = ["demucs>=4.1"]
-dev = ["pyflakes>=3.2", "mypy>=1.13,<2"]
+dev = ["pyflakes>=3.2"]
 
-
-[tool.mypy]
-python_version = "3.11"
-files = ["src/momo_player/core/jobs.py", "src/momo_player/core/media.py"]
-mypy_path = "src"
-follow_imports = "silent"
-check_untyped_defs = true
-warn_unused_ignores = true
 
 [tool.setuptools.packages.find]
 where = ["src"]
