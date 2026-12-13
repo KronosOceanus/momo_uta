@@ -86,6 +86,9 @@ class TestMediaFacade(unittest.TestCase):
             popen.side_effect = fake_popen
             info = media.probe("input.wav")
         self.assertEqual(info, {"duration": 2.0, "sampleRate": 48_000.0, "channels": 2})
+        self.assertIs(type(info["duration"]), float)
+        self.assertIs(type(info["sampleRate"]), float)
+        self.assertIs(type(info["channels"]), int)
 
     def test_probe_timeout_kills_helper_process_group(self):
         with tempfile.TemporaryDirectory() as tmp:

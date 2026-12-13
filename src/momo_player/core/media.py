@@ -10,10 +10,21 @@ import tempfile
 import time
 from contextlib import nullcontext
 from pathlib import Path
+from typing import TypedDict
 
 from . import tools
 
 _MAX_ERROR_BYTES = 64 * 1024
+
+
+class ProbeResult(TypedDict):
+    """Validated metadata returned by the native media probe."""
+
+    duration: float
+    sampleRate: float
+    channels: int
+
+
 _ALLOWED_ERRORS = {
     "input_missing", "unsupported_format", "no_audio_track", "decode_failed",
     "output_failed", "invalid_args", "cancelled", "consumer_closed", "media_missing", "timeout",
@@ -73,7 +84,7 @@ def decode_error(stderr: bytes) -> MediaError:
 
 
 def probe(src: str | os.PathLike[str], *, timeout: float = 10,
-          cancel_requested=lambda: False) -> dict[str, float | int]:
+          cancel_requested=lambda: False) -> ProbeResult:
     if (type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0):
         raise MediaError("invalid_args", "probe 超时时间无效")
     command = _command("probe", "--input", str(Path(src).absolute()))

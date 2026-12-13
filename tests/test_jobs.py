@@ -20,6 +20,10 @@ def wait(job_id, timeout=3):
 class TestJobs(unittest.TestCase):
     def test_success_result(self):
         job = JOBS.start("test", "ok", lambda: {"value": 1})
+        self.assertEqual(job["state"], "queued")
+        self.assertEqual(set(job), {"id", "kind", "key", "state", "stage", "error",
+                                    "error_code", "result", "since", "updated", "committing"})
+        self.assertFalse(any(key.startswith("_") for key in job))
         done = wait(job["id"])
         self.assertEqual(done["state"], "done")
         self.assertEqual(done["result"], {"value": 1})
