@@ -4,8 +4,8 @@
 > 分层与模块职责见 [架构文档](../architecture.md)。
 
 ```text
-本文路径相对 data 根：
-  开发：<repo>/data
+本文路径相对数据根 STATE_DATA：
+  开发：~/Library/Application Support/momo uta dev/data
   打包：~/Library/Application Support/momo uta/data
 ```
 
