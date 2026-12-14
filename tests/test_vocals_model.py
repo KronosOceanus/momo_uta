@@ -57,6 +57,26 @@ class TestVocalModelPrefetch(unittest.TestCase):
         self.assertEqual(result["state"], "failed")
         self.assertIn("offline", result["error"])
 
+    def test_wait_has_timeout(self):
+        vocals._MODEL_EVENT.clear()
+        try:
+            with self.assertRaises(vocals.SeparationTimeout):
+                vocals.wait_model_prefetch(timeout=0.01)
+        finally:
+            vocals._MODEL_EVENT.set()
+
+    def test_successful_use_clears_stale_prefetch_failure(self):
+        vocals._model_set_state("failed", error="offline")
+        vocals._model_mark_ready_after_use()
+        result = vocals.model_prefetch_status()
+        self.assertEqual(result["state"], "ready")
+        self.assertIsNone(result["error"])
+
+    def test_successful_use_does_not_change_unavailable(self):
+        vocals._model_set_state("unavailable")
+        vocals._model_mark_ready_after_use()
+        self.assertEqual(vocals.model_prefetch_status()["state"], "unavailable")
+
     def test_wait_is_cancelable_while_downloading(self):
         entered, release = threading.Event(), threading.Event()
         def download():
