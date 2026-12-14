@@ -1,6 +1,6 @@
 # 开发与测试
 
-> 面向维护者：常用命令、检查器边界、日志、缓存清理和开发入口。  
+> 面向维护者：常用命令、检查器边界、日志、缓存清理和开发入口。
 > 当前前端是原生 ES modules；边界总览见 [项目契约](../契约.md)。
 
 ## 0. 常用命令
@@ -19,6 +19,7 @@ make clean-cache
 make clean-index
 make clean-vocals
 make clean-tmp
+make clean-dist
 make check-release
 ```
 
@@ -53,7 +54,7 @@ make test
 当前基线：
 
 ```text
-675 Python
+677 Python
 214 Node
 WKWebView smoke：页面、歌单、歌词、shutdown_ready
 ```
@@ -209,6 +210,7 @@ ZIP / DMG：仅在显式设置 MOMO_PACKAGE_FORMAT 时生成
 
 ```text
 make clean-cache / clean-index / clean-vocals 只删可重建数据。
+make clean-dist 清旧版本包，保留当前版本 app、dist/native 和 dist/build。
 权威 nhlrc / playlists / song_meta / imports 不在清理命令里。
 ```
 
