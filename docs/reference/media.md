@@ -144,6 +144,23 @@ full  内置 demucs + torch
 
 人声任务的生命周期、取消、缓存和清理见 [人声分离任务](vocals-jobs.md)。
 
+### 5.1 启动预取
+
+`full` 启动后会在后台检查模型缓存；缺少模型时只下载模型文件，不导入 torch、不加载 Demucs 推理模型，也不阻塞窗口启动。
+
+状态：
+
+```text
+checking     检查缓存
+downloading  下载模型文件
+ready        已就绪
+failed       下载失败
+unavailable  thin / 不支持预取
+```
+
+前端通过 `/api/vocals/model` 轮询状态，只在 `checking` / `downloading` / `failed` 时显示提示。`thin` 不做预取。
+首次人声分离如果遇到仍在进行的预取，会等待同一个下载任务，不会重复下载；预取失败不会阻止窗口启动或后续手动重试分离。
+
 ## 6. 磁盘与取消
 
 ```text

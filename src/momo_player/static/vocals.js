@@ -1,11 +1,13 @@
 /* 人声任务状态 / 任务列表 / 取消 */
-export function createVocals({autoStart, viewedSong, librarySongTitle, viewMode, api, waitJob, loadWave, refreshSong, done}) {
+export function createVocals({autoStart, modelPrefetch, viewedSong, librarySongTitle, viewMode, api, waitJob, loadWave, refreshSong, done}) {
 const state = {
   status: null,
   uid: null,
   jobs: new Map(),
   pinned: false,
   closeTimer: null,
+  model: null,
+  modelTimer: null,
   signature: null,
 };
 let mounted = false;
@@ -102,6 +104,32 @@ function scheduleCloseVTasks(){
   if(state.pinned) return;
   clearTimeout(state.closeTimer);
   state.closeTimer=setTimeout(()=>{ if(!state.pinned) closeVTasks(true); },180);
+}
+
+function paintModelStatus(){
+  const el=document.getElementById('modelchip');
+  if(!el) return;
+  const st=state.model;
+  if(!st || !['checking','downloading','failed'].includes(st.state)){
+    el.hidden=true;
+    return;
+  }
+  el.hidden=false;
+  el.textContent=st.state==='failed' ? '人声模型准备失败' : '人声模型准备中…';
+  el.title=st.state==='failed'
+    ? (st.error || '模型下载失败，可重启应用后重试')
+    : '首次人声分离前会在后台准备模型';
+}
+function pollModelStatus(){
+  const chip=document.getElementById('modelchip');
+  if(!chip || !modelPrefetch) return;
+  api('/api/vocals/model').then(st=>{
+    state.model=st;
+    paintModelStatus();
+    if(st && (st.state==='checking' || st.state==='downloading')){
+      state.modelTimer=setTimeout(pollModelStatus, 1000);
+    }
+  }).catch(()=>{ state.model={state:'idle'}; paintModelStatus(); });
 }
 
 function paintVStatus(){
@@ -284,6 +312,7 @@ function mount(){
   if(all) all.onclick=cancelAllVocals;
   bindVList();
   refreshActiveVJobs();
+  if(document.getElementById('modelchip')) pollModelStatus();
 }
 
 return {
