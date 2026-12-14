@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import array
+import importlib.util
 import math
 import os
 import shutil
@@ -71,6 +72,115 @@ class Ticket:
 
 _queue: Queue[tuple[Ticket, str]] = Queue()
 _states: dict[str, Ticket] = {}
+
+# Demucs 4.1 prefers the Hugging Face checkpoint repo and can fall back to the
+# legacy torch hub cache. Prefetch only downloads cache files; it must not import
+# torch or construct the separation model on the UI startup path.
+_MODEL_REPO = "adefossez/HTDemucs"
+_MODEL_FILES = ("htdemucs.yaml", "955717e8.safetensors")
+_MODEL_TORCH_FILES = ("955717e8-8726e21a.th",)
+_MODEL_LOCK = threading.RLock()
+_MODEL_STATUS: dict[str, object] = {"state": "idle", "error": None, "updated": time.time()}
+_MODEL_EVENT = threading.Event()
+_MODEL_EVENT.set()
+_MODEL_THREAD: threading.Thread | None = None
+
+
+def _model_prefetch_supported() -> bool:
+    if MODEL != "htdemucs":
+        return False
+    try:
+        return importlib.util.find_spec("demucs") is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def _model_cached() -> bool:
+    """Check known model caches without importing torch/demucs."""
+    try:
+        from huggingface_hub import try_to_load_from_cache
+        hf_cached = all(
+            isinstance(path, str) and Path(path).is_file()
+            for filename in _MODEL_FILES
+            for path in (try_to_load_from_cache(_MODEL_REPO, filename),)
+        )
+        if hf_cached:
+            return True
+    except Exception:
+        pass
+    torch_home = Path(os.environ.get("TORCH_HOME") or (Path.home() / ".cache" / "torch"))
+    checkpoints = torch_home / "hub" / "checkpoints"
+    return any((checkpoints / filename).is_file() for filename in _MODEL_TORCH_FILES)
+
+
+def _set_hf_endpoint() -> None:
+    endpoint = VC.get("hf_endpoint")
+    if endpoint:
+        os.environ.setdefault("HF_ENDPOINT", str(endpoint))
+
+
+def _download_model() -> None:
+    _set_hf_endpoint()
+    from huggingface_hub import hf_hub_download
+    for filename in _MODEL_FILES:
+        hf_hub_download(repo_id=_MODEL_REPO, filename=filename)
+
+
+def _model_set_state(state: str, *, error: str | None = None) -> None:
+    with _MODEL_LOCK:
+        _MODEL_STATUS.update(state=state, error=error[:300] if error else None,
+                             updated=time.time())
+
+
+def _run_model_prefetch() -> None:
+    try:
+        _set_hf_endpoint()
+        if _model_cached():
+            _model_set_state("ready")
+            return
+        _model_set_state("downloading")
+        _download_model()
+        _model_set_state("ready")
+    except Exception as exc:
+        diag.log("vocals.model", f"prefetch failed: {exc}")
+        _model_set_state("failed", error=str(exc))
+    finally:
+        _MODEL_EVENT.set()
+
+
+def model_prefetch_status() -> dict:
+    """Return the model preparation state for the startup status chip."""
+    with _MODEL_LOCK:
+        return dict(_MODEL_STATUS)
+
+
+def start_model_prefetch() -> dict:
+    """Start one background model download after startup; never block the UI."""
+    global _MODEL_THREAD
+    if not _model_prefetch_supported():
+        _model_set_state("unavailable")
+        _MODEL_EVENT.set()
+        return model_prefetch_status()
+    with _MODEL_LOCK:
+        if _MODEL_STATUS.get("state") in ("checking", "downloading", "ready", "unavailable"):
+            return dict(_MODEL_STATUS)
+        if _MODEL_THREAD is not None and _MODEL_THREAD.is_alive():
+            return dict(_MODEL_STATUS)
+        _MODEL_STATUS.update(state="checking", error=None, updated=time.time())
+        _MODEL_EVENT.clear()
+        _MODEL_THREAD = threading.Thread(target=_run_model_prefetch, daemon=True,
+                                         name="vocals-model-prefetch")
+        _MODEL_THREAD.start()
+        return dict(_MODEL_STATUS)
+
+
+def wait_model_prefetch(*, cancel_requested=lambda: False) -> None:
+    """Wait for an already-started prefetch; failures do not block separation."""
+    event = _MODEL_EVENT
+    while not event.is_set():
+        if cancel_requested():
+            raise Cancelled()
+        event.wait(0.1)
 
 
 def paths(uid: str) -> tuple[Path, Path, Path]:
@@ -458,6 +568,7 @@ def _separate(uid: str, audio: str, *, ticket: Ticket | None = None) -> dict:
             demucs_input = str(staged_input)
 
         require_current()
+        wait_model_prefetch(cancel_requested=canceled)
         cmd = _demucs_cmd() + ["--two-stems=vocals",
                                 "-n", MODEL, "-o", str(tmp), demucs_input]
         env = dict(os.environ)

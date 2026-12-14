@@ -138,6 +138,7 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
     srv = make_server(0)                     # 随机端口，不占 8766
     port = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    VOC.start_model_prefetch()               # full 包启动后预热模型文件，不加载推理模型
 
     shutdown_lock = threading.Lock()
     shutdown = {"attempt": 0, "pending": False, "ok": False}

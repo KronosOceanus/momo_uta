@@ -64,6 +64,7 @@ const libraryView = createLibraryView({
 });
 const vocals = createVocals({
   autoStart: config.vocals?.auto_start,
+  modelPrefetch: config.vocals?.model_prefetch,
   viewedSong: () => lyrics.song(), viewMode: () => lyrics.mode(),
   librarySongTitle(uid) {
     const song = library.findSong(uid);
