@@ -12,10 +12,10 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-from .paths import CONFIG, ROOT
+from .paths import CONFIG, STATE_DATA
 
 DEFAULTS = CONFIG / "defaults.json"
-LOCAL = ROOT / "data" / "config.json"
+LOCAL = STATE_DATA / "config.json"
 LOCAL_CONFIG_WARNING = ""
 
 

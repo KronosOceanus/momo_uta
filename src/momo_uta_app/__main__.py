@@ -80,8 +80,8 @@ def _acquire_instance_lock(path: str | Path | None = None):
         import fcntl
     except ImportError:                       # pragma: no cover - macOS target
         return None
-    from momo_yomi.paths import ROOT
-    p = Path(path) if path is not None else ROOT / "data" / "app.lock"
+    from momo_yomi.paths import APP_LOCK
+    p = Path(path) if path is not None else APP_LOCK
     p.parent.mkdir(parents=True, exist_ok=True)
     fh = open(p, "a+", encoding="utf-8")
     try:
@@ -118,6 +118,7 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
     if instance_lock is None:
         _already_running()
         return
+    bootstrap()
     try:
         log_path = logsetup.setup()
     except Exception as e:
@@ -130,7 +131,6 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
     missing = TOOLS.missing_tools()
     if missing:
         diag.log("tools", "missing: " + ", ".join(missing))
-    bootstrap()
     LIB.load_cache_for_playlists()
     VOC.cleanup(protected={v.get("uid") for _, v in LIB.snapshot()})
     CACHE_CLEAN.cleanup_startup()
@@ -158,10 +158,10 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
             """用 Finder 打开当前用户数据目录；路径由后端决定，前端不硬编码。"""
             try:
                 import subprocess
-                from momo_yomi.paths import DATA
-                DATA.mkdir(parents=True, exist_ok=True)
-                subprocess.run(["open", str(DATA)], check=False)
-                return {"ok": True, "path": str(DATA)}
+                from momo_yomi.paths import STATE_DATA
+                STATE_DATA.mkdir(parents=True, exist_ok=True)
+                subprocess.run(["open", str(STATE_DATA)], check=False)
+                return {"ok": True, "path": str(STATE_DATA)}
             except Exception as e:
                 return {"ok": False, "error": str(e)}
 

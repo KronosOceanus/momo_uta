@@ -12,7 +12,7 @@ from time import monotonic, sleep
 from urllib.parse import urlencode
 
 from momo_yomi.config import LY as CFG
-from momo_yomi.paths import BUNDLE
+from momo_yomi.paths import SOURCE_CURATED
 
 from .. import http as HTTP
 from ...lrc_doc import METADATA
@@ -26,7 +26,7 @@ _HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://y.qq.com/"}
 _ID = re.compile(r"[A-Za-z0-9]{1,32}")
 _OFFSET = re.compile(r"\[offset:([+-]?[0-9]{1,9})\]", re.IGNORECASE)
 _TAG = re.compile(r"\[([0-9]{1,4}):([0-5]?[0-9])(?:\.([0-9]{1,3}))?\]")
-_ALIAS_FILE = BUNDLE / "data" / "curated" / "qq_lyrics_aliases.json"
+_ALIAS_FILE = SOURCE_CURATED / "qq_lyrics_aliases.json"
 _MAX_CUES = 10_000
 _MAX_LRC_CHARS = 2 * 1024 * 1024
 _SEARCH_TIMEOUT_S = 12.0

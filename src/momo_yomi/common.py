@@ -1,24 +1,31 @@
-"""评测与工具用的公共设施（路径从 paths.py 来）。
+"""评测与工具用的公共设施（路径固定在仓库/资源根）。
 
-引擎不 import 这个文件；只有 tools/ 用得到。
+标注引擎由应用直接调用；评测工具通过子进程调用标注引擎，并显式使用资源根的词表。
 """
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import unicodedata
 from pathlib import Path
 
-from .paths import CACHE, CORPUS, CURATED, ROOT, TABLES
+from .paths import SOURCE_ROOT, SOURCE_DATA, SOURCE_CURATED, TABLES
 
-# 评测
-EVAL = ROOT / "eval"
-GOLD = EVAL / "gold"            # 标准答案（资产）
-REPORTS = EVAL / "reports"      # 自动生成（可重建）
+ROOT = SOURCE_ROOT
+DATA = SOURCE_DATA
+CACHE = SOURCE_DATA / "cache"
+CORPUS = SOURCE_DATA / "corpus"
+CURATED = SOURCE_CURATED
+SOURCES = SOURCE_DATA / "sources"
+TOOLS = SOURCE_ROOT / "tools"
+EVAL = SOURCE_ROOT / "eval"
+GOLD = EVAL / "gold"
+REPORTS = EVAL / "reports"
 
 __all__ = [
-    "CACHE", "CORPUS", "CURATED", "ROOT", "TABLES",
+    "CACHE", "CORPUS", "CURATED", "DATA", "ROOT", "SOURCES", "TABLES", "TOOLS",
     "EVAL", "GOLD", "REPORTS",
     "DEFAULT_CMD", "Annotator",
     "segments_of", "run_all", "load_gold", "normalize",
@@ -28,7 +35,7 @@ DEFAULT_CMD = [sys.executable, "-m", "momo_yomi.annotate", "--stdio"]
 
 
 class Annotator:
-    """常驻的 stdio 标注器。"""
+    """Launch the stdio annotator using repository-versioned curated resources."""
 
     def __init__(self, cmd: list[str] | str | None = None, timeout: int = 60):
         if cmd is None:
@@ -38,8 +45,11 @@ class Annotator:
         else:
             argv = cmd
         self.timeout = timeout
+        env = dict(os.environ)
+        env.setdefault("MOMO_CURATED_ROOT", str(CURATED))
         self.proc = subprocess.Popen(
-            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1,
+            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+            bufsize=1, env=env,
         )
 
     def annotate(self, text: str) -> dict:

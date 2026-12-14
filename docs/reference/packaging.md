@@ -347,16 +347,17 @@ PyInstaller onedir
 ## 7. 路径问题
 
 ```text
-paths.BUNDLE
-  = .app 内只读资源，来自 PyInstaller _MEIPASS
+paths.SOURCE_ROOT / paths.BUNDLE
+  = 开发时仓库根，打包时 .app 内只读资源（PyInstaller _MEIPASS）
 
-paths.ROOT
-  = 可写用户目录
-    ~/Library/Application Support/momo uta
-    可用 MOMO_HOME 覆盖
+paths.STATE_ROOT / paths.ROOT
+  = 可写用户状态根
+    开发：~/Library/Application Support/momo uta dev
+    打包：~/Library/Application Support/momo uta
 
-开发时：
-  BUNDLE = ROOT = 项目根
+状态根优先级：MOMO_STATE_HOME > MOMO_HOME > NIHONCO_HOME > 模式默认值。
+开发版新状态目录不迁移、不回读仓库旧运行数据；旧文件留在原处。
+打包版保留现有旧品牌目录兼容行为。可写状态不得落到 .app 内部。
 ```
 
 只读资源：
@@ -384,6 +385,11 @@ data/config.json
 ```text
 首次启动由 paths.bootstrap() 建目录并复制默认表。
 可写目录不能落到 .app 内部。
+```
+
+```text
+LLM 密钥：DEEPSEEK_API_KEY 环境变量始终优先；开发模式允许从 SOURCE_ROOT/.env 读取。
+冻结打包模式不读取 bundle/.env 或 STATE_ROOT/.env，.env 不得进入 app bundle。
 ```
 
 ## 8. 菜单栏名称

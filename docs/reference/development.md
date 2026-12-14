@@ -54,7 +54,7 @@ make test
 当前基线：
 
 ```text
-677 Python
+690 Python（2 skipped）
 214 Node
 WKWebView smoke：页面、歌单、歌词、shutdown_ready
 ```
@@ -142,7 +142,7 @@ installX(NH)
 ## 6. 日志
 
 ```text
-data/cache/app.log
+STATE_DATA/cache/app.log
 ```
 
 ```text
@@ -183,7 +183,42 @@ app 使用随机端口。
 demo 模式按需发布 window.__MOMO_DEMO_API__。
 ```
 
-## 8. 打包
+## 8. 打包与运行时路径
+
+```text
+资源根 SOURCE_ROOT：开发为仓库根，打包为 PyInstaller bundle
+状态根 STATE_ROOT：开发为 ~/Library/Application Support/momo uta dev
+              打包为 ~/Library/Application Support/momo uta
+
+开发版与正式版状态相互隔离。
+开发版切换到新状态根时不迁移、不回读、不清理仓库已有数据；旧文件留在原处。
+状态目录缺失时只初始化默认资源副本和空白用户数据，不从仓库旧运行数据复制。
+```
+
+状态根可以显式覆盖，优先级如下：
+
+```text
+MOMO_STATE_HOME > MOMO_HOME > NIHONCO_HOME > 当前模式默认目录
+```
+
+这些变量只影响状态根，不改变资源根或构建/评测工具的仓库路径。测试应设置临时 `MOMO_STATE_HOME`。
+
+路径查看：
+
+```text
+「打开数据目录」显示当前实际 STATE_DATA（STATE_ROOT/data）。
+```
+
+### 本地 LLM 密钥
+
+```text
+DEEPSEEK_API_KEY 环境变量优先。
+开发模式没有环境变量时从 SOURCE_ROOT/.env 读取。
+打包模式只读取进程环境变量，不从 bundle/.env 或 STATE_ROOT/.env 读取。
+.env 不应进入 app bundle；仓库 .env 由 .gitignore 排除。
+```
+
+### 打包
 
 ```bash
 ./packaging/build.sh thin
@@ -196,16 +231,11 @@ ZIP / DMG：仅在显式设置 MOMO_PACKAGE_FORMAT 时生成
 包校验：make check-release
 ```
 
-```text
-打包用户数据：~/Library/Application Support/momo uta/data
-开发数据：<repo>/data
-```
-
 ## 9. 数据安全
 
 ```text
-不要用测试写真实 data/curated、data/lyrics。
-测试使用 tempfile / patch 指向临时目录。
+不要用测试写真实 STATE_DATA/curated、STATE_DATA/lyrics。
+测试使用 tempfile / patch 指向临时状态根。
 ```
 
 ```text
