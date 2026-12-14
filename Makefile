@@ -5,7 +5,7 @@ PY := $(shell [ -x .venv/bin/python ] && echo .venv/bin/python || echo python3)
         build-tables build-resource build-holdout build-prose build-lyrics \
         eval-dummy eval eval-real eval-kanji eval-gen eval-test eval-llm \
         ceiling stats tables-check build-stats audit gold-audit audit-patches \
-        clean-cache clean-index clean-vocals clean-tmp all api check-release
+        clean-cache clean-index clean-vocals clean-tmp clean-dist all api check-release
 
 help:
 	@echo "make test            # 完整检查（需要支持 --test 和 --experimental-vm-modules 的 Node.js）"
@@ -138,5 +138,8 @@ clean-vocals:
 clean-tmp:
 	rm -rf data/tmp
 	@echo "已清理：data/tmp"
+
+clean-dist:
+	$(PY) scripts/clean_dist.py
 
 all: test build-prose build-lyrics eval-dummy

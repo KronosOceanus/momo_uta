@@ -38,6 +38,9 @@ MOMO_PACKAGE_FORMAT=dmg ./packaging/build.sh thin|full
 
 # 显式指定架构（x86_64 需要 x86_64 Python 环境）
 MOMO_TARGET_ARCH=arm64 ./packaging/build.sh thin
+
+# 清理旧版本 app / 归档；保留当前版本、dist/native 和 dist/build
+make clean-dist
 MOMO_TARGET_ARCH=x86_64 \
 MOMO_PYTHON=.venv-x86/bin/python \
 MOMO_PYINSTALLER=.venv-x86/bin/pyinstaller \
@@ -170,6 +173,15 @@ Bundle ID 影响系统身份
 ```
 
 thin 和 full 使用同一个 App 显示名，分别放在 `dist/<arch>/thin/`、`dist/<arch>/full/`。
+
+`make clean-dist` 按 `pyproject.toml` 的当前版本判断：
+
+```text
+保留  dist/<arch>/<variant>/桃歌.app（当前版本）
+保留  dist/native/
+保留  dist/build/（构建中间目录）
+删除  旧版本 .app、旧 ZIP / DMG、dist/test、dist/tools
+```
 zip 文件名带版本、variant 和架构，避免下载时混淆。打包后用 `scripts/fix_zip_unicode.py` 标记 UTF-8 文件名，避免其他解压工具把 `桃歌.app` 显示成乱码。
 
 ## 0.2 自动发版

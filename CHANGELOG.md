@@ -15,10 +15,11 @@
 - job 快照和 media probe 增加基础类型契约。
 - Release workflow 增加 `make test` 门禁。
 - Release 资产名改用 `momo_uta-` 前缀。
+- 新增 `make clean-dist`，按当前版本清理旧 app / 归档和测试残留，保留 `dist/build`、当前 app 与 native helper。
 
 ### 验证
 
-- Python 675 passed，1 skipped。
+- Python 677 passed，1 skipped。
 - Node.js 214 passed。
 - 架构检查、前端检查和 Python lint 通过。
 

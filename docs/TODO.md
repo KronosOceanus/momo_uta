@@ -54,19 +54,6 @@
   - 每拆一步补等价性测试
 - 验收：两个函数都降到可读长度，行为不变。
 
-### 7. 本地 `dist/` 残留和 clean-dist
-
-- 状态：⬜ 未做
-- 现状：
-  - `dist/x86_64/full` 仍是 1.6.10
-  - 旧 full 里还带 `Contents/Frameworks/bin/ffmpeg`
-  - `dist/` 被 gitignore，但会误导本地 `check-release`
-- 方向：
-  - 增加 `make clean-dist`
-  - 清理旧架构、旧版本和 test 产物
-  - 保留当前 arm64 的 thin/full 与原生 helper
-- 验收：clean-dist 后 `dist/` 只包含当前版本和显式保留的本地产物。
-
 ## 功能待办
 
 ### 8. 合盖唤醒后的播放时间跳变
