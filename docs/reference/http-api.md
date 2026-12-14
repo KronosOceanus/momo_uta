@@ -372,16 +372,16 @@ POST /api/update/check
 
 只读取固定 GitHub 仓库的 latest Release 元数据，不下载、不替换应用。
 
-成功：
+成功（版本号为字段示例，不代表当前版本）：
 
 ```json
 {
   "ok": true,
-  "current": "1.6.10",
-  "latest": "1.6.11",
-  "tag": "v1.6.11",
+  "current": "1.6.0",
+  "latest": "1.6.1",
+  "tag": "v1.6.1",
   "has_update": true,
-  "url": "https://github.com/KronosOceanus/momo_uta/releases/tag/v1.6.11",
+  "url": "https://github.com/KronosOceanus/momo_uta/releases/tag/v1.6.1",
   "notes": "更新说明",
   "published_at": "2026-12-07T00:00:00Z"
 }
