@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.6.21] - 2026-12-14
+
+### 启动与媒体
+
+- full 启动后后台检查并预取 Demucs 模型文件，不阻塞窗口，不加载推理模型。
+- 启动预取与首次人声分离共用同一个下载任务；分离等待以 `vocals.run_timeout_s` 为上限。
+- 预取失败不阻塞启动；后续 Demucs 推理成功会清除旧失败状态。
+- 模型状态接口与界面提示增加有限轮询，连续失败后停止轮询并隐藏。
+
+### 结构与发布
+
+- 曲库内存状态收口到 `LibraryState`，测试统一使用 `reset_library_state()`。
+- job 快照和 media probe 增加基础类型契约。
+- Release workflow 增加 `make test` 门禁。
+- Release 资产名改用 `momo_uta-` 前缀。
+
+### 验证
+
+- Python 675 passed，1 skipped。
+- Node.js 214 passed。
+- 架构检查、前端检查和 Python lint 通过。
+
 ## [1.6.20] - 2026-12-12
 
 ### 官网与下载
