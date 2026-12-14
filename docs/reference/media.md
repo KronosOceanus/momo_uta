@@ -158,7 +158,7 @@ failed       下载失败
 unavailable  thin / 不支持预取
 ```
 
-前端通过 `/api/vocals/model` 轮询状态，只在 `checking` / `downloading` / `failed` 时显示提示。`thin` 不做预取。
+前端通过 `/api/vocals/model` 轮询状态，只在 `checking` / `downloading` / `failed` 时显示提示；状态接口连续不可用达到有限重试次数后停止轮询并隐藏提示。`thin` 不做预取。
 首次人声分离如果遇到仍在进行的预取，会等待同一个下载任务，不会重复下载；等待最多使用 `vocals.run_timeout_s` 预算，超时后本次任务失败且可重试。预取失败不会阻止窗口启动；后续 Demucs 推理成功后，模型状态会更新为 `ready`。
 
 ## 6. 磁盘与取消

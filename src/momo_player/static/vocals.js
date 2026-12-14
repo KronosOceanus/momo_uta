@@ -1,4 +1,6 @@
 /* 人声任务状态 / 任务列表 / 取消 */
+const MODEL_STATUS_MAX_FAILURES = 3;
+
 export function createVocals({autoStart, modelPrefetch, viewedSong, librarySongTitle, viewMode, api, waitJob, loadWave, refreshSong, done}) {
 const state = {
   status: null,
@@ -8,6 +10,7 @@ const state = {
   closeTimer: null,
   model: null,
   modelTimer: null,
+  modelPollFailures: 0,
   signature: null,
 };
 let mounted = false;
@@ -123,16 +126,25 @@ function paintModelStatus(){
 function pollModelStatus(){
   const chip=document.getElementById('modelchip');
   if(!chip || !modelPrefetch) return;
+  clearTimeout(state.modelTimer);
+  state.modelTimer=null;
   api('/api/vocals/model').then(st=>{
+    state.modelPollFailures=0;
     state.model=st;
     paintModelStatus();
     if(st && (st.state==='checking' || st.state==='downloading')){
       state.modelTimer=setTimeout(pollModelStatus, 1000);
     }
   }).catch(()=>{
+    state.modelPollFailures += 1;
     state.model={state:'idle'};
     paintModelStatus();
-    state.modelTimer=setTimeout(pollModelStatus, 1500);
+    if(state.modelPollFailures < MODEL_STATUS_MAX_FAILURES){
+      state.modelTimer=setTimeout(pollModelStatus, 1500);
+    }else{
+      state.modelTimer=null;
+      chip.hidden=true;
+    }
   });
 }
 
