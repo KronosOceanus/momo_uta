@@ -129,7 +129,11 @@ function pollModelStatus(){
     if(st && (st.state==='checking' || st.state==='downloading')){
       state.modelTimer=setTimeout(pollModelStatus, 1000);
     }
-  }).catch(()=>{ state.model={state:'idle'}; paintModelStatus(); });
+  }).catch(()=>{
+    state.model={state:'idle'};
+    paintModelStatus();
+    state.modelTimer=setTimeout(pollModelStatus, 1500);
+  });
 }
 
 function paintVStatus(){

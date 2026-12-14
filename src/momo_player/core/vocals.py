@@ -132,6 +132,13 @@ def _model_set_state(state: str, *, error: str | None = None) -> None:
                              updated=time.time())
 
 
+def _model_mark_ready_after_use() -> None:
+    """A successful Demucs run proves the model is usable after prefetch failed."""
+    with _MODEL_LOCK:
+        if _MODEL_STATUS.get("state") != "unavailable":
+            _MODEL_STATUS.update(state="ready", error=None, updated=time.time())
+
+
 def _run_model_prefetch() -> None:
     try:
         _set_hf_endpoint()
@@ -174,13 +181,20 @@ def start_model_prefetch() -> dict:
         return dict(_MODEL_STATUS)
 
 
-def wait_model_prefetch(*, cancel_requested=lambda: False) -> None:
-    """Wait for an already-started prefetch; failures do not block separation."""
+def wait_model_prefetch(*, cancel_requested=lambda: False,
+                        timeout: float | None = None) -> None:
+    """Wait for the shared prefetch, bounded by the vocals run budget."""
     event = _MODEL_EVENT
+    deadline = time.monotonic() + (float(VC["run_timeout_s"]) if timeout is None else max(0, timeout))
     while not event.is_set():
         if cancel_requested():
             raise Cancelled()
-        event.wait(0.1)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise SeparationTimeout("等待人声模型准备超时")
+        event.wait(min(0.1, remaining))
+    if cancel_requested():
+        raise Cancelled()
 
 
 def paths(uid: str) -> tuple[Path, Path, Path]:
@@ -583,6 +597,7 @@ def _separate(uid: str, audio: str, *, ticket: Ticket | None = None) -> dict:
             raise Cancelled()
         if r.returncode != 0:
             raise RuntimeError((r.stderr or r.stdout or "demucs 失败")[-400:])
+        _model_mark_ready_after_use()
 
         src = next(tmp.rglob("vocals.wav"), None) or next(tmp.rglob("vocals.*"), None)
         if not src:
