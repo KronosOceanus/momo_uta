@@ -113,17 +113,19 @@ annotate / romaji / render / kana / counters / invariants / thresholds
 
 ```text
 开发：
-  <repo>/data
+  SOURCE_ROOT = <repo>
+  STATE_ROOT = ~/Library/Application Support/momo uta dev
 
 打包：
-  ~/Library/Application Support/momo uta/data
-  可用 MOMO_HOME 覆盖
+  SOURCE_ROOT = PyInstaller BUNDLE（只读资源）
+  STATE_ROOT = ~/Library/Application Support/momo uta
+
+状态根优先级：MOMO_STATE_HOME > MOMO_HOME > NIHONCO_HOME > 模式默认值。
+MOMO_HOME / NIHONCO_HOME 仅覆盖状态根，不改变资源或工具产物路径。
+开发切换新状态根不迁移、不回读或删除仓库内旧运行数据。
 ```
 
-```text
-本文表格里的 data/... 都相对于这个根目录。
-只读表/静态文件在 .app 的 Resources，不在用户数据根。
-```
+本文表格里的 data/... 都相对于 STATE_ROOT/data。只读表/静态文件从 SOURCE_ROOT 读取。
 
 ### 2.2 权威数据
 

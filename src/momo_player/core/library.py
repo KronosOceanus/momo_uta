@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from momo_yomi.config import LB, LY as LY_CFG
-from momo_yomi.paths import ROOT
+from momo_yomi.paths import STATE_DATA
 
 from . import diag
 from . import fingerprint as FP
@@ -24,7 +24,7 @@ from . import playlists as PL
 from .lyrics import automatic, document, normalize
 
 MUSIC = Path.home() / "Music" / "网易云音乐"
-IMPORTS = ROOT / "data" / "curated" / "imports.json"     # 导入的音频路径（不在 music_dirs 里也能列）
+IMPORTS = STATE_DATA / "curated" / "imports.json"     # 导入的音频路径（不在 music_dirs 里也能列）
 
 
 @dataclass

@@ -124,20 +124,20 @@ audit-patches:
 
 
 clean-cache:
-	rm -rf data/cache/lyrics data/cache/wave data/cache/annotations
-	@echo "已清理：歌词缓存 / 波形 / 注音（索引/指纹用 make clean-index；app.log 保留）"
+	$(PY) scripts/clean_runtime.py cache
+	@echo "已清理：状态目录歌词缓存 / 波形 / 注音（索引/指纹用 make clean-index；app.log 保留）"
 
 clean-index:
-	rm -f data/cache/library_index.json data/cache/fingerprints.json
-	@echo "已清理：曲库索引 / 指纹索引（下次扫描重建）"
+	$(PY) scripts/clean_runtime.py index
+	@echo "已清理：状态目录曲库索引 / 指纹索引（下次扫描重建）"
 
 clean-vocals:
-	rm -rf data/vocals data/tmp/vocals
-	@echo "已清理：data/vocals + 临时分离目录（下次点歌会重新分离）"
+	$(PY) scripts/clean_runtime.py vocals
+	@echo "已清理：状态目录人声结果 + 临时分离目录（下次点歌会重新分离）"
 
 clean-tmp:
-	rm -rf data/tmp
-	@echo "已清理：data/tmp"
+	$(PY) scripts/clean_runtime.py tmp
+	@echo "已清理：状态目录 data/tmp"
 
 clean-dist:
 	$(PY) scripts/clean_dist.py

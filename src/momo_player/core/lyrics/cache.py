@@ -9,14 +9,14 @@ import unicodedata
 from pathlib import Path
 
 from momo_yomi.config import LY as CFG
-from momo_yomi.paths import ROOT
+from momo_yomi.paths import STATE_DATA
 
 from .. import fsio as FS
 from .document import valid_lrc
 from .normalize import format_artist
 
 
-CACHE = ROOT / "data" / "cache" / "lyrics"
+CACHE = STATE_DATA / "cache" / "lyrics"
 
 
 def _key(title: str, artist: str) -> str:
