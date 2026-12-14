@@ -189,7 +189,7 @@ data/curated/playlists.json
 ```
 
 ```text
-开发时 data = 项目/data；
+开发时 data = ~/Library/Application Support/momo uta dev/data；
 打包后 data = ~/Library/Application Support/momo uta/data。
 ```
 
