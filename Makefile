@@ -1,7 +1,7 @@
 # momo uta · 常用命令
 PY := $(shell [ -x .venv/bin/python ] && echo .venv/bin/python || echo python3)
 
-.PHONY: help test test-python arch arch-python config-check app \
+.PHONY: help test test-python arch arch-python config-check app app-zoom \
         build-tables build-resource build-holdout build-prose build-lyrics \
         eval-dummy eval eval-real eval-kanji eval-gen eval-test eval-llm \
         ceiling stats tables-check build-stats audit gold-audit audit-patches \
@@ -11,6 +11,7 @@ help:
 	@echo "make test            # 完整检查（需要支持 --test 和 --experimental-vm-modules 的 Node.js）"
 	@echo "make test-python     # Python 架构检查与测试"
 	@echo "make app             # 桌面应用（唯一入口）"
+	@echo "make app-zoom        # 1600×1004 窗口 + 1.25× 内容缩放（手动截图用）"
 	@echo "make clean-cache      # 清歌词缓存 / 波形 / 注音"
 	@echo "make check-release    # 检查 dist/ 里 thin/full 的版本/helper/签名/app（或选定格式）"
 	@echo "make clean-index      # 清曲库索引 / 指纹索引"
@@ -42,6 +43,9 @@ config-check:
 
 app:
 	@$(PY) -m momo_uta_app
+
+app-zoom:
+	@$(PY) scripts/run_zoom.py
 
 api:
 	@$(PY) -c "import momo_yomi; print(momo_yomi.Annotator().annotate('今日は雨が降る')['romaji']['text'])"

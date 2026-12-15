@@ -10,6 +10,7 @@ make test          # 架构 + Python + Node
 make test-python   # Python 架构 + unittest
 make arch          # check_arch + check_js
 make app           # 启动桌面应用
+make app-zoom      # 1600×1004 窗口 + 1.25× 内容缩放（手动截图用）
 make api           # 命令行验证注音引擎
 ./packaging/build.sh thin|full
 ```
@@ -127,7 +128,19 @@ installX(NH)
 模块间 NH.* 查找
 ```
 
-## 5. 测试改动域
+## 5. 应用缩放入口
+
+手动截宣传图时，用独立入口打开应用：
+
+```bash
+make app-zoom
+# 等价于
+.venv/bin/python scripts/run_zoom.py
+```
+
+它使用 `1600×1004` 窗口并把 WebView 页面缩放设为 `1.25`；正常 `make app` 的窗口尺寸和字号不变。
+
+## 6. 测试改动域
 
 | 改动 | 回归 |
 |---|---|
@@ -139,7 +152,7 @@ installX(NH)
 | API / 跨层 | `make test` |
 | 前端装配 | `check_js.py` + 相关 Node 测试 |
 
-## 6. 日志
+## 7. 日志
 
 ```text
 STATE_DATA/cache/app.log
@@ -169,7 +182,7 @@ http_slow     HTTP handler ≥ 300ms
 native_* / playback_*  原生音频与播放层错误
 ```
 
-## 7. 调试入口
+## 8. 调试入口
 
 ```bash
 make api
@@ -183,7 +196,7 @@ app 使用随机端口。
 demo 模式按需发布 window.__MOMO_DEMO_API__。
 ```
 
-## 8. 打包与运行时路径
+## 9. 打包与运行时路径
 
 ```text
 资源根 SOURCE_ROOT：开发为仓库根，打包为 PyInstaller bundle
@@ -231,7 +244,7 @@ ZIP / DMG：仅在显式设置 MOMO_PACKAGE_FORMAT 时生成
 包校验：make check-release
 ```
 
-## 9. 数据安全
+## 10. 数据安全
 
 ```text
 不要用测试写真实 STATE_DATA/curated、STATE_DATA/lyrics。
@@ -244,7 +257,7 @@ make clean-dist 清旧版本包，保留当前版本 app、dist/native 和 dist/
 权威 nhlrc / playlists / song_meta / imports 不在清理命令里。
 ```
 
-## 10. 已知边界
+## 11. 已知边界
 
 ```text
 1. 原生 ESM，无 bundler；新增模块要改 app.js 装配。
@@ -255,7 +268,7 @@ make clean-dist 清旧版本包，保留当前版本 app、dist/native 和 dist/
 6. 整页热重载和重复应用挂载不支持。
 ```
 
-## 11. 相关
+## 12. 相关
 
 ```text
 ../契约.md
