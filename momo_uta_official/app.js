@@ -5,6 +5,10 @@
   const API = `https://api.github.com/repos/${REPO}/releases/latest`;
   const RELEASES = `https://github.com/${REPO}/releases`;
   const CACHE_KEY = 'momo-uta-release-v1';
+  const WIN_REPO = 'KronosOceanus/momo_uta_windows';
+  const WIN_API = `https://api.github.com/repos/${WIN_REPO}/releases/latest`;
+  const WIN_RELEASES = `https://github.com/${WIN_REPO}/releases`;
+  const WIN_CACHE_KEY = 'momo-uta-win-release-v1';
   const CACHE_TTL = 5 * 60 * 1000;
   const PROXY_PRIMARY = 'https://gh-proxy.com/';
 
@@ -13,6 +17,12 @@
   const checksumsEl = document.getElementById('checksums-link');
   const buttons = [...document.querySelectorAll('[data-asset]')];
   const originalLinks = [...document.querySelectorAll('[data-original]')];
+  const winButtons = [...document.querySelectorAll('[data-win-asset]')];
+  const winOriginalLinks = [...document.querySelectorAll('[data-win-original]')];
+  const winStatusEl = document.getElementById('win-download-status');
+  const winVersionEl = document.getElementById('win-latest-version');
+  const winChecksumsEl = document.getElementById('win-checksums');
+  const winReleaseLink = document.getElementById('win-release');
 
   function setStatus(text) {
     if (!statusEl) return;
@@ -20,9 +30,9 @@
     statusEl.setAttribute('aria-live', 'polite');
   }
 
-  function readCache() {
+  function readCache(key = CACHE_KEY) {
     try {
-      const raw = localStorage.getItem(CACHE_KEY);
+      const raw = localStorage.getItem(key);
       if (!raw) return null;
       const cached = JSON.parse(raw);
       if (!cached || !cached.data || Date.now() - cached.at > CACHE_TTL) return null;
@@ -32,9 +42,9 @@
     }
   }
 
-  function writeCache(data) {
+  function writeCache(data, key = CACHE_KEY) {
     try {
-      localStorage.setItem(CACHE_KEY, JSON.stringify({at: Date.now(), data}));
+      localStorage.setItem(key, JSON.stringify({at: Date.now(), data}));
     } catch (_) {
       // Private mode or a full quota must not break the download links.
     }
@@ -66,15 +76,46 @@
 
     const checksums = assets.find(item => typeof item.name === 'string' && item.name.endsWith('-checksums.txt'));
     if (checksumsEl) checksumsEl.href = checksums?.browser_download_url || latest;
-    setStatus(`最新版本 v${version} · ${assets.length} 个发布文件 · 主下载已加速`);
+    setStatus(`macOS 最新版本 v${version} · ${assets.length} 个发布文件 · 主下载已加速`);
     writeCache(release);
   }
 
-  async function fetchLatest() {
+  function applyWindowsRelease(release) {
+    if (!release || !release.tag_name) throw new Error('release has no tag');
+    const version = String(release.tag_name).replace(/^v/i, '').replace(/-win$/i, '');
+    if (winVersionEl) winVersionEl.textContent = version;
+    const assets = Array.isArray(release.assets) ? release.assets : [];
+    const latest = release.html_url || `${WIN_RELEASES}/latest`;
+    const assetFor = key => assets.find(item => typeof item.name === 'string' && item.name.endsWith(`-${key}.zip`));
+
+    for (const button of winButtons) {
+      const asset = assetFor(button.dataset.winAsset);
+      if (asset?.browser_download_url) {
+        button.href = PROXY_PRIMARY + asset.browser_download_url;
+        button.dataset.resolved = 'true';
+      } else {
+        button.href = latest;
+      }
+    }
+
+    for (const link of winOriginalLinks) {
+      const asset = assetFor(link.dataset.winOriginal);
+      link.href = asset?.browser_download_url || latest;
+    }
+
+    const checksums = assets.find(item => item.name === 'SHA256SUMS.txt'
+      || (typeof item.name === 'string' && item.name.endsWith('-checksums.txt')));
+    if (winChecksumsEl) winChecksumsEl.href = checksums?.browser_download_url || latest;
+    if (winReleaseLink) winReleaseLink.href = latest;
+    if (winStatusEl) winStatusEl.textContent = `Windows 最新版本 v${version} · ${assets.length} 个发布文件`;
+    writeCache(release, WIN_CACHE_KEY);
+  }
+
+  async function fetchLatest(api = API) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     try {
-      const response = await fetch(API, {
+      const response = await fetch(api, {
         signal: controller.signal,
         headers: {'Accept': 'application/vnd.github+json'},
       });
@@ -90,14 +131,33 @@
     const cached = readCache();
     if (cached) applyRelease(cached);
     try {
-      applyRelease(await fetchLatest());
+      applyRelease(await fetchLatest(API));
     } catch (_) {
       if (!cached) {
         for (const button of buttons) button.href = `${RELEASES}/latest`;
         if (checksumsEl) checksumsEl.href = `${RELEASES}/latest`;
-        setStatus('暂时无法读取最新版本，下载按钮会打开 Releases 页面');
+        setStatus('暂时无法读取 macOS 最新版本，下载按钮会打开 Releases 页面');
       } else {
-        setStatus(`使用缓存版本 v${String(cached.tag_name || '').replace(/^v/i, '')}，更新信息暂不可用`);
+        setStatus(`使用缓存 macOS 版本 v${String(cached.tag_name || '').replace(/^v/i, '')}，更新信息暂不可用`);
+      }
+    }
+  }
+
+  async function initWindowsRelease() {
+    if (!winButtons.length && !winStatusEl) return;
+    const cached = readCache(WIN_CACHE_KEY);
+    if (cached) applyWindowsRelease(cached);
+    try {
+      applyWindowsRelease(await fetchLatest(WIN_API));
+    } catch (_) {
+      if (!cached) {
+        for (const button of winButtons) button.href = `${WIN_RELEASES}/latest`;
+        for (const link of winOriginalLinks) link.href = `${WIN_RELEASES}/latest`;
+        if (winChecksumsEl) winChecksumsEl.href = `${WIN_RELEASES}/latest`;
+        if (winReleaseLink) winReleaseLink.href = `${WIN_RELEASES}/latest`;
+        if (winStatusEl) winStatusEl.textContent = '暂时无法读取 Windows 最新版本，下载按钮会打开 Releases 页面';
+      } else if (winStatusEl) {
+        winStatusEl.textContent = `使用缓存 Windows 版本 v${String(cached.tag_name || '').replace(/^v/i, '').replace(/-win$/i, '')}，更新信息暂不可用`;
       }
     }
   }
@@ -157,4 +217,5 @@
   }
 
   initRelease();
+  initWindowsRelease();
 })();

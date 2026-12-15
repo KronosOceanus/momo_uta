@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.6.21] - 2026-12-14
+## [1.6.21] - 2026-12-15
 
 ### 启动与媒体
 
@@ -8,6 +8,11 @@
 - 启动预取与首次人声分离共用同一个下载任务；分离等待以 `vocals.run_timeout_s` 为上限。
 - 预取失败不阻塞启动；后续 Demucs 推理成功会清除旧失败状态。
 - 模型状态接口与界面提示增加有限轮询，连续失败后停止轮询并隐藏。
+
+### 开发与官网
+
+- 开发模式运行时状态移出仓库，使用独立 `SOURCE_ROOT` / `STATE_ROOT` 和 `momo uta dev` 状态目录。
+- 官网增加 Windows x64 下载入口，支持 Windows thin / full、代理下载、GitHub 原链和 SHA256 校验。
 
 ### 结构与发布
 
@@ -19,7 +24,7 @@
 
 ### 验证
 
-- Python 677 passed，1 skipped。
+- Python 690 passed，2 skipped。
 - Node.js 214 passed。
 - 架构检查、前端检查和 Python lint 通过。
 

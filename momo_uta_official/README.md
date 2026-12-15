@@ -25,10 +25,16 @@ assets/         logo 和截图
 
 页面支持两套主题：暗色 `#0f1115` 和暖纸色 `#f4f2ed`，颜色变量对齐播放器 `player.css` 的 dark/light 主题。右上角按钮切换并记住选择。
 
-下载按钮会请求：
+macOS 下载按钮会请求：
 
 ```text
 https://api.github.com/repos/KronosOceanus/momo_uta/releases/latest
+```
+
+Windows 下载按钮会请求：
+
+```text
+https://api.github.com/repos/KronosOceanus/momo_uta_windows/releases/latest
 ```
 
 并按资产名自动匹配：
@@ -38,6 +44,14 @@ momo_uta-<version>-thin-arm64.dmg
 momo_uta-<version>-thin-x86_64.dmg
 momo_uta-<version>-full-arm64.dmg
 momo_uta-<version>-full-x86_64.dmg
+```
+
+Windows 匹配：
+
+```text
+Taoge-<version>-win-x64-thin.zip
+Taoge-<version>-win-x64-full.zip
+SHA256SUMS.txt
 ```
 
 失败时回退到 Releases 页面。
@@ -58,5 +72,4 @@ https://kronosoceanus.github.io/momo_uta/
 自定义域名
 正式 OG 图片 / favicon
 中文之外的语言版本
-Windows 版本入口（发布后）
 ```
