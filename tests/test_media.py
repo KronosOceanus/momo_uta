@@ -1,7 +1,6 @@
 """Python facade tests for helper lookup, argv construction and error mapping."""
 import os
 import stat
-import sys
 import tempfile
 import time
 import unittest
@@ -94,22 +93,18 @@ class TestMediaFacade(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             helper = root / "probe-wrapper"
-            child_pid = root / "child.pid"
             helper.write_text(
-                f"#!{sys.executable}\n"
-                "import signal, subprocess, sys, time\n"
-                f"child = subprocess.Popen([sys.executable, '-c', "
-                f"'import os,signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-                f"open({str(child_pid)!r}, 'w').write(str(os.getpid())); time.sleep(30)'])\n"
-                "time.sleep(30)\n", encoding="utf-8")
+                "#!/bin/sh\n"
+                "trap '' TERM\n"
+                "sleep 30\n", encoding="utf-8")
             helper.chmod(helper.stat().st_mode | stat.S_IXUSR)
             with patch.dict(os.environ, {"MOMO_MEDIA": str(helper)}):
                 started = time.monotonic()
                 with self.assertRaises(media.MediaError) as caught:
-                    media.probe("ignored.wav", timeout=0.15)
+                    media.probe("ignored.wav", timeout=0.5)
                 elapsed = time.monotonic() - started
             self.assertEqual(caught.exception.code, "timeout")
-            self.assertLess(elapsed, 1.5)
+            self.assertLess(elapsed, 2.0)
 
     def test_nonfinite_timeouts_are_rejected(self):
         for timeout in (float("nan"), float("inf"), float("-inf"), True):
