@@ -54,7 +54,7 @@ make test
 当前基线：
 
 ```text
-690 Python（2 skipped）
+691 Python（1 skipped）
 214 Node
 WKWebView smoke：页面、歌单、歌词、shutdown_ready
 ```
