@@ -39,7 +39,6 @@
         <a href="#download">下载</a>
         <a href="#install">安装</a>
         <a href="#faq">FAQ</a>
-        <a class="nav-github" href="https://github.com/KronosOceanus/momo_uta" target="_blank" rel="noopener">GitHub ↗</a>
       </nav>
       <button class="theme-toggle" id="theme-toggle" type="button" aria-label="切换日间/夜间主题">
         <span class="theme-icon" aria-hidden="true">☾</span>
@@ -64,14 +63,6 @@
             <li><b>练</b><span>跟唱 · 循环 · 变速 · 升降 key</span></li>
             <li><b>对轴</b><span>人声波形图 · LRC 编辑</span></li>
           </ul>
-          <p class="release-line">
-            <span class="status-dot"></span>
-            <a href="#download">macOS 最新版本 <strong id="latest-version">1.6.21</strong></a>
-            <span class="sep">·</span>
-            <a href="#windows">Windows 最新版本 <strong id="win-latest-version">1.6.21</strong></a>
-            <span class="sep">·</span>
-            <a href="https://github.com/KronosOceanus/momo_uta/releases" target="_blank" rel="noopener">更新记录</a>
-          </p>
         </div>
         <div class="hero-visual">
           <div class="glow"></div>
@@ -114,17 +105,17 @@
           <article class="feature-card">
             <span class="feature-num">01</span>
             <h3>本地曲库</h3>
-            <p>导入自己已有的音频，按歌单整理。歌曲、歌词和练习进度都保存在本机。</p>
+            <p>导入自己已有的音频，按歌单整理。<br>歌曲、歌词和练习进度都保存在本机。</p>
           </article>
           <article class="feature-card">
             <span class="feature-num">02</span>
             <h3>逐句振假名</h3>
-            <p>歌词按行显示振假名与罗马音，整句语境下判断多音词，跟唱时不用来回查。</p>
+            <p>歌词按行显示振假名与罗马音，<br>整句语境下判断多音词，<br>跟唱时不用来回查。</p>
           </article>
           <article class="feature-card">
             <span class="feature-num">03</span>
             <h3>LRC 编辑与对轴</h3>
-            <p>人声波形图、单句循环和编辑器放在一起，导入 LRC 后可以直接修到顺耳。</p>
+            <p>人声波形图、单句循环和编辑器放在一起，<br>导入 LRC 后可以直接修到顺耳。</p>
           </article>
         </div>
       </div>
@@ -169,89 +160,92 @@
           <p>macOS 与 Windows 都提供完整版和轻量版；按系统选择。</p>
         </header>
 
-        <div class="download-grid">
-          <article class="download-card">
-            <div class="download-head">
-              <span class="tag">macOS · THIN</span>
-              <h3>轻量版</h3>
-              <p>适合已经装好 demucs / ffmpeg 的 macOS 用户，体积更小。</p>
-            </div>
-            <div class="arch-actions">
-              <a class="button primary small" data-asset="thin-arm64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">macOS Apple Silicon</a>
-              <a class="button ghost small" data-asset="thin-x86_64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">macOS Intel</a>
-            </div>
-            <p class="fineprint">人声分离需要外部 demucs / ffmpeg。</p>
-          </article>
+        <div class="download-platform-group">
+          <div class="download-platform-head">
+            <h3>macOS</h3>
+            <span>Apple 芯片 / Intel 芯片</span>
+          </div>
+          <div class="download-grid">
+            <article class="download-card recommended">
+              <div class="download-head">
+                <span class="tag peach">macOS · 推荐</span>
+                <h3>完整版</h3>
+                <p>装好即可用人声分离，适合大多数用户。</p>
+              </div>
+              <div class="arch-actions">
+                <a class="button primary small" data-asset="full-arm64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">macOS Apple 芯片</a>
+                <a class="button ghost small" data-asset="full-x86_64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">macOS Intel 芯片</a>
+              </div>
+            </article>
 
-          <article class="download-card recommended">
-            <div class="download-head">
-              <span class="tag peach">macOS · FULL · 推荐</span>
-              <h3>完整版</h3>
-              <p>内置 demucs、torch 和 ffmpeg，装完就能用人声分离。</p>
-            </div>
-            <div class="arch-actions">
-              <a class="button primary small" data-asset="full-arm64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">macOS Apple Silicon</a>
-              <a class="button ghost small" data-asset="full-x86_64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">macOS Intel</a>
-            </div>
-            <p class="fineprint">体积较大；首次启动可能较慢。</p>
-          </article>
-
-          <article class="download-card" id="windows">
-            <div class="download-head">
-              <span class="tag">Windows · THIN</span>
-              <h3>轻量版</h3>
-              <p>适合已经装好 demucs 的 Windows 用户，体积更小。</p>
-            </div>
-            <div class="arch-actions">
-              <a class="button primary small" data-win-asset="thin" href="https://github.com/KronosOceanus/momo_uta_windows/releases/latest">Windows x64</a>
-            </div>
-            <p class="fineprint">人声分离需要外部 demucs；不捆绑 FFmpeg。</p>
-          </article>
-
-          <article class="download-card recommended">
-            <div class="download-head">
-              <span class="tag peach">Windows · FULL · 推荐</span>
-              <h3>完整版</h3>
-              <p>内置 demucs、torch，装完就能用人声分离。</p>
-            </div>
-            <div class="arch-actions">
-              <a class="button primary small" data-win-asset="full" href="https://github.com/KronosOceanus/momo_uta_windows/releases/latest">Windows x64</a>
-            </div>
-            <p class="fineprint">Windows 不捆绑 FFmpeg；需要 WebView2 Runtime。</p>
-          </article>
+            <article class="download-card">
+              <div class="download-head">
+                <span class="tag">macOS</span>
+                <h3>轻量版</h3>
+                <p>体积更小，适合已经自行配置好相关工具的用户。</p>
+              </div>
+              <div class="arch-actions">
+                <a class="button primary small" data-asset="thin-arm64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">macOS Apple 芯片</a>
+                <a class="button ghost small" data-asset="thin-x86_64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">macOS Intel 芯片</a>
+              </div>
+            </article>
+          </div>
         </div>
 
-        <div class="download-meta">
-          <span id="download-status">正在读取 macOS 最新版本…</span>
-          <a id="checksums-link" href="https://github.com/KronosOceanus/momo_uta/releases/latest" target="_blank" rel="noopener">macOS SHA256 校验文件 ↗</a>
-          <a href="https://github.com/KronosOceanus/momo_uta/releases" target="_blank" rel="noopener">macOS Releases ↗</a>
-        </div>
-        <div class="download-meta">
-          <span id="win-download-status" aria-live="polite">Windows 最新版本 1.6.21</span>
-          <a id="win-checksums" href="https://github.com/KronosOceanus/momo_uta_windows/releases/latest" target="_blank" rel="noopener">Windows SHA256 校验文件 ↗</a>
-          <a id="win-release" href="https://github.com/KronosOceanus/momo_uta_windows/releases" target="_blank" rel="noopener">Windows Releases ↗</a>
+        <div class="download-platform-group" id="windows">
+          <div class="download-platform-head">
+            <h3>Windows</h3>
+            <span>64 位</span>
+          </div>
+          <div class="download-grid">
+            <article class="download-card recommended">
+              <div class="download-head">
+                <span class="tag peach">Windows · 推荐</span>
+                <h3>完整版</h3>
+                <p>装好即可用人声分离，适合大多数用户。</p>
+              </div>
+              <div class="arch-actions">
+                <a class="button primary small" data-win-asset="full" href="https://github.com/KronosOceanus/momo_uta_windows/releases/latest">Windows 64 位</a>
+              </div>
+            </article>
+
+            <article class="download-card">
+              <div class="download-head">
+                <span class="tag">Windows</span>
+                <h3>轻量版</h3>
+                <p>体积更小，适合已经自行配置好相关工具的用户。</p>
+              </div>
+              <div class="arch-actions">
+                <a class="button primary small" data-win-asset="thin" href="https://github.com/KronosOceanus/momo_uta_windows/releases/latest">Windows 64 位</a>
+              </div>
+            </article>
+          </div>
         </div>
 
         <details class="download-alternates">
-          <summary>GitHub 原链下载</summary>
+          <summary>其他下载方式</summary>
           <div class="alternate-groups">
             <div class="alternate-group">
-              <span class="alternate-group-title">macOS · Apple Silicon</span>
-              <a data-original="thin-arm64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">thin · GitHub 原链</a>
-              <a data-original="full-arm64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">full · GitHub 原链</a>
+              <span class="alternate-group-title">macOS · Apple 芯片</span>
+              <a data-original="full-arm64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">完整版 · 备用下载</a>
+              <a data-original="thin-arm64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">轻量版 · 备用下载</a>
             </div>
             <div class="alternate-group">
-              <span class="alternate-group-title">macOS · Intel</span>
-              <a data-original="thin-x86_64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">thin · GitHub 原链</a>
-              <a data-original="full-x86_64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">full · GitHub 原链</a>
+              <span class="alternate-group-title">macOS · Intel 芯片</span>
+              <a data-original="full-x86_64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">完整版 · 备用下载</a>
+              <a data-original="thin-x86_64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">轻量版 · 备用下载</a>
             </div>
             <div class="alternate-group">
-              <span class="alternate-group-title">Windows · x64</span>
-              <a data-win-original="thin" href="https://github.com/KronosOceanus/momo_uta_windows/releases/latest">thin · GitHub 原链</a>
-              <a data-win-original="full" href="https://github.com/KronosOceanus/momo_uta_windows/releases/latest">full · GitHub 原链</a>
+              <span class="alternate-group-title">Windows · 64 位</span>
+              <a data-win-original="full" href="https://github.com/KronosOceanus/momo_uta_windows/releases/latest">完整版 · 备用下载</a>
+              <a data-win-original="thin" href="https://github.com/KronosOceanus/momo_uta_windows/releases/latest">轻量版 · 备用下载</a>
             </div>
           </div>
-          <p>主按钮使用 <code>gh-proxy.com</code> 加速；如代理不可用，可直接使用 GitHub 原链。下载后请用 SHA256 校验文件核对。</p>
+          <div class="download-meta">
+            <a id="checksums-link" href="https://github.com/KronosOceanus/momo_uta/releases/latest" target="_blank" rel="noopener">macOS 校验文件</a>
+            <a id="win-checksums" href="https://github.com/KronosOceanus/momo_uta_windows/releases/latest" target="_blank" rel="noopener">Windows 校验文件</a>
+          </div>
+          <p>正常情况使用上面的下载按钮；网络不稳定时可以使用备用链接。</p>
         </details>
       </div>
     </section>
@@ -264,26 +258,25 @@
           <div class="install-platform">
             <h3>macOS</h3>
             <ol class="steps">
-              <li><b>下载 macOS DMG</b><span>按上面的架构选择 thin 或 full。</span></li>
-              <li><b>拖进 Applications</b><span>打开 DMG，把「桃歌」拖到「应用程序」。</span></li>
-              <li><b>首次打开</b><span>如果 macOS 拦截，右键「桃歌」→「打开」。</span></li>
+              <li><b>下载 macOS 版</b><span>选择芯片和合适版本。</span></li>
+              <li><b>安装</b><span>打开安装包，按提示把桃歌拖入「应用程序」。</span></li>
+              <li><b>首次打开</b><span>如果系统拦截，右键「桃歌」→「打开」。</span></li>
             </ol>
           </div>
           <div class="install-platform">
             <h3>Windows</h3>
             <ol class="steps">
-              <li><b>下载 Windows ZIP</b><span>选择完整版或轻量版，均为 x64。</span></li>
-              <li><b>解压运行</b><span>解压后运行桃歌；Windows 10/11 需要 WebView2 Runtime。</span></li>
-              <li><b>首次启动</b><span>如果出现 SmartScreen 提示，选择「更多信息」→「仍要运行」。</span></li>
+              <li><b>下载 Windows 版</b><span>选择完整版或轻量版。</span></li>
+              <li><b>解压并运行</b><span>解压后运行桃歌。</span></li>
+              <li><b>首次运行</b><span>如果系统提示，按提示继续。</span></li>
             </ol>
           </div>
         </div>
         <aside class="notice install-notice">
           <span class="notice-icon">!</span>
           <div>
-            <h3>关于 macOS 首次启动</h3>
-            <p>macOS 版桃歌目前使用 ad-hoc 签名，尚未做 Apple 公证。首次打开时，macOS 可能会提示无法验证开发者。</p>
-            <p>请在 Finder 中右键应用 →「打开」，或在「系统设置 → 隐私与安全性」中允许。</p>
+            <h3>macOS 首次打开</h3>
+            <p>如果系统提示无法验证开发者，请在 Finder 中右键桃歌 →「打开」，之后按提示继续。</p>
           </div>
         </aside>
       </div>
@@ -297,28 +290,25 @@
         </header>
         <div class="faq-list">
           <details>
-            <summary>thin 和 full 有什么区别？</summary>
-            <p>thin 不内置人声分离环境，体积小；full 内置 demucs、torch，下载更大，但不用另外配置。macOS full 同时内置 ffmpeg；Windows 版不捆绑 FFmpeg，使用系统媒体组件。</p>
+            <summary>完整版和轻量版有什么区别？</summary>
+            <p>完整版装好即可使用人声分离功能；轻量版体积更小，适合已经自行配置好相关工具的用户。</p>
           </details>
           <details>
-            <summary>我的歌会被上传吗？</summary>
-            <p>不会。音频、歌词和练习数据保存在本机。桃歌不会自动上传你的歌曲文件。</p>
+            <summary>支持哪些系统？</summary>
+            <p>macOS 和 Windows 都可以使用；下载区分别提供两个平台的完整版和轻量版。</p>
           </details>
           <details>
-            <summary>支持 Windows 吗？</summary>
-            <p>支持。Windows 10/11 x64 提供完整版和轻量版 ZIP，解压后运行；需要系统安装 WebView2 Runtime。</p>
+            <summary>歌曲和歌词会上传吗？</summary>
+            <p>不会。音频、歌词和练习数据保存在本机。</p>
           </details>
           <details>
-            <summary>怎么检查更新？</summary>
-            <p>打开应用菜单「桃歌」→「检查更新…」，会读取 GitHub 最新版本并提供下载页。</p>
-          </details>
-          <details>
-            <summary>macOS 下载后为什么提示「无法验证开发者」？</summary>
-            <p>因为 macOS 版应用还没有 Apple Developer ID 公证。首次打开请右键应用选择「打开」，之后系统会记住这个选择。</p>
+            <summary>打不开或安装失败怎么办？</summary>
+            <p>macOS 如果提示无法验证开发者，右键桃歌 →「打开」；Windows 如果系统提示，选择「更多信息」→「仍要运行」，缺少组件时按提示安装。</p>
           </details>
         </div>
       </div>
     </section>
+
   </main>
 
   <footer class="site-footer">
@@ -329,8 +319,6 @@
       </div>
       <div class="footer-links">
         <a href="https://github.com/KronosOceanus/momo_uta" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/KronosOceanus/momo_uta/releases" target="_blank" rel="noopener">Releases</a>
-        <a href="https://github.com/KronosOceanus/momo_uta/blob/main/LICENSE" target="_blank" rel="noopener">License</a>
       </div>
     </div>
     <p class="footer-note">为日语歌练习而做。本地运行，数据留在本机。</p>
