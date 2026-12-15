@@ -169,7 +169,7 @@ h1 em { font-style: normal; color: var(--green); }
 .button.small { min-height: 38px; padding: 0 14px; font-size: 12.5px; }
 .release-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 20px 0 0; color: var(--muted-2); font-family: var(--mono); font-size: 11px; }
 .release-line strong { color: var(--fg-soft); font-weight: 500; }
-.release-line a { color: var(--muted); text-underline-offset: 3px; }
+.release-line a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 .release-line a:hover { color: var(--green); }
 .status-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--green-deep); }
 .sep { color: var(--muted-2); }
