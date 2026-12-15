@@ -111,7 +111,8 @@ def _already_running() -> None:
         print("桃歌已经在运行", file=sys.stderr)
 
 
-def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
+def _run_app(demo: bool = False, demo_auto: bool = False, *, zoom: float = 1.0,
+             window_size: tuple[int, int] | None = None) -> None:
     from momo_player.core import diag
     # 先抢单实例锁，避免第二个实例写日志/轮转第一个实例的日志。
     instance_lock = _acquire_instance_lock()
@@ -283,11 +284,27 @@ def _run_app(demo: bool = False, demo_auto: bool = False) -> None:
         except Exception:
             pass
 
+    width, height = window_size or (APP["window_width"], APP["window_height"])
     window = webview.create_window(
         f"桃歌 v{__version__}", f"http://127.0.0.1:{port}/#token={TOKEN}",
-        width=APP["window_width"], height=APP["window_height"],
+        width=width, height=height,
         min_size=tuple(APP["window_min"]), js_api=Api(),
     )
+    if zoom != 1:
+        def apply_zoom():
+            try:
+                from PyObjCTools import AppHelper
+                def set_zoom():
+                    view = window.native.contentView()
+                    if hasattr(view, "setPageZoom_"):
+                        view.setPageZoom_(float(zoom))
+                    else:
+                        raise RuntimeError("当前 WebView 不支持页面缩放")
+                AppHelper.callAfter(set_zoom)
+                diag.log("app", f"zoom={zoom}")
+            except Exception as e:
+                diag.log("app", f"zoom failed: {e}")
+        window.events.loaded += apply_zoom
     window_ref["window"] = window
     if demo:
         from momo_uta_app import demo as DEMO
