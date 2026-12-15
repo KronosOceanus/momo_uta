@@ -8,6 +8,7 @@
 - 启动预取与首次人声分离共用同一个下载任务；分离等待以 `vocals.run_timeout_s` 为上限。
 - 预取失败不阻塞启动；后续 Demucs 推理成功会清除旧失败状态。
 - 模型状态接口与界面提示增加有限轮询，连续失败后停止轮询并隐藏。
+- 修复无 `momo-media` helper 时非法转码超时被报成 `media_missing` 的问题，参数校验先于 helper 查找。
 
 ### 开发与官网
 
@@ -24,7 +25,7 @@
 
 ### 验证
 
-- Python 690 passed，2 skipped。
+- Python 691 passed，1 skipped。
 - Node.js 214 passed。
 - 架构检查、前端检查和 Python lint 通过。
 

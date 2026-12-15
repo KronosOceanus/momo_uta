@@ -231,6 +231,8 @@ def to_wav(src: str | os.PathLike[str], dst: str | os.PathLike[str], *,
     if (type(rate) is not int or not 8_000 <= rate <= 192_000
             or type(channels) is not int or channels not in (1, 2)):
         raise MediaError("invalid_args", "WAV 输出参数无效")
+    if (type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0):
+        raise MediaError("invalid_args", "转码超时时间无效")
     command = _command("wav", "--input", str(Path(src).absolute()),
                        "--output", str(Path(dst).absolute()),
                        "--rate", str(rate), "--channels", str(channels), "--bits", "16")
@@ -244,6 +246,8 @@ def to_wav_external(ffmpeg: str, src: str | os.PathLike[str], dst: str | os.Path
     if (type(rate) is not int or not 8_000 <= rate <= 192_000
             or type(channels) is not int or channels not in (1, 2)):
         raise MediaError("invalid_args", "WAV 输出参数无效")
+    if (type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0):
+        raise MediaError("invalid_args", "转码超时时间无效")
     destination = Path(dst).absolute()
     staged = None
     try:
