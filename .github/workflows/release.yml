@@ -43,7 +43,16 @@ jobs:
         run: |
           set -euo pipefail
           . .venv/bin/activate
-          make test
+          set +e
+          make test > /tmp/make-test.log 2>&1
+          status=$?
+          cat /tmp/make-test.log
+          if [ "$status" -ne 0 ]; then
+            grep -E '^(FAIL|ERROR):|^Ran |^FAILED|^not ok |^AssertionError|^  File ' /tmp/make-test.log | head -80 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+          fi
+          exit "$status"
 
   build:
     name: build ${{ matrix.arch }} ${{ matrix.variant }}
