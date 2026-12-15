@@ -153,12 +153,13 @@ class TestSelectiveLibrary(unittest.TestCase):
         old_missing = list(LIB.missing_snapshot())
         try:
             LIB.reset_library_state(last_missing=["u1"])
-            with patch.object(LIB.LI, "meta", return_value={}):
-                self.assertTrue(LIB.should_auto_rebuild())
-            with patch.object(LIB.LI, "meta", return_value={"last_missing": ["u1"]}):
-                self.assertFalse(LIB.should_auto_rebuild())
-            with patch.object(LIB.LI, "meta", return_value={"last_missing": ["u2"]}):
-                self.assertTrue(LIB.should_auto_rebuild())
+            with patch.object(LIB, "roots_available", return_value=True):
+                with patch.object(LIB.LI, "meta", return_value={}):
+                    self.assertTrue(LIB.should_auto_rebuild())
+                with patch.object(LIB.LI, "meta", return_value={"last_missing": ["u1"]}):
+                    self.assertFalse(LIB.should_auto_rebuild())
+                with patch.object(LIB.LI, "meta", return_value={"last_missing": ["u2"]}):
+                    self.assertTrue(LIB.should_auto_rebuild())
         finally:
             LIB.reset_library_state(last_missing=old_missing)
 
