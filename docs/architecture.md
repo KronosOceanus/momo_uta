@@ -285,37 +285,54 @@ web        页面装配 + 白名单 __CFG + fragment token + 配置警告 + data
 ### app
 
 ```text
-__main__   起服务、单实例锁、开窗口、文件对话框、退出前 flush
-logsetup   日志轮转与异常钩子
-hotkeys    macOS 全局快捷键
+__main__.py   CLI、启动错误弹窗、demucs 子进程入口；兼容包装
+lifecycle.py  单实例锁、server、启动清理、hotkey worker、run_app 编排
+api.py        DesktopApi：文件对话框、保存/读取文本、打开数据目录/Release 链接
+quit.py       QuitCoordinator：关闭保存握手、超时、重试、强制退出
+window.py     窗口创建、页面缩放、macOS 关闭隐藏/Dock 重开
+logsetup.py   日志轮转、tee 与异常钩子
+hotkeys.py    macOS 全局快捷键
+demo.py       演示模式注入
 ```
 
-开发入口 `make app-zoom` 通过 `_run_app(zoom=1.25, window_size=(1600, 1004))` 启动；页面缩放仅支持 macOS，正常 `make app` 不受影响。
+开发入口 `make app-zoom` 通过 `_run_app(zoom=1.25, window_size=(1600, 1004))` 兼容包装调用 `lifecycle.run_app`；页面缩放仅支持 macOS，正常 `make app` 不受影响。
 
 ### 应用生命周期
 
 ```text
 启动：
   抢 data/app.lock（单实例）
-  → 日志初始化
   → bootstrap
-  → 曲库 / vocals 清理
-  → HTTP server
-  → webview
+  → 日志初始化 / 异常钩子
+  → tools 检查、曲库预加载、vocals / 缓存清理
+  → HTTP server（Thread.start 成功后才标记 server_started）
+  → VOC 模型预取（不可取消 daemon）
+  → 窗口 / DesktopApi / QuitCoordinator / hotkey
+  → webview.start
+
+启动失败：
+  取得锁后的所有步骤都在 run_app 的统一 finally 中
+  → stop_runtime（幂等）
+  → 已安装 hotkey 卸载
+  → server：started 时尝试 shutdown；无论是否成功都尝试 server_close；
+           未 started 时只 server_close
+  → JOBS.shutdown
+  → 已初始化索引 flush
+  → 释放单实例锁
 
 退出：
   Cmd+Q
-  → 前端 prepareShutdown()
-  → LRC flush
-  → 保存成功后退出 webview
-  → 停止 HTTP 服务并关闭任务接纳
-  → 请求取消尚未提交的任务，给清理留出 5 秒等待预算
-  → 等待已进入不可逆提交的任务完成
-  → flush 曲库索引，释放单实例锁
+  → QuitCoordinator 发起保存握手（attempt 关联、5 秒超时）
+  → prepareShutdown / LRC flush
+  → 成功：force_quit → stop_runtime
+  → 失败/超时：恢复窗口并提示；连续 3 次才强制退出
+  → stop_runtime 清理顺序同上
 
 窗口关闭按钮：
   隐藏窗口，继续播放
 ```
+
+已知边界：`VOC.start_model_prefetch()` 无取消 API，不保证启动失败时停止下载；窗口已创建但 `webview.start()` 前失败时，当前 `stop_runtime()` 不 destroy 窗口。
 
 ### static
 

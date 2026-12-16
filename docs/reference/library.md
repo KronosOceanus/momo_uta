@@ -337,6 +337,17 @@ data/curated/imports.json
   没有可用歌词且写入失败时进入 pending
 ```
 
+导入是部分成功语义，不做整体事务回滚：
+
+```text
+第一个音频写入成功、后续失败：保留已成功文件，后续继续处理
+incoming 音频始终进入 added；写入失败按需进入 pending / failed
+pool 音频只在写入成功且原本没有权威歌词时进入 added；不进入 pending
+版本冲突/写入失败/显式歌词无效进入 failed；单音频失败不阻止后续
+invalid_auto 当前不追加 failed
+只有提交阶段写 nhlrc；配对/选择阶段只读
+```
+
 导入限制：
 
 ```text

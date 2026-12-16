@@ -38,6 +38,7 @@ class RuntimeResources:
     """已成功创建的运行时句柄；由 stop_runtime() 幂等清理。"""
     lock: object | None = None
     server: object | None = None
+    server_started: bool = False
     port: int | None = None
     hotkeys: object | None = None
     indexes_ready: bool = False
@@ -106,6 +107,9 @@ def start_runtime(resources: RuntimeResources) -> None:
     resources.server = srv
     resources.port = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    # shutdown() 只能在线程实际启动后调用；Thread.start() 失败时留在 False，
+    # 让 stop_runtime() 只做 server_close()，避免 BaseServer.shutdown() 死锁。
+    resources.server_started = True
     resources.prefetch_started = True
     VOC.start_model_prefetch()               # full 包启动后预热模型文件，不加载推理模型
 
@@ -127,11 +131,16 @@ def stop_runtime(resources: RuntimeResources) -> None:
     srv = resources.server
     resources.server = None
     if srv is not None:
+        if resources.server_started:
+            try:
+                srv.shutdown()
+            except Exception as e:
+                diag.log("http", f"shutdown failed: {e}")
         try:
-            srv.shutdown()
             srv.server_close()
         except Exception as e:
-            diag.log("http", f"shutdown failed: {e}")
+            diag.log("http", f"server close failed: {e}")
+    resources.server_started = False
 
     try:
         pending = JOBS.shutdown()

@@ -55,7 +55,7 @@ make test
 当前基线：
 
 ```text
-724 Python（1 skipped）
+729 Python（1 skipped）
 214 Node
 WKWebView smoke：页面、歌单、歌词、shutdown_ready
 ```
@@ -102,6 +102,15 @@ window.__MOMO_DEMO_API__ 只能由 platform/demo-api.js 定义
 ```text
 不查运行时行为，不保证 DOM 事件正确。
 ```
+
+异常捕获不在静态检查器覆盖范围；边界分类、直接 pass 允许条件和清单见：
+
+```text
+docs/契约.md §15
+docs/implementation/异常收窄审计清单-2026-12-16.md
+```
+
+新增/修改 `except Exception` 时，同步更新审计清单；不要为了减少数量把日志/诊断边界改成会递归抛出的写法。
 
 ## 4. 前端入口
 
@@ -151,6 +160,8 @@ make app-zoom
 | rows / 行身份 / 导出 | `test_lyric_rows.py` + `test_v2_integration.py` |
 | 切歌 / 保存 / 音频 | 前端 Node 测试 |
 | 桌面桥 / demo | `test_desktop_bridge.py` / `momo_app_bridge.test.cjs` / `demo_api.test.cjs` |
+| 桌面壳生命周期 / 启动清理 / 退出握手 | `test_app_lifecycle.py` / `test_quit_coordinator.py` / `test_desktop_api.py` / `test_ui_smoke.py` |
+| 导入配对 / 部分成功 | `test_importing.py` / `test_importing_contract.py` |
 | API / 跨层 | `make test` |
 | 前端装配 | `check_js.py` + 相关 Node 测试 |
 

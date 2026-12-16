@@ -13,7 +13,7 @@
 - 现状：
   - HTTP、歌词和缓存仍大量使用 `dict`；job 快照与媒体 probe 已有局部类型边界
   - job 快照与媒体 probe 的轻量契约测试随 `make test` 运行；本轮不引入第三方静态类型检查器
-  - `src/` 约 95 处 `except Exception`（逐点见 [异常收窄审计清单](implementation/异常收窄审计清单-2026-12-16.md)）
+  - `src/` 约 96 处 `except Exception`（逐点见 [异常收窄审计清单](implementation/异常收窄审计清单-2026-12-16.md)）
   - 约 635 个函数，中位数约 9 行
 - 风险：
   - 返回字段拼错、可选字段缺失只能靠测试兜住
