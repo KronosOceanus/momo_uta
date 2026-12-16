@@ -5,7 +5,7 @@
 <h1 align="center">桃歌 · momo uta</h1>
 
 <p align="center">
-  <strong>v1.6.21</strong>
+  <strong>v1.6.22</strong>
   <br>
 
   日语歌练习神器
@@ -18,13 +18,13 @@
   <br>
   波形图 · 人声分离
   <br>
-  macOS 12+ · Apple Silicon / Intel · 完全本地运行
+  macOS 12+ · Apple Silicon / Intel · Windows 10/11 x64 · 完全本地运行
 </p>
 
 <p align="center">
-  <img src="assets/momo-uta-screenshot-key.webp" width="100%" alt="桃歌 播放界面与逐句歌词">
+  <img src="assets/momo-uta-demo-shot-03-playing-040.png" width="100%" alt="桃歌 播放界面与逐句歌词">
   <br><br>
-  <img src="assets/momo-uta-screenshot-lrc.webp" width="100%" alt="桃歌 LRC 编辑与波形对轴">
+  <img src="assets/momo-uta-demo-shot-05-lrc-edit.png" width="100%" alt="桃歌 LRC 编辑与波形对轴">
 </p>
 
 ## 它是什么
@@ -115,6 +115,8 @@ make app
 ## 安装包
 
 安装包的最低系统版本配置为 macOS 12；macOS 12 与 Intel 真机未验证，不作兼容声明。A7 本机候选已验证 Apple Silicon（arm64）与 Rosetta x86_64 的 `thin` / `full`；两种包型均不捆绑 FFmpeg，`thin` 不带 Demucs / PyTorch，`full` 带 Demucs / PyTorch。内置 Demucs 的烟测使用本机缓存模型；首次联网下载、Developer ID、公证及外部分发仍未验收。详见 [v1.6.19 发布审计](docs/audits/从1.6.12开始的更新审计-2026-12-11.md)。
+
+Windows 版本单独维护在 [momo_uta_windows](https://github.com/KronosOceanus/momo_uta_windows)，提供 Windows 10/11 x64 的完整版和轻量版。
 
 ## 数据与隐私
 

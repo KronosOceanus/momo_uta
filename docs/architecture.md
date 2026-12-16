@@ -290,6 +290,8 @@ logsetup   日志轮转与异常钩子
 hotkeys    macOS 全局快捷键
 ```
 
+开发入口 `make app-zoom` 通过 `_run_app(zoom=1.25, window_size=(1600, 1004))` 启动；页面缩放仅支持 macOS，正常 `make app` 不受影响。
+
 ### 应用生命周期
 
 ```text

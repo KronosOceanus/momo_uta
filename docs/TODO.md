@@ -13,8 +13,8 @@
 - 现状：
   - HTTP、歌词和缓存仍大量使用 `dict`；job 快照与媒体 probe 已有局部类型边界
   - job 快照与媒体 probe 的轻量契约测试随 `make test` 运行；本轮不引入第三方静态类型检查器
-  - `src/` 约 131 处 `except Exception`
-  - 约 597 个函数，中位数约 9 行
+  - `src/` 约 132 处 `except Exception`
+  - 约 599 个函数，中位数约 9 行
 - 风险：
   - 返回字段拼错、可选字段缺失只能靠测试兜住
   - 宽泛异常捕获掩盖真实失败
@@ -30,7 +30,7 @@
 
 - 状态：⬜ 未做
 - 位置：
-  - `src/momo_uta_app/__main__.py` 的 `_run_app`，约 315 行
+  - `src/momo_uta_app/__main__.py` 的 `_run_app`，约 330 行
   - `src/momo_player/core/importing.py` 的 `import_paths`，约 294 行
 - 风险：这是代码库里最明显的脚本式结构，测试和异常路径都难覆盖。
 - 方向：

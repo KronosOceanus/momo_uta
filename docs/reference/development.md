@@ -10,7 +10,7 @@ make test          # 架构 + Python + Node
 make test-python   # Python 架构 + unittest
 make arch          # check_arch + check_js
 make app           # 启动桌面应用
-make app-zoom      # 1600×1004 窗口 + 1.25× 内容缩放（手动截图用）
+make app-zoom      # 1600×1004 窗口 + 1.25× 内容缩放（仅 macOS 开发入口）
 make api           # 命令行验证注音引擎
 ./packaging/build.sh thin|full
 ```
@@ -139,6 +139,8 @@ make app-zoom
 ```
 
 它使用 `1600×1004` 窗口并把 WebView 页面缩放设为 `1.25`；正常 `make app` 的窗口尺寸和字号不变。
+
+当前入口只实现 macOS 的 `WKWebView` 页面缩放，Windows 上缩放不会生效。macOS 屏幕可用高度不足时，窗口高度会被系统约束（本机实测为 1002）。
 
 ## 6. 测试改动域
 
