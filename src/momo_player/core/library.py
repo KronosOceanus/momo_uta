@@ -65,7 +65,7 @@ def load_imports() -> list[dict]:
     """读导入历史；坏行丢弃，不因为一行坏数据丢掉全部。"""
     try:
         raw = json.loads(IMPORTS.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, UnicodeError, ValueError):
         return []
     if not isinstance(raw, list):
         return []

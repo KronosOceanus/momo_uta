@@ -81,6 +81,7 @@ class _LogSink:
         try:
             print(f"[log] {message}", file=sys.__stderr__)
         except Exception:
+            # 告警通道失败时不能再抛。
             pass
 
     def _recovered(self) -> None:
@@ -106,6 +107,7 @@ class _LogSink:
         try:
             self.file.close()
         except Exception:
+            # 轮转时旧文件关闭失败继续尝试改名/重开。
             pass
         try:
             _rotate_files(self.path, self.keep)
@@ -124,6 +126,7 @@ class _LogSink:
                 if self.file is not None:
                     self.file.flush()
             except Exception:
+                # flush 失败不改变日志行为。
                 pass
 
     def close(self) -> None:
@@ -132,6 +135,7 @@ class _LogSink:
                 if self.file is not None:
                     self.file.close()
             except Exception:
+                # close 失败仍将 sink 标记为关闭。
                 pass
             self.file = None
 
@@ -146,6 +150,7 @@ class _Tee(io.TextIOBase):
                 st.write(s)
                 st.flush()
             except Exception:
+                # Tee 的某一个目标失败不能影响另一个目标。
                 pass
         return len(s)
 
@@ -154,6 +159,7 @@ class _Tee(io.TextIOBase):
             try:
                 st.flush()
             except Exception:
+                # 同上。
                 pass
 
 

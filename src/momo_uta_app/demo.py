@@ -27,6 +27,7 @@ def install(window, auto: bool = False) -> None:
                         window.evaluate_js("void document.getElementById('demo-start')?.click()")
                     return
             except Exception:
+                # 页面尚未就绪或 evaluate_js 暂不可用；继续轮询。
                 pass
             time.sleep(0.2)
 

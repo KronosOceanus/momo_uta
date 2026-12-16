@@ -26,7 +26,7 @@ _handles: dict[str, object] = {}
 def read_json(path: str | Path, default=None):
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, UnicodeError, ValueError, TypeError):
         return default
 
 
@@ -46,6 +46,7 @@ def atomic_write_text(path: str | Path, text: str, encoding: str = "utf-8") -> N
             pass
         os.replace(tmp, path)
     except Exception:
+        # 清理临时文件后原样抛出，不能掩盖写入失败。
         try:
             os.unlink(tmp)
         except OSError:
