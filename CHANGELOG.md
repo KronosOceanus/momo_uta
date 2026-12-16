@@ -18,6 +18,18 @@
 
 - UI 冒烟测试改为临时曲库、固定歌曲和固定歌词 fixture，不再依赖本机真实曲库状态。
 
+### 结构与质量
+
+- 拆分 `import_paths` 为收集、候选图、配对、选择、提交和汇总阶段，新增内部 DTO 与导入契约测试。
+- 拆分桌面应用生命周期为 `api` / `quit` / `window` / `lifecycle`，补齐启动失败统一清理与退出状态机测试。
+- 收窄 I/O / 解析类宽异常；`except Exception` 从 132 处降到 95 处，逐点分类见 [异常收窄审计清单](docs/implementation/异常收窄审计清单-2026-12-16.md)。
+
+### 验证
+
+- Python 724 passed，1 skipped。
+- Node.js 214 passed。
+- 架构检查、前端检查和 pyflakes 通过。
+
 ## [1.6.21] - 2026-12-15
 
 ### 启动与媒体

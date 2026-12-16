@@ -53,7 +53,7 @@ def read_local_config(path: str | Path | None = None, *, strict: bool = False) -
         return {}
     try:
         raw = p.read_text(encoding="utf-8")
-    except Exception as e:
+    except (OSError, UnicodeError) as e:
         LOCAL_CONFIG_WARNING = f"配置文件无法读取：{e}"
         if strict:
             raise ConfigFileError(LOCAL_CONFIG_WARNING) from e
@@ -63,7 +63,7 @@ def read_local_config(path: str | Path | None = None, *, strict: bool = False) -
         if not isinstance(data, dict):
             raise ValueError("顶层必须是对象")
         _validate_local(data)
-    except Exception as e:
+    except (ValueError, TypeError, KeyError, UnicodeError) as e:
         bad = _backup_bad(p)
         if bad:
             LOCAL_CONFIG_WARNING = f"配置文件损坏，已备份为 {bad}，当前使用默认配置"
@@ -79,7 +79,7 @@ def read_local_config(path: str | Path | None = None, *, strict: bool = False) -
 def _load(path: Path) -> dict:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, UnicodeError, ValueError):
         return {}
 
 

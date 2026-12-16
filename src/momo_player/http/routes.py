@@ -93,12 +93,14 @@ class H(BaseHTTPRequestHandler):
         return self._send(code, json.dumps(obj, ensure_ascii=False))
 
     def _slow_http(self, method: str, started: float) -> None:
+        # 慢请求诊断是 best-effort；任何计时/日志失败都不能影响响应。
         try:
             ms=(time.perf_counter()-started)*1000
             if ms>=300:
                 path=(self.path or '').split('?',1)[0][:200]
                 diag.log("http_slow", f"{method} {path} {ms:.0f}ms")
-        except Exception:
+        except (OSError, ValueError, TypeError, RuntimeError):
+            # 慢请求诊断失败不能影响响应；diag 自身已兜底。
             pass
 
     def _origin_host_ok(self) -> bool:
@@ -337,7 +339,7 @@ class H(BaseHTTPRequestHandler):
             return self._json({"ok": False, "error": "读取请求超时"}, 408)
         try:
             req = json.loads(body or b"{}")
-        except Exception:
+        except (UnicodeError, ValueError, TypeError):
             return self._json({"ok": False, "error": "请求不是合法 JSON"}, 400)
         if not isinstance(req, dict):
             return self._json({"ok": False, "error": "请求体必须是对象"}, 400)
@@ -467,7 +469,7 @@ class H(BaseHTTPRequestHandler):
         try:
             ctx = {one_line(k, 40): one_line(v, 200)
                    for k, v in list(ctx.items())[:20]}
-        except Exception:
+        except (TypeError, ValueError, AttributeError):
             ctx = {}
         diag.log("js", f"{kind} {msg}\n{stack}\n{json.dumps(ctx, ensure_ascii=False)}")
         return self._json({"ok": True})

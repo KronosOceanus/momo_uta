@@ -56,7 +56,7 @@ def read_match(path: Path, duration: float) -> dict | None:
         if cached_ok and (not duration or old.get("duration") or old.get("miss")):
             if not old.get("miss") or _negative_fresh(old, path):
                 return old
-    except Exception:
+    except (OSError, UnicodeError, ValueError, TypeError, AttributeError, KeyError):
         pass
     return None
 

@@ -46,7 +46,7 @@ def _load() -> dict:
         try:
             data = json.loads(INDEX.read_text(encoding="utf-8"))
             _CACHE = data if data.get("_v") == INDEX_VERSION else {}
-        except Exception:
+        except (OSError, UnicodeError, ValueError, TypeError, AttributeError):
             _CACHE = {}
     return _CACHE
 
@@ -117,6 +117,7 @@ def _duration(path: Path) -> float | None:
         if info is not None and getattr(info, "info", None):
             return float(info.info.length)
     except Exception:
+        # mutagen 读不了时继续用标准库 wav 兜底，不阻断指纹。
         pass
     # mutagen 读不了 wav 时（没有 INFO 块）用标准库补
     try:
@@ -125,6 +126,7 @@ def _duration(path: Path) -> float | None:
             with wave.open(str(path), "rb") as w:
                 return w.getnframes() / float(w.getframerate())
     except Exception:
+        # 时长只是指纹的可选输入；读不出时退回 na。
         pass
     return None
 
@@ -174,5 +176,6 @@ def fingerprint(audio: str | Path, force: bool = False, *, pending: dict | None 
             store_records({key: record})
         return fp
     except Exception:
-        # 读不了（测试占位文件、损坏文件等）：退回路径哈希，保证有稳定 id
+        # 读不了（测试占位文件、损坏文件等）：退回路径哈希，保证有稳定 id。
+        # 这里故意保留宽捕获：指纹接口承诺不抛异常，坏文件不能阻断曲库扫描。
         return hashlib.md5(str(p).encode()).hexdigest()[:12]

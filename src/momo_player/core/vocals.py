@@ -106,7 +106,8 @@ def _model_cached() -> bool:
         )
         if hf_cached:
             return True
-    except Exception:
+    except (ImportError, OSError, ValueError, TypeError, AttributeError):
+        # optional huggingface_hub lookup failure falls back to TORCH_HOME.
         pass
     torch_home = Path(os.environ.get("TORCH_HOME") or (Path.home() / ".cache" / "torch"))
     checkpoints = torch_home / "hub" / "checkpoints"
@@ -207,7 +208,7 @@ def _touch(uid: str, m: dict) -> None:
     try:
         _, _, mp = paths(uid)
         FS.atomic_write_json(mp, m, indent=1)
-    except Exception:
+    except (OSError, TypeError, ValueError):
         pass
 
 
@@ -286,10 +287,10 @@ def _kill_proc(ticket: Ticket | None, process: subprocess.Popen | None = None) -
             os.killpg(p.pid, signal.SIGKILL)
         else:
             p.kill()
-    except Exception:
+    except OSError:
         try:
             p.kill()
-        except Exception:
+        except OSError:
             pass
 
 
@@ -334,9 +335,7 @@ def _discard_outputs(uid: str) -> None:
     for p in (wav, meta):
         try:
             p.unlink()
-        except FileNotFoundError:
-            pass
-        except Exception:
+        except OSError:
             pass
 
 
@@ -406,7 +405,7 @@ def installed() -> bool:
         import importlib
         importlib.import_module("demucs")
         return True
-    except Exception:
+    except (ImportError, OSError):
         return bool(TOOLS.find_tool("demucs", "MOMO_DEMUCS"))
 
 
@@ -418,7 +417,7 @@ def _demucs_cmd() -> list[str]:
         importlib.import_module("demucs")
         if getattr(sys, "frozen", False):
             return [sys.executable, "--momo-demucs"]
-    except Exception:
+    except (ImportError, OSError):
         pass
     found = TOOLS.find_tool("demucs", "MOMO_DEMUCS")
     if found:
@@ -483,6 +482,7 @@ def _publish(wav: Path, meta_path: Path, staged_wav: Path, metadata: dict) -> No
         try:
             FS.atomic_write_json(meta_path, metadata, indent=1)
         except Exception:
+            # 任何写入异常都先恢复/清理 WAV，再原样抛出，不吞错。
             if backup.exists():
                 os.replace(backup, wav)
             else:
@@ -695,7 +695,7 @@ def cleanup(protected=None, max_bytes=None) -> dict:
                 continue
             try:
                 used = int(m.get("last_used") or m.get("created") or 0)
-            except Exception:
+            except (TypeError, ValueError):
                 used = 0
             size = sum(p.stat().st_size for p in d.rglob("*") if p.is_file())
             rows.append((used, size, d.name, d, d.name in protected))

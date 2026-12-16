@@ -55,11 +55,13 @@ def uninstall() -> None:
             try:
                 carbon.UnregisterEventHotKey(ref)
             except Exception:
+                # Carbon 卸载是 best-effort，继续清理其余引用。
                 pass
         if _handler_ref:
             try:
                 carbon.RemoveEventHandler(_handler_ref, None)
             except Exception:
+                # 同上；随后统一清空 Python 侧引用。
                 pass
     _hotkey_refs.clear()
     _callback = None
@@ -114,6 +116,7 @@ def install(callback: Callable[[str], None]) -> dict:
                     try:
                         callback(name)
                     except Exception:
+                        # Carbon 回调线程不能抛回 C 边界。
                         pass
             return 0
 

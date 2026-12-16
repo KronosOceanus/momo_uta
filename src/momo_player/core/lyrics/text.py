@@ -15,7 +15,7 @@ def _exclude_file():
 def _exclude_patterns() -> list[str]:
     try:
         return [x.lower() for x in json.loads(_exclude_file().read_text(encoding="utf-8")).get("patterns", [])]
-    except Exception:
+    except (OSError, UnicodeError, ValueError, TypeError, AttributeError):
         return []
 
 
