@@ -15,7 +15,7 @@ concurrency:
 jobs:
   test:
     name: test
-    runs-on: macos-26
+    runs-on: macos-15-intel
     permissions:
       contents: read
     steps:
@@ -55,11 +55,11 @@ jobs:
         include:
           - arch: arm64
             variant: thin
-            runner: macos-26       # Apple Silicon
+            runner: macos-15       # Apple Silicon
             python: '3.13'
           - arch: arm64
             variant: full
-            runner: macos-26
+            runner: macos-15
             python: '3.13'
           - arch: x86_64
             variant: thin
