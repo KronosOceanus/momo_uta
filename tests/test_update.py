@@ -4,6 +4,17 @@ import unittest
 from unittest.mock import patch
 
 from momo_player.service import update
+from momo_player.version import __version__
+
+
+def _next_patch(version: str) -> str:
+    parts = version.split(".")
+    parts[-1] = str(int(parts[-1]) + 1)
+    return ".".join(parts)
+
+
+CURRENT = __version__
+NEXT = _next_patch(CURRENT)
 
 
 class Response:
@@ -24,8 +35,8 @@ class TestUpdateCheck(unittest.TestCase):
 
     def test_new_release_is_reported(self):
         payload = {
-            "tag_name": "v1.6.22",
-            "html_url": "https://github.com/KronosOceanus/momo_uta/releases/tag/v1.6.22",
+            "tag_name": f"v{NEXT}",
+            "html_url": f"https://github.com/KronosOceanus/momo_uta/releases/tag/v{NEXT}",
             "body": "修复内容\n第二行",
             "published_at": "2026-12-07T00:00:00Z",
         }
@@ -33,13 +44,13 @@ class TestUpdateCheck(unittest.TestCase):
             result = update.check_update(force=True)
         self.assertTrue(result["ok"])
         self.assertTrue(result["has_update"])
-        self.assertEqual((result["current"], result["latest"]), ("1.6.21", "1.6.22"))
+        self.assertEqual((result["current"], result["latest"]), (CURRENT, NEXT))
         self.assertEqual(result["notes"], "修复内容\n第二行")
 
     def test_same_release_is_current(self):
         payload = {
-            "tag_name": "v1.6.21",
-            "html_url": "https://github.com/KronosOceanus/momo_uta/releases/tag/v1.6.21",
+            "tag_name": f"v{CURRENT}",
+            "html_url": f"https://github.com/KronosOceanus/momo_uta/releases/tag/v{CURRENT}",
             "body": "",
         }
         with patch.object(update.urllib.request, "urlopen", return_value=Response(payload)):
@@ -55,8 +66,8 @@ class TestUpdateCheck(unittest.TestCase):
 
     def test_cached_result_is_reused_without_force(self):
         payload = {
-            "tag_name": "v1.6.22",
-            "html_url": "https://github.com/KronosOceanus/momo_uta/releases/tag/v1.6.22",
+            "tag_name": f"v{NEXT}",
+            "html_url": f"https://github.com/KronosOceanus/momo_uta/releases/tag/v{NEXT}",
             "body": "",
         }
         with patch.object(update.urllib.request, "urlopen", return_value=Response(payload)) as request:

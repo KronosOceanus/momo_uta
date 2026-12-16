@@ -20,42 +20,82 @@ except Exception:                     # pragma: no cover
     HAVE_WEBVIEW = False
 
 from momo_uta_app.desktop_bridge import momo_app_call
+from momo_player.core import annotation_cache as ANN
+from momo_player.core import diag
+from momo_player.core import fingerprint as FP
+from momo_player.core import jobs as JOBS
 from momo_player.core import library as LIB
+from momo_player.core import library_index as LI
 from momo_player.core import lrc_files as LRF
+from momo_player.core import playlists as PL
+from momo_player.core import song_meta as META
 from momo_player.core import vocals as VOC
+from momo_player.core import waveform as WAVE
+from momo_player.core.lyrics import audio as AUDIO
+from momo_player.core.lyrics import cache as LC
 from momo_player.http.server import make_server
 from momo_player.http.routes import TOKEN
+from tests import _rows as H
 
 
 @unittest.skipUnless(HAVE_WEBVIEW, "没有 pywebview")
 class TestUiSmoke(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls._lyr_tmp = tempfile.TemporaryDirectory()
-        cls._lyr_patch = patch.object(LRF, "LYRICS", Path(cls._lyr_tmp.name) / "lyrics")
-        cls._lyr_patch.start()
-        cls._voc_patch = patch.object(VOC, "VOCALS", Path(cls._lyr_tmp.name) / "vocals")
-        cls._voc_patch.start()
-        lib = LIB.scan_library()
-        LIB._publish(lib)
-        if not lib:
-            raise unittest.SkipTest("库里没有歌，跳过界面测试")
-        cls.uid = next((v.get("uid") for _, v in LIB.snapshot() if v.get("has_lyric")), None)
-        if cls.uid is None:
-            raise unittest.SkipTest("库里没有带歌词的歌")
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls._tmp.cleanup)
+        root = Path(cls._tmp.name)
+        music = root / "music"
+        music.mkdir()
+        cls.audio = music / "歌手 - 曲.wav"
+        cls.audio.write_bytes(b"fixture audio")
+        LIB.reset_library_state()
+        cls.addClassCleanup(LIB.reset_library_state)
+        cls.enterClassContext(patch.object(LIB, "IMPORTS", root / "imports.json"))
+        cls.enterClassContext(patch.object(LIB, "music_dirs", return_value=[music]))
+        cls.enterClassContext(patch.object(PL, "FILE", root / "playlists.json"))
+        cls.enterClassContext(patch.object(PL, "LOCK", root / "playlists.lock"))
+        cls.enterClassContext(patch.object(META, "FILE", root / "song_meta.json"))
+        cls.enterClassContext(patch.object(META, "LOCK", root / "song_meta.lock"))
+        cls.enterClassContext(patch.multiple(LI, INDEX=root / "library.json",
+                                             _data=None, _dirty=False))
+        cls.enterClassContext(patch.multiple(FP, INDEX=root / "fingerprint.json",
+                                             _CACHE=None, _DIRTY=False))
+        cls.enterClassContext(patch.object(LC, "CACHE", root / "lyrics-cache"))
+        cls.enterClassContext(patch.object(LRF, "LYRICS", root / "lyrics"))
+        cls.enterClassContext(patch.object(ANN, "CACHE_DIR", root / "annotations"))
+        cls.enterClassContext(patch.object(WAVE, "WAVE_DIR", root / "wave"))
+        cls.enterClassContext(patch.object(diag, "LOG", root / "app.log"))
+        cls.enterClassContext(patch.object(JOBS, "_jobs", {}))
+        cls.enterClassContext(patch.object(VOC, "VOCALS", root / "vocals"))
+        cls.enterClassContext(patch.object(AUDIO, "audio_duration", return_value=60))
+
+        item = LIB._entry(cls.audio, music.name, pending_fingerprints={})
+        if not item:
+            raise AssertionError("无法为固定 fixture 建立曲目")
+        saved = H.save(
+            LRF, cls.audio,
+            [{"t": 1.0, "text": "あの日"}, {"t": 2.0, "text": "今も"},
+             {"t": 3.0, "text": "空を"}],
+            {}, uid=item["uid"], title=item["title"], artist=item["artist"],
+        )
+        if not saved.get("ok"):
+            raise AssertionError(f"无法写固定歌词：{saved}")
+        rows = LIB.scan_library(music)
+        if not rows or rows[0].get("uid") != item["uid"] or not rows[0].get("has_lyric"):
+            raise AssertionError(f"固定曲库扫描结果异常：{rows}")
+        LIB._publish(rows)
+        cls.uid = item["uid"]
+        PL.save({"lists": [{"id": PL.DEFAULT_ID, "name": PL.DEFAULT_NAME}],
+                 "members": {PL.DEFAULT_ID: [cls.uid]}, "list_order": [], "open": []})
+
         cls.srv = make_server(0)
         cls.port = cls.srv.server_address[1]
-        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
-
-    @classmethod
-    def tearDownClass(cls):
-        try:
-            cls.srv.shutdown()
-        except Exception:
-            pass
-        cls._lyr_patch.stop()
-        cls._voc_patch.stop()
-        cls._lyr_tmp.cleanup()
+        thread = threading.Thread(
+            target=cls.srv.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread.start()
+        cls.addClassCleanup(thread.join, 5)
+        cls.addClassCleanup(cls.srv.shutdown)
 
     def _run_window(self, actions):
         """开窗口 → 等页面就绪 → 依次执行 actions(window) → 关闭。"""

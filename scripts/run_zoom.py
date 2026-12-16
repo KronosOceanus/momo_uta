@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open 桃歌 at the 1.25x window layout used for manual screenshots."""
+"""Open 桃歌 at 1600×1004 with 1.25x WebView zoom (macOS dev entry)."""
 from __future__ import annotations
 
 import sys

@@ -49,8 +49,8 @@ momo_uta-<version>-full-x86_64.dmg
 Windows 匹配：
 
 ```text
-Taoge-<version>-win-x64-thin.zip
-Taoge-<version>-win-x64-full.zip
+momo_uta-<version>-win-x64-thin.zip
+momo_uta-<version>-win-x64-full.zip
 SHA256SUMS.txt
 ```
 
