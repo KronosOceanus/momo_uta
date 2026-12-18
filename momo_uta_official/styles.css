@@ -512,9 +512,24 @@ h1 em { font-style: normal; color: var(--green); }
 .uta-shots { display: grid; grid-template-columns: 3.245fr 1fr; gap: 18px; align-items: start; margin-top: 28px; }
 .uta-shot { border-color: var(--line-strong); box-shadow: 0 24px 60px color-mix(in srgb, var(--bg) 30%, transparent); }
 .uta-shot img { height: auto; }
+.other-head { position: relative; }
+.other-title { display: flex; align-items: center; gap: 14px; }
+.other-title h2 { margin: 0; }
+.other-icon {
+  flex: 0 0 auto; width: 56px; height: 56px; border-radius: 50%;
+  object-fit: cover; border: 1px solid var(--line-strong);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--bg) 35%, transparent);
+}
+.other-github {
+  position: absolute; top: 0; right: 0;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 12px; border: 1px solid color-mix(in srgb, var(--green) 32%, transparent);
+  border-radius: 8px; color: var(--green); background: color-mix(in srgb, var(--green) 5%, transparent);
+  font-family: var(--mono); font-size: 12.5px; letter-spacing: .04em; text-decoration: none;
+  transition: background .18s ease, border-color .18s ease, color .18s ease;
+}
+.other-github:hover { background: color-mix(in srgb, var(--green) 12%, transparent); border-color: color-mix(in srgb, var(--green) 55%, transparent); color: var(--fg); }
 .uta-shot-actions { display: flex; padding: 14px 16px 16px; border-top: 1px solid var(--line); }
-.other-repo { margin: 22px 0 0; }
-.other-repo .text-link { margin-top: 0; }
 .other-alternates .alternate-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 540px; }
 @media (max-width: 720px) {
   .section.other-section { padding-top: 8px; padding-bottom: 56px; }
