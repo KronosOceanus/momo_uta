@@ -232,12 +232,14 @@ h1 em { font-style: normal; color: var(--green); }
 .text-link { display: inline-flex; gap: 7px; margin-top: 26px; color: var(--green); font-size: 16px; text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--green) 28%, transparent); padding-bottom: 3px; }
 .text-link span { transition: transform .16s; }
 .text-link:hover span { transform: translateX(3px); }
-.download-head p,
-.steps span,
-.notice p,
-.faq-list details p { text-wrap: balance; }
-.feature-card p { text-wrap: wrap; }
+.keep-phrase { white-space: nowrap; }
+.lead,
 .section-head > p:last-child,
+.download-head p,
+.notice p,
+.faq-list details p,
+.feature-card p { text-wrap: pretty; word-break: keep-all; }
+.steps span { word-break: keep-all; }
 .check-list li,
 .hero-points span,
 .screen figcaption b,
@@ -503,4 +505,18 @@ h1 em { font-style: normal; color: var(--green); }
 @media (max-width: 720px) {
   .install-platforms { grid-template-columns: 1fr; gap: 24px; }
   .alternate-groups { grid-template-columns: 1fr; gap: 14px; }
+}
+
+/* Other software */
+.section.other-section { padding-top: 20px; padding-bottom: 72px; }
+.uta-shots { display: grid; grid-template-columns: 3.245fr 1fr; gap: 18px; align-items: start; margin-top: 28px; }
+.uta-shot { border-color: var(--line-strong); box-shadow: 0 24px 60px color-mix(in srgb, var(--bg) 30%, transparent); }
+.uta-shot img { height: auto; }
+.uta-shot-actions { display: flex; padding: 14px 16px 16px; border-top: 1px solid var(--line); }
+.other-alternates .alternate-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 540px; }
+@media (max-width: 720px) {
+  .section.other-section { padding-top: 8px; padding-bottom: 56px; }
+  .uta-shots { grid-template-columns: 1fr; gap: 14px; margin-top: 22px; }
+  .uta-shot-android { width: min(100%, 300px); justify-self: center; }
+  .other-alternates .alternate-groups { grid-template-columns: 1fr; }
 }
