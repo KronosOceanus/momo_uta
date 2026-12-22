@@ -3,14 +3,17 @@ const test = require('node:test');
 const vm = require('node:vm');
 const {loadModule} = require('./helpers/frontend.cjs');
 
-async function fixture({result, refreshed, current='u1', mode='normal', duringWait, autoStart=true}={}) {
+async function fixture({result, refreshed, current='u1', mode='normal', duringWait, autoStart=true,
+  modelResponses, reportClientError, refreshError, activeJobs=[], terminalState='done'}={}) {
   const classes=new Set();
   const chip={hidden:true,textContent:'',classList:{
     toggle(name, force){ const on=force===undefined? !classes.has(name):!!force; if(on) classes.add(name); else classes.delete(name); },
     remove(...names){ for(const name of names) classes.delete(name); },
     contains(name){ return classes.has(name); },
   }};
-  const context=vm.createContext({document:{getElementById:id=>id==='vchip'?chip:null}, setTimeout, clearTimeout});
+  const modelchip={hidden:true,textContent:'',title:''};
+  const cancelAll={onclick:null};
+  const context=vm.createContext({document:{getElementById:id=>id==='vchip'?chip:id==='modelchip'?modelchip:id==='vcancelall'?cancelAll:null}, setTimeout, clearTimeout});
   const module=await loadModule(context,'vocals.js');
   const calls=[];
   const song={uid:'u1',title:'Song',vocals:{state:'none'}};
@@ -19,19 +22,27 @@ async function fixture({result, refreshed, current='u1', mode='normal', duringWa
     api:async(path,body)=>{
       calls.push([path,body]);
       if(path==='/api/jobs') return {id:'v1',state:'queued'};
+      if(path==='/api/jobs/active') return {ok:true,jobs:activeJobs};
+      if(path==='/api/jobs/cancel_all') return {ok:true};
+      if(path==='/api/vocals/model'){
+        const value=typeof modelResponses==='function'?modelResponses():modelResponses;
+        if(value instanceof Error) throw value;
+        return value||{available:true,reason:null,modelState:'ready'};
+      }
       if(path==='/api/song/u1') return refreshed;
       throw new Error('unexpected request '+path);
     },
     waitJob:async(id,onState)=>{
       await duringWait?.();
-      const job={id,state:'done',result};
+      const job={id,state:terminalState,result};
       onState(job);
       return job;
     },
-    refreshSong:uid=>{calls.push(['refreshSong',uid]);return Promise.resolve(refreshed);},
-    loadWave:force=>calls.push(['loadWave',force]), done:()=>{},
+     refreshSong:uid=>{calls.push(['refreshSong',uid]);
+       return refreshError ? Promise.reject(refreshError) : Promise.resolve(refreshed);},
+     loadWave:force=>calls.push(['loadWave',force]), done:()=>{}, reportClientError,
   });
-  return {service, chip, calls, setCurrent:value=>{current=value;}};
+  return {service, chip, modelchip, cancelAll, calls, setCurrent:value=>{current=value;}};
 }
 
 test('vocal completion rereads committed song state and refreshes the visible badge',async()=>{
@@ -77,6 +88,89 @@ test('unknown playing-song status is refreshed by its UID before separation',asy
   assert.equal(info.cache,'ready');
   assert.equal(info.known,true);
   assert.ok(f.calls.some(([path,value])=>path==='refreshSong'&&value==='u1'));
+});
+
+test('a task failure leaves status unknown and the next preflight rereads the cache',async()=>{
+  const refreshed={uid:'u1',vocals:{state:'done',has_vocals:true}};
+  const f=await fixture({result:{state:'failed'},refreshed,terminalState:'failed'});
+  await f.service.startVocals('u1');
+  assert.equal(f.service.accompanimentState('u1').known,false);
+  const state=await f.service.refreshAccompanimentState('u1');
+  assert.equal(state.known,true);
+  assert.equal(state.cache,'ready');
+  assert.ok(f.calls.some(([path,value])=>path==='refreshSong'&&value==='u1'));
+});
+
+test('model capability is grouped and model probe failure remains unknown',async()=>{
+  const errors=[];
+  const f=await fixture({modelResponses:new Error('temporary unavailable'),reportClientError:(...args)=>errors.push(args)});
+  f.service.mount();
+  await new Promise(resolve=>setImmediate(resolve));
+  const state=f.service.accompanimentState('u1');
+  assert.equal(state.capability.state,'unknown');
+  assert.equal(state.capability.reason,null);
+  assert.equal(state.cache,'none');
+  assert.equal(state.known,true);
+  assert.ok(errors.some(([kind])=>kind==='vocals_model_probe'));
+});
+
+test('a transient model probe failure preserves the last confirmed capability',async()=>{
+  let response={available:true,reason:null,modelState:'ready'};
+  const f=await fixture({modelResponses:()=>response});
+  f.service.mount();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(f.service.accompanimentState('u1').capability.state,'available');
+  response=new Error('temporary unavailable');
+  f.service.retryModelProbe();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(f.service.accompanimentState('u1').capability.state,'available');
+});
+
+test('explicit unavailable capability is distinct from unknown',async()=>{
+  const f=await fixture({modelResponses:{available:false,reason:'no_demucs',modelState:'unavailable'}});
+  f.service.mount();
+  await new Promise(resolve=>setImmediate(resolve));
+  const state=f.service.accompanimentState('u1');
+  assert.equal(state.capability.state,'unavailable');
+  assert.equal(state.capability.reason,'no_demucs');
+  assert.equal(state.capability.modelState,'unavailable');
+});
+
+test('cache preflight failure logs and rejects without inventing a cache state',async()=>{
+  const errors=[];
+  const f=await fixture({reportClientError:(...args)=>errors.push(args),refreshError:new Error('temporary cache failure')});
+  await assert.rejects(f.service.refreshAccompanimentState('other'),/temporary cache failure/);
+  assert.ok(errors.some(([kind])=>kind==='vocals_cache_probe'));
+  assert.equal(f.service.accompanimentState('other').known,false);
+});
+
+test('playing A completion does not overwrite the viewed B badge',async()=>{
+  const refreshed={uid:'u1',vocals:{state:'done',has_vocals:true}};
+  const f=await fixture({result:refreshed.vocals,refreshed,current:'u2',
+    duringWait:async()=>{f.service.vocals.showSong({uid:'u2',vocals:{state:'none'}});}});
+  f.service.setPlaybackHooks({playingUid:()=> 'u1',stateChanged:()=>{}});
+  await f.service.startVocals('u1');
+  assert.equal(f.chip.hidden,true);
+  assert.equal(f.service.accompanimentState('u1').cache,'ready');
+});
+
+test('active A job refresh does not overwrite viewed B badge',async()=>{
+  const f=await fixture({current:'B',activeJobs:[{id:'job-a',key:'A',state:'running',stage:'running'}]});
+  f.service.vocals.showSong({uid:'B',vocals:{state:'none'}});
+  await f.service.refreshActiveVJobs();
+  assert.equal(f.chip.hidden,true);
+  assert.equal(f.service.accompanimentState('A').job,'running');
+});
+
+test('cancel all for active A does not mark viewed B canceling',async()=>{
+  const f=await fixture({current:'B',activeJobs:[{id:'job-a',key:'A',state:'running',stage:'running'}]});
+  f.service.vocals.showSong({uid:'B',vocals:{state:'none'}});
+  await f.service.refreshActiveVJobs();
+  f.service.mount();
+  await new Promise(resolve=>setImmediate(resolve));
+  await f.cancelAll.onclick();
+  assert.equal(f.chip.hidden,true);
+  assert.notEqual(f.service.accompanimentState('B').job,'canceling');
 });
 
 test('an explicit accompaniment request bypasses auto_start=false and reports completion',async()=>{

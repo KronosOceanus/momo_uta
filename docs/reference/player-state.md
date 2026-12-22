@@ -5,6 +5,10 @@
 > 本文说明“查看/播放/视图/编辑”四层状态。音频算法、歌词匹配、nhlrc 格式各自有专题。
 > 总体边界见 [架构文档](../architecture.md)。
 
+### 伴奏切源的确认边界
+
+播放器只接收 `getState / refreshState / request` 窄端口。切源和回滚在写 `src` 前检查令牌，只有最新事务能够提交；`src` 是请求地址，不是加载确认。失败时只回滚一次，按确认音源同步按钮，音源不明则停止并允许重新加载。切源期间冻结歌词时间，事务结束时解除；预检失败只记日志，音频错误复用播放错误通道。
+
 ## 0. 一句话
 
 ```text
@@ -190,7 +194,9 @@ commitAudio() 会把 PLAYING_UID 切到 S.uid。
   transactionToken 标识一次切源事务；jobId 标识后端任务；intentSeq 标识用户意图；
   cache_generation 标识磁盘缓存
   切歌 / 再次点击 / 新事务 → 旧事务令牌失效，旧回调不得写入新状态
-  load 超时或 seek / transform / loop / play 失败 → 回滚原曲并回关按钮
+  load 超时或 seek / transform / loop / play 失败 → 只回滚一次，按确认最终音源决定按钮；双失败且音源未知则停止并允许重新加载
+  restore 写 src 前和异步 preload 前后都校验 transactionToken；未知 source URL 不能当作已确认加载
+  切源失败复用播放错误通道，每个事务最多一次反馈；缓存预检错误只记日志
   按新源时长 clamp seek 与 loop end；natural-ended 不强制开始播放
   原生音频失败按契约 §8 处理
 ```

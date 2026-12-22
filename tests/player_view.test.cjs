@@ -11,7 +11,7 @@ async function makePlayer(withView = false) {
   let mode = 'normal';
   let line = -1;
   const rows = [{t:-1, text:'first'}, {t:2, text:'作詞：credit'}, {t:5, text:'verse'}, {t:40, text:'last'}];
-  const transforms = [], seeks = [], modeSaves = [], loopCommands = [], messages = [];
+  const transforms = [], seeks = [], modeSaves = [], loopCommands = [], messages = [], logs = [];
   const audio = {isNative:true, paused:true, volume:0, preload:async () => {}};
   const controller = {
     duration: () => 20, snapshot: () => ({songTime:audio.currentTime??5, duration:20}), currentSongTime: () => audio.currentTime??5,
@@ -28,10 +28,11 @@ async function makePlayer(withView = false) {
     songOrder:() => ['a','b'], findSong:() => song, markLibraryPlaying() {},
     api:async (path, body) => { modeSaves.push([path, body.mode]); return {ok:true}; },
     flash: message => messages.push(message), done: message => messages.push(message),
+    reportClientError: (...args) => logs.push(args),
   });
   player.initPlaybackState();
   return {
-    ...dom, player, audio, controller, transforms, seeks, modeSaves, loopCommands, messages, current:() => line,
+    ...dom, player, audio, controller, transforms, seeks, modeSaves, loopCommands, messages, logs, current:() => line,
     browseOther() { viewed={uid:'b'}; }, enterEditor() { mode='lrc'; },
   };
 }
@@ -97,6 +98,10 @@ test('player owns source, transform and lyric state without a DOM or view adapte
   assert.equal(current(), 2);
 });
 
+function state(cache, capability='available', known=true){
+  return {cache,known,job:'none',capability:{state:capability}};
+}
+
 test('accompaniment button switches sources transactionally and resets on song change',async()=>{
   const {player,audio,el,browseOther}=await makePlayer(true);
   const commands=[];
@@ -109,7 +114,7 @@ test('accompaniment button switches sources transactionally and resets on song c
     applyVolume:async(...args)=>{commands.push(['volume',...args]);return {};},
     play:async()=>{commands.push('play');audio.paused=false;},
   });
-  player.setAccompanimentService({accompanimentState:()=>({available:true,cache:'ready'})});
+  player.setAccompanimentPort({getState:()=>state('ready')});
   player.commitAudio();
   assert.equal(el('accompaniment').disabled,false);
   assert.equal(await player.toggleAccompaniment(),true);
@@ -129,23 +134,134 @@ test('viewing another song does not change the playing UID used for cache prefli
   player.commitAudio();
   browseOther();
   let requested=0;
-  player.setAccompanimentService({
-    accompanimentState:uid=>({uid,available:true,cache:'none',known:false}),
-    refreshAccompanimentState:async uid=>({uid,available:true,cache:'ready',known:true}),
-    requestAccompaniment:()=>{requested++;return {state:'queued'};},
+  player.setAccompanimentPort({
+    getState:()=>state('none','unknown',false),
+    refreshState:async uid=>{assert.equal(uid,'a');return state('ready','unknown');},
+    request:()=>{requested++;return {state:'queued'};},
   });
   assert.equal(await player.toggleAccompaniment(),true);
   assert.equal(audio.src,'/audio/a?source=accompaniment');
   assert.equal(requested,0);
 });
 
+test('unknown capability permits a task; pure and explicit unavailability do not',async()=>{
+  const {player,el,audio}=await makePlayer(true);
+  const button=el('accompaniment'), requests=[];
+  let info=state('none','unknown');
+  player.setAccompanimentPort({getState:()=>info,
+    request(uid,callback){requests.push({uid,callback});return {state:'queued'};}});
+  assert.equal(button.disabled,true);
+  player.commitAudio();
+  assert.equal(button.disabled,false);
+  assert.equal(player.toggleAccompaniment(),true);
+  assert.equal(requests[0].uid,'a');
+  player.toggleAccompaniment();
+  requests[0].callback({state:'done',result:{has_vocals:true}});
+  assert.equal(audio.src,'/audio/a');
+  for(info of [state('pure','unknown'),state('none','unavailable')]){
+    player.syncAccompaniment();
+    assert.equal(button.disabled,true);
+    assert.equal(player.toggleAccompaniment(),false);
+    assert.equal(button.textContent,'伴奏：不可用');
+  }
+  assert.equal(requests.length,1);
+});
+
+test('failed cache preflight does not toast and permits retry',async()=>{
+  const {player,el,audio,messages}=await makePlayer(true);
+  player.commitAudio();
+  let tries=0;
+  player.setAccompanimentPort({getState:()=>state('none','unknown',false),refreshState:async()=>{
+    if(++tries===1) throw new Error('offline');
+    return state('ready','unknown');
+  }});
+  assert.equal(await player.toggleAccompaniment(),false);
+  assert.equal(el('accompaniment').textContent,'伴奏：关');
+  assert.equal(messages.length,0);
+  assert.equal(await player.toggleAccompaniment(),true);
+  assert.equal(audio.src,'/audio/a?source=accompaniment');
+});
+
+for(const action of ['close','change song']){
+  test(`stale cache preflight after ${action} cannot start a task or switch source`,async()=>{
+    const {player,audio,browseOther,messages}=await makePlayer(true);
+    player.commitAudio();
+    let finish;
+    player.setAccompanimentPort({getState:()=>state('none','unknown',false),
+      refreshState:()=>new Promise(resolve=>{finish=resolve;}),
+      request:()=>assert.fail('stale task')});
+    const pending=player.toggleAccompaniment();
+    if(action==='close') player.toggleAccompaniment();
+    else {browseOther();player.commitAudio();}
+    finish(state(action==='close'?'none':'ready'));
+    assert.equal(await pending,false);
+    assert.equal(audio.src,action==='close'?'/audio/a':'/audio/b');
+    assert.equal(messages.length,0);
+  });
+}
+
+for(const initial of ['mix','accompaniment']){
+  test(`failed switch restores ${initial} exactly once and reports one error`,async()=>{
+    const {player,audio,el,logs,messages}=await makePlayer(true);
+    player.setAccompanimentPort({getState:()=>state('ready')});
+    player.commitAudio();
+    if(initial==='accompaniment') await player.toggleAccompaniment();
+    const original=audio.src,loads=[];
+    audio.preload=async()=>{loads.push(audio.src);if(audio.src!==original) throw new Error('load failed');};
+    assert.equal(await player.toggleAccompaniment(),false);
+    assert.equal(audio.src,original);
+    assert.equal(loads.length,2);
+    assert.equal(el('accompaniment').textContent,initial==='mix'?'伴奏：关':'伴奏：开');
+    assert.equal(logs[0][0],'accompaniment_switch');
+    assert.equal(logs[0][3].finalSource,initial);
+    assert.equal(messages.length,1);
+    assert.match(messages[0],initial==='mix'?/已恢复原曲/:/已恢复伴奏/);
+  });
+}
+
+test('a failed state restore keeps the confirmed final source reflected by the button',async()=>{
+  const {player,audio,el,logs,messages}=await makePlayer(true);
+  player.setAccompanimentPort({getState:()=>state('ready')});
+  player.commitAudio();
+  audio.setTransform=async()=>{throw new Error('transform failed');};
+  assert.equal(await player.toggleAccompaniment(),false);
+  assert.equal(audio.src,'/audio/a');
+  assert.equal(el('accompaniment').textContent,'伴奏：关');
+  assert.equal(logs[0][3].finalSource,'mix');
+  assert.equal(logs[0][3].rollbackError,'transform failed');
+  assert.equal(messages.length,1);
+  assert.match(messages[0],/最终音源已确认：原曲/);
+});
+
+test('unconfirmed rollback stops playback, reports both failures and permits reloading',async()=>{
+  const {player,audio,el,logs,messages}=await makePlayer(true);
+  player.setAccompanimentPort({getState:()=>state('ready')});
+  player.commitAudio();
+  await player.toggleAccompaniment();
+  let loads=0,pauses=0;
+  audio.preload=async()=>{throw new Error(`fail ${++loads}`);};
+  audio.pause=()=>{pauses++;};
+  assert.equal(await player.toggleAccompaniment(),false);
+  assert.equal(pauses,1);
+  assert.equal(loads,2);
+  assert.equal(audio.src,'');
+  assert.equal(el('accompaniment').textContent,'伴奏：关');
+  assert.equal(logs[0][3].finalSource,null);
+  assert.equal(logs[0][3].rollbackError,'fail 2');
+  assert.equal(messages.length,1);
+  assert.match(messages[0],/音源未知且已暂停/);
+  audio.preload=async()=>{};
+  player.commitAudio();
+  assert.equal(audio.src,'/audio/a');
+});
+
 test('canceling vocals retries once; a later failure returns the button to off',async()=>{
   const {player,audio,el,messages}=await makePlayer(true);
   player.commitAudio();
   const requests=[];
-  player.setAccompanimentService({
-    accompanimentState:()=>({available:true,cache:'none'}),
-    requestAccompaniment:(uid,onTerminal)=>{
+  player.setAccompanimentPort({
+    getState:()=>state('none'),
+    request:(uid,onTerminal)=>{
       requests.push({uid,onTerminal});
       return {state:requests.length===1?'canceling':'queued',jobId:'job-'+requests.length};
     },

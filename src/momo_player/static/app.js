@@ -71,7 +71,7 @@ const vocals = createVocals({
     return song?.title || song?.orig;
   },
   api, waitJob: (...args) => lyrics.waitJob(...args), loadWave: force => waveform.load(force),
-  refreshSong: uid => api('/api/song/'+encodeURIComponent(uid)), done: ui.done,
+  refreshSong: uid => api('/api/song/'+encodeURIComponent(uid)), done: ui.done, reportClientError,
 });
 const lyrics = createLyricsDocument({
   api, jobs: config.jobs, dispatch,
@@ -180,7 +180,13 @@ const player = createPlayer({
   loadSong: (...args) => viewWorkflows.switchViewedSong(...args),
   api, done: ui.done, flash: ui.flash, reportClientError, playerConfig,
 });
-player.setAccompanimentService(vocals);
+player.setAccompanimentPort({
+  getState: vocals.accompanimentState,
+  refreshState: vocals.refreshAccompanimentState,
+  request: vocals.requestAccompaniment,
+  retryModelProbe: vocals.retryModelProbe,
+});
+vocals.setPlaybackHooks({stateChanged:player.syncAccompaniment, playingUid:player.playingUid});
 const transport = createTransportEvents({
   audio, controller, player, viewedSong: lyrics.song, readerLines: lyrics.lines,
   viewMode: lyrics.mode, currentLine: lyrics.current, resetReaderScroll: reader.resetScroll,

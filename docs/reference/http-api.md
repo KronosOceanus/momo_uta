@@ -3,7 +3,9 @@
 > 本机桌面应用使用，只绑定 127.0.0.1。
 > 需要 `X-Momo-Token`；页面 token 通过 URL fragment 传递，不出现在 HTML 里。
 > 总线和分层见 [architecture](../architecture.md)。
-> 2026-12-23：已纳入只播伴奏的 `/audio` source 参数及 vocals 新字段；实现尚未落地，见[只播伴奏实施方案](../implementation/只播伴奏实施方案-2026-12-23.md)。
+> 2026-12-23：已实施只播伴奏的 `/audio` source 参数及 vocals 新字段，见[只播伴奏实施方案](../implementation/只播伴奏实施方案-2026-12-23.md)。
+
+`/api/vocals/model` 保留 `available / reason / modelState`。前端由明确的布尔值映射 `available / unavailable`，未确认时为 `unknown`；网络失败不是 `no_demucs`，模型预取状态不决定环境能力。
 
 ## 0. 基本约定
 

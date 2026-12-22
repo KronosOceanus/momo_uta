@@ -82,6 +82,9 @@ function bindMainControls(){
   });
   ['play','pause','emptied','loadstart','ended','waiting'].forEach(ev=>audio.addEventListener(ev, syncPlayBtn));
   audio.addEventListener('error', ()=>{
+    // A failed native command can emit error and reject its promise. The
+    // switch owner reports the single final outcome after rollback.
+    if(controller.isSourceTransitioning?.()) return;
     const song=playingItem();
     if(!song || playingUid()==null) return;
     reportClientError?.('audio_error',
