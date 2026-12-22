@@ -3,6 +3,7 @@
 > 本机桌面应用使用，只绑定 127.0.0.1。
 > 需要 `X-Momo-Token`；页面 token 通过 URL fragment 传递，不出现在 HTML 里。
 > 总线和分层见 [architecture](../architecture.md)。
+> 2026-12-23：已纳入只播伴奏的 `/audio` source 参数及 vocals 新字段；实现尚未落地，见[只播伴奏实施方案](../implementation/只播伴奏实施方案-2026-12-23.md)。
 
 ## 0. 基本约定
 
@@ -43,8 +44,10 @@ HTTP 层由 http/routes.py 分发；
 | `/api/pl` | 歌单列表 + 展开状态 |
 | `/api/library` | 当前已加载曲库快照 |
 | `/api/song/<uid>` | 单曲 payload |
-| `/audio/<uid>` | 音频流，支持 Range |
+| `/audio/<uid>` | 原曲音频流，支持 Range |
+| `/audio/<uid>?source=accompaniment` | 伴奏音频流，支持 Range |
 | `/api/wave/<uid>` | 波形缓存探测，`src=mix` 或 `src=vocals` |
+| `/api/vocals/model` | 人声模型预取状态 + Demucs 可用性 |
 | `/api/jobs/active` | 活动人声任务 |
 | `/api/jobs/<id>` | 单个 job |
 
@@ -86,6 +89,8 @@ HTTP 层由 http/routes.py 分发；
 额外字段：
   credits  歌词页顶部制作信息（metadata 中的制作信息，不含标签行）
   vocals   人声状态（none / queued / running / done / failed）
+          新格式 done 时包含 schema、cache_generation、has_vocals、has_accompaniment 等字段；
+          旧格式缓存不作为 done 返回
 
 pending：
   {..., pending:true, lines:[]}
@@ -105,6 +110,23 @@ disabled：
 非 JSON
 Content-Type: 音频类型
 Accept-Ranges: bytes
+```
+
+```text
+/audio/<uid>                       原曲
+/audio/<uid>?source=accompaniment  伴奏
+```
+
+```text
+source 省略或为 mix：原曲
+source=accompaniment：按 meta 当前 cache_generation 指向的伴奏 WAV
+重复 source、额外 query 参数、空值、未知 source：400
+伴奏缓存不可用 / 文件缺失 / meta 或清单不合法：404
+```
+
+```text
+query 严格解析：只允许空或单个 source=mix / source=accompaniment；
+HTTP 与 native bridge 共用同一校验，不采用“取第一个/取最后一个”的宽松解析。
 ```
 
 ```text
@@ -130,6 +152,35 @@ Accept-Ranges: bytes
 GET 只探测已完成的缓存。它不创建 job、不等待生成，也不启动 ffmpeg。未命中时提交 `POST /api/jobs`，请求体为 `{"kind":"waveform","uid":"…","source":"vocals"}`（或 `mix`）。job 为 `done` 后，使用 `result.source` 和 `result.key` 查询 `/api/wave/<uid>?src=<source>&key=<key>`。`key` 是实际音源、文件版本和解码参数的标识。带 `key` 查询时若当前解析出的键已变，返回 `{ok:false, error, error_code:"audio_changed"}`。页面在读取结果和更新画布前检查查看歌曲与音源请求代次。
 
 未知歌曲返回 `404`，无效 `src` 返回 `400`，探测音源失败时可以返回 HTTP `200` 和 `{ok:false, error, error_code}`。
+
+### 1.6 `/api/vocals/model`
+
+```json
+{
+  "state": "idle|checking|downloading|ready|failed|unavailable",
+  "error": null,
+  "updated": 0,
+  "available": true,
+  "reason": null
+}
+```
+
+```text
+available:
+  true   Demucs 可用：可导入 demucs，或已配置外部 demucs
+  false  当前环境没有 Demucs
+reason:
+  null        可用
+  "no_demucs" 不可用原因
+state / error:
+  既有模型预取状态，只用于顶部提示；checking / downloading / failed 不改变 available
+```
+
+```text
+前端通过 available / reason 判断伴奏按钮是否“不可用”；
+模型预取状态只显示提示，不决定环境能力。
+thin 使用外部 demucs 时 available 可以为 true，同时 state 可能为 unavailable。
+```
 
 ## 2. POST
 
@@ -284,9 +335,15 @@ snapshot：破坏性操作前保存当前时间戳快照
 ```
 
 ```text
-Swift helper 协议；只接受 /audio/<uid>，不接受任意本地路径
+Swift helper 协议；只接受 /audio/<uid> 或 /audio/<uid>?source=accompaniment，不接受任意本地路径
 播放/循环/变速/变调全走这里
 原生错误返回 {ok:false, error, kind}
+```
+
+```text
+native bridge 的 query 规则与 HTTP 相同：
+无 source 或单个 mix / accompaniment；
+重复 source、额外参数、空值、未知值拒绝。
 ```
 
 原生音频只使用 v1 事件协议：命令响应附带 `ipc:{v,epoch,seq,load_id}`，观察者以 `{"action":"events","epoch":"…","after":42}` 短批次读取事件。查询要求本机 token，不启动 helper，不改变播放状态；无效游标返回 `400` / `invalid_cursor`。见[原生音频事件化实施方案](../implementation/原生音频事件化实施方案.md#2-python--js短批次旁路观察)。
@@ -299,7 +356,7 @@ Swift helper 协议；只接受 /audio/<uid>，不接受任意本地路径
 | `pick` | `uid`、候选 `source`、`id`、候选展示时捕获的非空 `version` | `{ok:true, uid, idx, lines, source, source_id}` |
 
 | `waveform` | `uid`，可选 `source`（`mix` 默认，或 `vocals`） | `{uid, key, source}`，用于回读缓存 |
-| `vocals` | `uid` | 人声执行结果与元数据 |
+| `vocals` | `uid` | 人声/伴奏执行结果与元数据；含 `schema`、`cache_generation`、`has_vocals`、`has_accompaniment` 等 |
 | `match` | `uid` | `{uid, status}`，业务状态为 `ok`、`no_match`、`no_lyrics` 或 `disabled` |
 | `rebuild` | 无 | `{library, missing, recovered}`，执行重建时另带 `ok:true`，离线时可带 `offline:true` |
 

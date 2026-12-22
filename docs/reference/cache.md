@@ -2,6 +2,7 @@
 
 > 本文回答：哪些数据能删、删了要重算什么、什么时候失效、删除/重建的代价。
 > 分层与模块职责见 [架构文档](../architecture.md)。
+> 2026-12-23：已按“只播伴奏”方案更新 `data/vocals` 布局、8GB 上限和旧缓存策略；实现尚未落地，见[只播伴奏实施方案](../implementation/只播伴奏实施方案-2026-12-23.md)。
 
 ```text
 本文路径相对数据根 STATE_DATA：
@@ -45,7 +46,7 @@ data/curated、data/lyrics、data/config.json
 | `data/cache/wave/*.json` | path + source + rate + step | `waveform` | size/mtime / 参数 / 30 天 / 删 | 重新 ffmpeg |
 | `data/cache/library_index.json` | 文件路径 | `library_index` | size/mtime / 删 | 重新扫库 |
 | `data/cache/fingerprints.json` | 文件路径 | `fingerprint` | size/mtime / 删 | 重新算指纹 |
-| `data/vocals/<uid>/` | uid | `vocals` | 完整性清理 / 2GB LRU | 重新 demucs（很贵） |
+| `data/vocals/<uid>/` | uid | `vocals` | 启动清理新格式孤儿 / 完整性清理 / 8GB LRU；legacy 不主动删 | 重新 demucs（很贵） |
 | `data/tmp/` | 进程/任务 | 各任务 | 任务结束 / 启动清理 | 无 |
 
 ## 3. 歌词缓存
@@ -144,7 +145,18 @@ data/vocals/<uid>/
 ```
 
 ```text
-可重建，但需要重新 demucs，不是普通 cache。
+人声 + 伴奏缓存，可重建，但需要重新 demucs，不是普通 cache。
+
+新格式（schema=2）：
+  vocals-<cache_generation>.wav         16kHz 单声道，波形 / has_vocals
+  accompaniment-<cache_generation>.wav  44.1kHz 立体声 WAV，只播伴奏
+  meta.json                       唯一提交点，指向当前 cache_generation 与文件清单
+
+纯音乐只写 meta.json，不保存 WAV。
+旧格式缓存不读取、不迁移、不主动删除，作为惰性遗留数据等 LRU / 手动清理。
+新格式中不被 meta 当前指向的孤儿 cache_generation：启动清理时删除（即使 uid 在曲库中）；当前 meta 指向的 cache_generation 保留；不做提交后/播放中删除。
+新格式目录内遗留的固定名文件（如 vocals.wav）：按 legacy 保留，不读取、不参与孤儿清理、不主动删除，计入容量，等 LRU / 手动清理。
+
 布局、纯音乐、LRU、清理见 vocals-jobs.md。
 ```
 
@@ -253,7 +265,11 @@ waveform 的 size/mtime 失效已经补齐。
 
 ```text
 不做缓存迁移。
-不做多版本缓存共存。
+不做运行时多版本缓存共存：
+  同一 uid 新缓存发布成功后，新格式缓存是唯一可读版本；
+  新格式孤儿 cache_generation 在启动清理时删除；
+  旧格式 legacy 缓存不视为可用版本，不读取、不主动删除，
+  只作为惰性遗留数据由 LRU / 手动清理。
 不做跨设备同步。
 不把缓存当权威数据。
 ```
@@ -281,5 +297,5 @@ annotations：旧 VERSION、损坏 JSON、超过 90 天
 lyrics：过期负缓存、超过 180 天的正缓存
 ```
 
-vocals 由独立模块的容量 LRU 处理。  
+vocals 由独立模块处理：启动时清理新格式孤儿 cache_generation（与任务启动互斥，清理期间阻止新任务入队）；容量按 8GB LRU；legacy 旧格式缓存等 LRU / 手动清理。
 其余缓存仍可用 `make clean-cache` 手动清空。
