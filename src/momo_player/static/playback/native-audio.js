@@ -395,6 +395,16 @@ class NativeAudioEngine {
     this._muted=!!m;
     this._queue(()=>this._call('volume',{value:this._muted?0:this._volume})).catch(()=>{});
   }
+  applyVolume(value, muted){
+    const seq=this._srcSeq, url=this._url;
+    this._volume=Math.max(0,Math.min(1,+value||0));
+    this._muted=!!muted;
+    return this._queue(()=>{
+      if(seq!==this._srcSeq || url!==this._url) return null;
+      return this._call('volume',{value:this._muted?0:this._volume},
+        ()=>seq===this._srcSeq && url===this._url);
+    });
+  }
   get playbackRate(){ return this._rate; }
   set playbackRate(v){ this.setTransform(+v || 1, this._pitch / 100).catch(()=>{}); }
   get loop(){ return !!this._loop; }

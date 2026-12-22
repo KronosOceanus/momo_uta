@@ -42,6 +42,7 @@ function initRate(){
 
 function bindAudioState(){
   audio.onloadedmetadata=()=>{
+    if(controller.isSourceTransitioning?.()) return;
     const song=viewedSong();
     if(!song || String(playingUid())!==String(song.uid)) return;
     const lines=readerLines();

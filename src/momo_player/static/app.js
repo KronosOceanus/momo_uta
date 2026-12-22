@@ -180,6 +180,7 @@ const player = createPlayer({
   loadSong: (...args) => viewWorkflows.switchViewedSong(...args),
   api, done: ui.done, flash: ui.flash, reportClientError, playerConfig,
 });
+player.setAccompanimentService(vocals);
 const transport = createTransportEvents({
   audio, controller, player, viewedSong: lyrics.song, readerLines: lyrics.lines,
   viewMode: lyrics.mode, currentLine: lyrics.current, resetReaderScroll: reader.resetScroll,
@@ -252,6 +253,7 @@ function boot() {
   start('transport.controls', transport.bindTransport);
   start('transport.rate', transport.initRate);
   start('playback.mode', player.bindPlayMode);
+  start('playback.accompaniment', player.bindAccompaniment);
   start('transport.events', transport.bindEvents);
   start('playback.lifecycle', () => mountPlaybackLifecycle({audio, playback: controller, documentTarget: document, windowTarget: window}));
   start('library.view', libraryView.mount);

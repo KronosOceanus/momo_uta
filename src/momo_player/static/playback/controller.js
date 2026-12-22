@@ -19,10 +19,14 @@ export function createPlaybackController({
 const TICK_MS = 16;
 
 let pendingSeek=null;
+let sourceTransition=null;
 function snapshot(){
   const actualTime=audio ? Math.max(0, +audio.currentTime || 0) : 0;
   const songTime=pendingSeek && pendingSeek.url===audio?.src ? pendingSeek.target : actualTime;
   const duration=audio ? Math.max(0, +audio.duration || 0) : 0;
+  if(sourceTransition){
+    return {...sourceTransition.snapshot, error:audio?.lastError||''};
+  }
   return {
     songTime,
     duration,
@@ -34,6 +38,26 @@ function snapshot(){
     error:audio?.lastError || '',
   };
 }
+function beginSourceTransition(snapshot, token){
+  sourceTransition={token,snapshot:{
+    songTime:Math.max(0,+snapshot?.current||0),
+    duration:Math.max(0,+snapshot?.duration||0),
+    playing:!!snapshot?.playing,
+    ended:!!snapshot?.ended,
+    rate:+snapshot?.rate||1,
+    key:+snapshot?.key||0,
+    loop:!!snapshot?.loop,
+    error:audio?.lastError||'',
+  }};
+}
+function endSourceTransition(token){
+  if(!sourceTransition || sourceTransition.token!==token) return false;
+  sourceTransition=null;
+  paintTransport?.();
+  if(shouldDrawWaveFrame()) drawWaveFrame?.();
+  return true;
+}
+function isSourceTransitioning(){ return !!sourceTransition; }
 function currentSongTime(){ return snapshot().songTime; }
 function currentDuration(){ return snapshot().duration; }
 let seekSeq=0;
@@ -191,7 +215,8 @@ if(audio){
 return {snapshot, currentSongTime, duration:currentDuration,
         seekSong, play, pause, toggle,
         setVolume, getVolume, setMuted, getMuted, toggleMuted,
-        setLoop, clearLoop, setTransform, resync, kick, stop};
+        setLoop, clearLoop, setTransform, resync, kick, stop,
+        beginSourceTransition, endSourceTransition, isSourceTransitioning};
 }
 
 /* DOM lifecycle binding is separate from the engine and transport owners. */

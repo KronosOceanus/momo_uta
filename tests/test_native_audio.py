@@ -52,8 +52,22 @@ for line in sys.stdin:
 
     def test_native_audio_rejects_arbitrary_local_paths(self):
         with tempfile.NamedTemporaryFile(suffix=".wav") as f:
-            with self.assertRaises(KeyError):
+            with self.assertRaises(AUDIO.AUDIO_SOURCE.AudioSourceError):
                 AUDIO._resolve(f.name)
+
+    def test_resolve_accepts_only_strict_source_queries(self):
+        with mock.patch.object(AUDIO.LIB, "resolve", return_value={"file": "/song.mp3"}), \
+             mock.patch.object(AUDIO.AUDIO_SOURCE.VOC, "cache_files",
+                               return_value={"accompaniment": Path("/accompaniment.wav")}):
+            self.assertEqual(AUDIO._resolve("/audio/song"), "/song.mp3")
+            self.assertEqual(AUDIO._resolve("/audio/song?source=mix"), "/song.mp3")
+            self.assertEqual(AUDIO._resolve("/audio/song?source=accompaniment"),
+                             "/accompaniment.wav")
+            for query in ("?source=", "?source=unknown", "?source=mix&source=mix",
+                          "?source=mix&extra=1", "?source", "?source=accompaniment&"):
+                with self.subTest(query=query), self.assertRaises(
+                        AUDIO.AUDIO_SOURCE.AudioSourceError):
+                    AUDIO._resolve("/audio/song" + query)
 
 
     def test_loop_forwards_lead_in_position(self):

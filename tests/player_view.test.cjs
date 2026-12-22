@@ -4,7 +4,7 @@ const test = require('node:test');
 const {loadModule} = require('./helpers/frontend.cjs');
 
 async function makePlayer(withView = false) {
-  const context = vm.createContext({}); // The owner has no browser globals, even in the composed fixture.
+  const context = vm.createContext({setTimeout,clearTimeout}); // The owner has no browser DOM globals.
   const {createPlayer} = await loadModule(context, 'playback/player.js');
   const song = {uid:'a', title:'Song A', artist:'Artist'};
   let viewed = song;
@@ -14,7 +14,7 @@ async function makePlayer(withView = false) {
   const transforms = [], seeks = [], modeSaves = [], loopCommands = [], messages = [];
   const audio = {isNative:true, paused:true, volume:0, preload:async () => {}};
   const controller = {
-    duration: () => 20, snapshot: () => ({songTime:5, duration:20}), currentSongTime: () => 5,
+    duration: () => 20, snapshot: () => ({songTime:audio.currentTime??5, duration:20}), currentSongTime: () => audio.currentTime??5,
     setTransform: async (...args) => { transforms.push(args); },
     seekSong: async time => { seeks.push(time); return true; },
     setLoop: async (...args) => { loopCommands.push([audio.src, ...args]); },
@@ -56,7 +56,7 @@ async function makeView(context) {
       scrollIntoView(opts) { this.scrolls.push(opts.block); },
     };
   }
-  const ids = ['songloop','loop','prev','next','play2','back10','fwd10','seek','backplaying','ttl',
+  const ids = ['songloop','loop','prev','next','play2','back10','fwd10','seek','backplaying','ttl','accompaniment',
     'tcur','tdur','fill','thumb','play2ico','mute','ticks','rate','rv','speedpick','keypick'];
   const elements = new Map(ids.map(id => [id, element()]));
   const el = id => elements.get(id);
@@ -95,6 +95,70 @@ test('player owns source, transform and lyric state without a DOM or view adapte
   assert.equal(player.key(), -2);
   player.highlight(2);
   assert.equal(current(), 2);
+});
+
+test('accompaniment button switches sources transactionally and resets on song change',async()=>{
+  const {player,audio,el,browseOther}=await makePlayer(true);
+  const commands=[];
+  Object.assign(audio,{currentTime:6,duration:20,paused:false,ended:false,playbackRate:0.9,volume:0.4,
+    loop:true,loopStart:4,loopEnd:13,muted:true,
+    preload:async()=>{commands.push('load');},
+    seek:async value=>{commands.push(['seek',value]);audio.currentTime=value;return {};},
+    setTransform:async(...args)=>{commands.push(['transform',...args]);return {};},
+    setLoop:async(...args)=>{commands.push(['loop',...args]);return {};},
+    applyVolume:async(...args)=>{commands.push(['volume',...args]);return {};},
+    play:async()=>{commands.push('play');audio.paused=false;},
+  });
+  player.setAccompanimentService({accompanimentState:()=>({available:true,cache:'ready'})});
+  player.commitAudio();
+  assert.equal(el('accompaniment').disabled,false);
+  assert.equal(await player.toggleAccompaniment(),true);
+  assert.equal(audio.src,'/audio/a?source=accompaniment');
+  assert.deepEqual(commands.slice(-6),[
+    'load',['seek',6],['transform',0.9,0],['loop',4,13,6],['volume',0.4,true],'play',
+  ]);
+  browseOther();
+  player.commitAudio();
+  assert.equal(audio.src,'/audio/b');
+  assert.equal(player.playingItem().uid,'b');
+  assert.equal(el('accompaniment').textContent,'伴奏：关');
+});
+
+test('viewing another song does not change the playing UID used for cache preflight',async()=>{
+  const {player,audio,browseOther}=await makePlayer(true);
+  player.commitAudio();
+  browseOther();
+  let requested=0;
+  player.setAccompanimentService({
+    accompanimentState:uid=>({uid,available:true,cache:'none',known:false}),
+    refreshAccompanimentState:async uid=>({uid,available:true,cache:'ready',known:true}),
+    requestAccompaniment:()=>{requested++;return {state:'queued'};},
+  });
+  assert.equal(await player.toggleAccompaniment(),true);
+  assert.equal(audio.src,'/audio/a?source=accompaniment');
+  assert.equal(requested,0);
+});
+
+test('canceling vocals retries once; a later failure returns the button to off',async()=>{
+  const {player,audio,el,messages}=await makePlayer(true);
+  player.commitAudio();
+  const requests=[];
+  player.setAccompanimentService({
+    accompanimentState:()=>({available:true,cache:'none'}),
+    requestAccompaniment:(uid,onTerminal)=>{
+      requests.push({uid,onTerminal});
+      return {state:requests.length===1?'canceling':'queued',jobId:'job-'+requests.length};
+    },
+  });
+  assert.equal(player.toggleAccompaniment(),true);
+  assert.equal(player.playingItem().uid,'a');
+  assert.equal(messages.at(-1),'人声分离正在取消，完成后自动重新开始');
+  requests[0].onTerminal({state:'canceled',jobId:'job-1',retryable:true,userCanceled:false});
+  assert.equal(requests.length,2);
+  assert.equal(el('accompaniment').textContent,'伴奏：开');
+  requests[1].onTerminal({state:'failed',jobId:'job-2',retryable:false,userCanceled:false});
+  assert.equal(el('accompaniment').textContent,'伴奏：关');
+  assert.equal(audio.src,'/audio/a');
 });
 
 for (const outcome of ['already applied', 'late success', 'late rejection']) {
