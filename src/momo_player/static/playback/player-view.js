@@ -27,9 +27,10 @@ export function createPlayerView({document, viewport, editorHasSelection, paintR
   }
   function syncAccompaniment({hasSong, enabled, available, cache}){
     const button=get('accompaniment'); if(!button) return;
-    button.textContent=!hasSong?'伴奏：关':(!available?'伴奏：不可用':`伴奏：${enabled?'开':'关'}`);
-    button.disabled=!hasSong || !available;
-    button.classList.toggle('on',!!enabled && !!available);
+    const unavailable=!available && !enabled;
+    button.textContent=!hasSong?'伴奏：关':(unavailable?'伴奏：不可用':`伴奏：${enabled?'开':'关'}`);
+    button.disabled=!hasSong || unavailable;
+    button.classList.toggle('on',!!enabled);
     button.title=cache==='pure'?'纯音乐没有可分离伴奏':'只播放伴奏';
     button.setAttribute?.('aria-pressed',String(!!enabled));
   }

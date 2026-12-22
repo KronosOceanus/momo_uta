@@ -167,7 +167,7 @@ available=true              Demucs 可用（可导入或已配置外部 demucs�
 available=false, reason=no_demucs  当前环境没有 Demucs
 ```
 
-`available` 由后端 `VOC.installed()` 判定；模型 `state` 只表示预取状态。`thin` 配置外部 demucs 时，`state` 可能为 `unavailable`，但 `available` 仍为 `true`。伴奏按钮是否可用由 `available` 与歌曲是否纯音乐共同决定，不直接由模型 `state` 决定。
+`available` 由后端 `VOC.installed()` 判定；模型 `state` 只表示预取状态。`thin` 配置外部 demucs 时，模型 `state` 可能为 `unavailable`，但 `available` 仍为 `true`。前端能力映射另有 `unknown`：探测请求失败时保留上次有效值，无历史结果时 unknown；unknown 不禁用伴奏按钮，由缓存及真实任务决定结果。只有明确 unavailable 或歌曲 cache=pure 禁止开启；已在播伴奏仍允许关闭。
 
 首次人声分离如果遇到仍在进行的预取，会等待同一个下载任务，不会重复下载；等待最多使用 `vocals.run_timeout_s` 预算，超时后本次任务失败且可重试。预取失败不会阻止窗口启动；后续 Demucs 推理成功后，模型状态会更新为 `ready`。
 

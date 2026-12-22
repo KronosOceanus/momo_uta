@@ -20,7 +20,9 @@ let txBusy = false;
 let txToken = 0;
 let txWantSpeed = null;
 let txWantKey = null;
-let accompanimentService=null;
+let accompanimentPort=null;
+// The switch can be on while separation is pending and the mix is still loaded.
+let activeSource='mix';
 let accompanimentIntent=0;
 let sourceTx=0;
 const sourceSwitcher=createSourceSwitcher({audio});
@@ -104,65 +106,67 @@ function sourceUrl(song, accompaniment=false){
   withoutHash=withoutHash.replace(/[?&]$/,'');
   return withoutHash+(withoutHash.includes('?')?'&':'?')+'source=accompaniment'+hash;
 }
+function canAccompaniment(info){
+  return !!info && info.capability?.state!=='unavailable' && info.cache!=='pure';
+}
 function syncAccompaniment(){
   const uid=playing.uid;
-  const info=uid==null?{available:false,cache:'none'}
-    :(accompanimentService?.accompanimentState?.(uid) || {available:false,cache:'none'});
+  const info=uid==null?null:accompanimentPort?.getState(uid);
   view.syncAccompaniment?.({hasSong:uid!=null, enabled:!!playing.accompaniment,
-    available:!!info.available && info.cache!=='pure', cache:info.cache,
-    job:info.job || 'none'});
+    available:canAccompaniment(info), cache:info?.cache, job:info?.job || 'none'});
 }
-function setAccompanimentService(service){
-  accompanimentService=service || null;
-  accompanimentService?.setPlaybackHooks?.({stateChanged:syncAccompaniment,
-    playingUid:()=>playing.uid});
+function setAccompanimentPort(port){
+  accompanimentPort=port;
   syncAccompaniment();
 }
-function sourceSwitchTarget(uid, enabled, intent){
-  const item=playing.item || findSong(uid) || {uid};
-  const source=enabled?'accompaniment':'mix';
-  return sourceSwitcher.switchTo(sourceUrl(item,enabled),{
+async function sourceSwitchTarget(uid, enabled, transaction){
+  const current=()=>sourceTx===transaction && String(playing.uid)===uid
+    && playing.accompaniment===enabled;
+  const result=await sourceSwitcher.switchTo(sourceUrl(playing.item,enabled),{
     key:playing.key,
     getCurrentTime:()=>controller.currentSongTime?.(),
     getDuration:()=>controller.duration?.(),
-    isCurrent:()=>sourceTx===intent && String(playing.uid)===String(uid)
-      && !!playing.accompaniment===enabled,
+    isCurrent:current,
     onBegin:(snapshot,token)=>controller.beginSourceTransition?.(snapshot,token),
     onFinish:(_result,token)=>controller.endSourceTransition?.(token),
-    onError:error=>{
-      if(sourceTx!==intent || String(playing.uid)!==String(uid)) return;
-      playing.accompaniment=false;
-      accompanimentIntent++;
-      sourceTx++;
-      const fallbackTx=sourceTx;
-      sourceSwitcher.switchTo(sourceUrl(item,false),{
-        key:playing.key,
-        getCurrentTime:()=>controller.currentSongTime?.(),
-        getDuration:()=>controller.duration?.(),
-        isCurrent:()=>sourceTx===fallbackTx && String(playing.uid)===String(uid)
-          && !playing.accompaniment,
-        onBegin:(snapshot,token)=>controller.beginSourceTransition?.(snapshot,token),
-        onFinish:(_result,token)=>controller.endSourceTransition?.(token),
-        onError:()=>{},
-      });
-      syncAccompaniment();
-      done?.('音源切换失败，已恢复原曲：'+(error?.message||'未知错误'));
-    },
-  }).then(ok=>{
-    if(ok && sourceTx===intent && String(playing.uid)===String(uid)) syncAccompaniment();
-    return ok;
   });
+  if(result.stale || !current()) return false;
+  activeSource=result.finalSource;
+  playing.accompaniment=activeSource==='accompaniment';
+  if(!result.ok){
+    accompanimentIntent++;
+    const {error,rollbackError,pauseError,rolledBack}=result;
+    const detail=error?.message || '音频读取失败';
+    reportClientError?.('accompaniment_switch',detail,error?.stack,{uid,enabled,rolledBack,
+      finalSource:activeSource,rollbackError:rollbackError?.message,pauseError:pauseError?.message});
+    // A failed load leaves the requested URL in the native facade. Discard it
+    // so Play can retry this song rather than resuming an unconfirmed source.
+    if(!activeSource) audio.src='';
+    const recovery=rolledBack ? `已恢复${playing.accompaniment?'伴奏':'原曲'}`
+      : activeSource ? `最终音源已确认：${playing.accompaniment?'伴奏':'原曲'}`
+        : '音源未知且已暂停，请重新播放';
+    done?.(`音源切换失败，${recovery}：${detail}`);
+  }
+  syncAccompaniment();
+  syncPlayBtn();
+  paintTicks();
+  return result.ok;
 }
 function toggleAccompaniment(){
-  if(playing.uid==null || !playing.item) return false;
+  if(playing.uid==null || !playing.item || !accompanimentPort) return false;
   const uid=String(playing.uid), next=!playing.accompaniment;
-  const info=accompanimentService?.accompanimentState?.(uid)
-    || {available:false,cache:'none',job:'none'};
+  const info=accompanimentPort.getState(uid);
+  if(next && !canAccompaniment(info)) return false;
   const intent=++accompanimentIntent;
   const transaction=++sourceTx;
   playing.accompaniment=next;
   syncAccompaniment();
-  if(!next) return sourceSwitchTarget(uid,false,transaction);
+  if(!next){
+    // Turning off during a cache probe or a job only revokes the intent.
+    if(activeSource==='mix' && !controller.isSourceTransitioning?.()) return true;
+    return sourceSwitchTarget(uid,false,transaction);
+  }
+  accompanimentPort.retryModelProbe?.();
   const stillCurrent=()=>intent===accompanimentIntent && String(playing.uid)===uid
     && playing.accompaniment;
   const clearIntent=()=>{
@@ -174,18 +178,19 @@ function toggleAccompaniment(){
   };
   const activate=resolved=>{
     if(!stillCurrent()) return false;
-    if(!resolved.available || resolved.cache==='pure'){
+    if(!canAccompaniment(resolved)){
       clearIntent();
       return false;
     }
-    if(resolved.cache==='ready') return sourceSwitchTarget(uid,true,sourceTx);
+    if(resolved.cache==='ready') return sourceSwitchTarget(uid,true,transaction);
     return requestForAccompaniment(uid,intent);
   };
-  if(!info.available) return clearIntent(),false;
-  if(!info.known && typeof accompanimentService?.refreshAccompanimentState==='function'){
-    return accompanimentService.refreshAccompanimentState(uid).then(activate).catch(error=>{
+  if(!info.known && !['queued','running','canceling'].includes(info.job)){
+    return accompanimentPort.refreshState(uid).then(activate,error=>{
+      if(!stillCurrent()) return false;
       clearIntent();
-      done?.('无法确认伴奏缓存：'+(error?.message||error));
+      // The vocals owner logs failed refreshes; the player only restores the
+      // prior intent and keeps this non-playback failure out of the error UI.
       return false;
     });
   }
@@ -210,7 +215,7 @@ function requestForAccompaniment(uid,intent){
     if(outcome?.state==='canceled' && outcome?.retryable && !outcome?.userCanceled
         && cancelRetry===0){
       cancelRetry++;
-      const retry=accompanimentService?.requestAccompaniment?.(uid,onTerminal);
+      const retry=accompanimentPort.request(uid,onTerminal);
       expectedJobId=retry?.jobId||null;
       return;
     }
@@ -219,7 +224,7 @@ function requestForAccompaniment(uid,intent){
     sourceTx++;
     syncAccompaniment();
   };
-  const requested=accompanimentService?.requestAccompaniment?.(uid,onTerminal);
+  const requested=accompanimentPort.request(uid,onTerminal);
   expectedJobId=requested?.jobId||expectedJobId;
   if(requested?.state==='done'){
     terminalHandled=true;
@@ -251,6 +256,7 @@ function loadSource(song){
     sourceTx++;
     accompanimentIntent++;
     playing.accompaniment=false;
+    activeSource='mix';
   }
   playing.uid = song.uid;
   playing.item = {uid: song.uid, title: song.title, artist: song.artist, audio: song.audio};
@@ -258,7 +264,8 @@ function loadSource(song){
   markShufflePlayed(song.uid);
   setTransformBusy(txBusy);
   markLibraryPlaying();
-  audio.src = sourceUrl(song, !!playing.accompaniment);
+  if(!activeSource) activeSource='mix';
+  audio.src = sourceUrl(song, activeSource==='accompaniment');
   audio.preload().catch(()=>{});
   paintTicks();
   view.paintTitle?.(song.title, song.artist);
@@ -372,6 +379,11 @@ function togglePlayPause(){
   if(playing.uid===null || playing.uid===undefined){
     // 底部播放按钮 / 空格 / 全局媒体键：没有播放源时从当前查看歌曲开始。
     if(viewedSong()){ commitAudio(); playFromStart(); }
+    return;
+  }
+  if(!activeSource){
+    loadSource(playing.item);
+    playFromStart(playing.item);
     return;
   }
   controller.toggle();
@@ -565,7 +577,7 @@ return {
   isSelfPlaying,
   initPlaybackState, bindPlayMode, bindAccompaniment,
   loadSource, commitAudio, playTarget, playFromStart, stepSong, togglePlayPause,
-  toggleAccompaniment, setAccompanimentService, syncAccompaniment,
+  toggleAccompaniment, setAccompanimentPort, syncAccompaniment,
   closeLineLoop, toggleLineLoop, syncNativeLoop, stepPlaying,
   setPlayMode, cyclePlayMode, syncPlayMode, takeShuffleUid, songOrderUids,
   syncPlayBtn, syncBackPlaying, paintTransport, paintTicks, seekToClientX,

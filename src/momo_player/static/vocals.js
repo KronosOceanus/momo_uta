@@ -1,7 +1,7 @@
 /* 人声任务状态 / 任务列表 / 取消 */
 const MODEL_STATUS_MAX_FAILURES = 3;
 
-export function createVocals({autoStart, modelPrefetch, viewedSong, librarySongTitle, viewMode, api, waitJob, loadWave, refreshSong, done}) {
+export function createVocals({autoStart, modelPrefetch, viewedSong, librarySongTitle, viewMode, api, waitJob, loadWave, refreshSong, done, reportClientError}) {
 const state = {
   status: null,
   uid: null,
@@ -9,9 +9,10 @@ const state = {
   jobs: new Map(),
   pinned: false,
   closeTimer: null,
-  model: null,
+  model: {state:'unknown', reason:null, modelState:'idle'},
   modelTimer: null,
   modelPollFailures: 0,
+  modelProbePaused: false,
   signature: null,
   runners: new Map(),
   accompanimentListeners: new Map(),
@@ -21,52 +22,62 @@ let mounted = false;
 let jobsRevision = 0;
 
 function hasAudio(uid){
-  const status=state.songStatuses.get(String(uid));
-  return status?.state === 'done' && !!status.has_vocals;
+  return state.songStatuses.get(String(uid))?.cache === 'ready';
 }
 function playingUid(){ return state.playbackHooks?.playingUid?.(); }
-function shouldDisplayUid(uid){
-  uid=String(uid);
-  return isViewedSong(uid) || String(playingUid()??'')===uid;
+function shouldDisplayUid(uid){ return isViewedSong(uid); }
+function cacheFor(status){
+  if(status?.cache_state==='invalid') return 'invalid';
+  if(status?.state==='done') return status.has_vocals?'ready':'pure';
+  return 'none';
 }
-function setSongStatus(uid,status,{paint=true}={}){
+const JOB_STATES=new Set(['queued','running','canceling','done','failed','canceled']);
+function setSongStatus(uid,status,{paint=true,known,job}={}){
   uid=String(uid);
-  state.songStatuses.set(uid,status||{state:'none'});
+  status=status||{state:'none'};
+  const prev=state.songStatuses.get(uid);
+  const terminal=JOB_STATES.has(status.state);
+  const record={status, cache:cacheFor(status),
+    known:known===undefined ? (prev?.known ?? (status.state==='done'||!!status.cache_state)) : !!known,
+    job:job===undefined ? (terminal?status.state:(prev?.job||'none')) : job};
+  state.songStatuses.set(uid,record);
   if(shouldDisplayUid(uid)){
-    state.status=status||{state:'none'};
+    state.status=status;
     state.uid=uid;
     if(paint) paintVStatus();
   }
-  return state.songStatuses.get(uid);
+  return record;
 }
 function showSong(song){
-  setSongStatus(song.uid,song.vocals||{state:'none'},{paint:false});
-  state.status = state.songStatuses.get(String(song.uid));
+  const status=song.vocals||{state:'none'};
+  setSongStatus(song.uid,status,{paint:false,known:true,job:status.state==='done'?'done':'none'});
+  state.status = status;
   state.uid = String(song.uid);
   paintVStatus();
 }
 function accompanimentState(uid){
   uid=String(uid);
-  let status=state.songStatuses.get(uid)||null;
-  if(!status && state.uid===uid) status=state.status;
-  if(!status && String(viewedSong()?.uid||'')===uid){
-    status=viewedSong()?.vocals||null;
-    if(status) state.songStatuses.set(uid,status);
+  let record=state.songStatuses.get(uid)||null;
+  if(!record && String(viewedSong()?.uid||'')===uid){
+    const status=viewedSong()?.vocals||null;
+    if(status) record=setSongStatus(uid,status,{paint:false,known:true});
   }
-  let cache='none';
-  if(status?.cache_state==='invalid') cache='invalid';
-  else if(status?.state==='done') cache=status.has_vocals?'ready':'pure';
   const job=vJobs().find(j=>String(j.uid)===uid);
-  return {cache, known:!!status, job:job?.state||'none', available:!!state.model?.available,
-    reason:state.model?.reason||null, modelState:state.model?.modelState||state.model?.state||'idle'};
+  const capability=state.model||{state:'unknown',reason:null,modelState:'idle'};
+  return {cache:record?.cache||'none', known:!!record?.known, job:job?.state||record?.job||'none', capability:{...capability}};
 }
 async function refreshAccompanimentState(uid){
   uid=String(uid);
-  if(state.songStatuses.has(uid)) return accompanimentState(uid);
+  if(state.songStatuses.get(uid)?.known) return accompanimentState(uid);
   if(typeof refreshSong==='function'){
-    const song=await refreshSong(uid);
-    if(song && String(song.uid)===uid){
-      setSongStatus(uid,song.vocals||{state:'none'});
+    try{
+      const song=await refreshSong(uid);
+      if(song && String(song.uid)===uid){
+        setSongStatus(uid,song.vocals||{state:'none'},{known:true});
+      }
+    }catch(error){
+      reportClientError?.('vocals_cache_probe',error.message||String(error),'',{uid});
+      throw error;
     }
   }
   return accompanimentState(uid);
@@ -81,7 +92,8 @@ function notifyAccompaniment(uid, outcome, terminal=true){
 }
 function setPlaybackHooks(hooks){
   state.playbackHooks=hooks||null;
-  state.playbackHooks?.stateChanged?.(accompanimentState(state.uid||''));
+  const uid=state.playbackHooks?.playingUid?.() ?? state.uid ?? '';
+  state.playbackHooks?.stateChanged?.(accompanimentState(uid));
 }
 function isViewedSong(uid){
   const song=viewedSong();
@@ -172,41 +184,53 @@ function paintModelStatus(){
   const el=document.getElementById('modelchip');
   if(!el) return;
   const st=state.model;
-  if(!st || !['checking','downloading','failed'].includes(st.state)){
+  if(!st || !['checking','downloading','failed'].includes(st.modelState)){
     el.hidden=true;
     return;
   }
   el.hidden=false;
-  el.textContent=st.state==='failed' ? '人声模型准备失败' : '人声模型准备中…';
-  el.title=st.state==='failed'
+  el.textContent=st.modelState==='failed' ? '人声模型准备失败' : '人声模型准备中…';
+  el.title=st.modelState==='failed'
     ? (st.error || '模型下载失败，可重启应用后重试')
     : '首次人声分离前会在后台准备模型';
 }
+function normalizeCapability(st){
+  if(!st || typeof st.available!=='boolean') return {state:'unknown',reason:null,modelState:'idle'};
+  return {state:st.available?'available':'unavailable',
+    reason:st.available?null:(st.reason||'no_demucs'),
+    modelState:st.modelState||st.state||'idle'};
+}
 function pollModelStatus(){
   const chip=document.getElementById('modelchip');
-  if(!chip) return;
+  if(!chip || state.modelProbePaused) return;
   clearTimeout(state.modelTimer);
   state.modelTimer=null;
   api('/api/vocals/model').then(st=>{
     state.modelPollFailures=0;
-    state.model=st;
+    state.model=normalizeCapability(st);
     paintModelStatus();
     state.playbackHooks?.stateChanged?.();
-    if(st && (st.state==='checking' || st.state==='downloading')){
+    if(st && (state.model.modelState==='checking' || state.model.modelState==='downloading')){
       state.modelTimer=setTimeout(pollModelStatus, 1000);
     }
-  }).catch(()=>{
+  }).catch(error=>{
     state.modelPollFailures += 1;
-    state.model={state:'idle',available:false,reason:'no_demucs',modelState:'idle'};
-    paintModelStatus();
+    reportClientError?.('vocals_model_probe',error.message||String(error),'',{});
+    if(!state.model) state.model={state:'unknown',reason:null,modelState:'idle'};
     state.playbackHooks?.stateChanged?.();
     if(state.modelPollFailures < MODEL_STATUS_MAX_FAILURES){
       state.modelTimer=setTimeout(pollModelStatus, 1500);
     }else{
       state.modelTimer=null;
+      state.modelProbePaused=true;
       chip.hidden=true;
     }
   });
+}
+function retryModelProbe(){
+  state.modelPollFailures=0;
+  state.modelProbePaused=false;
+  pollModelStatus();
 }
 
 function paintVStatus(){
@@ -242,11 +266,12 @@ async function startVocals(uid, {explicit=false}={}){
   uid=String(uid);
   if(autoStart===false && !explicit) return;
   const knownStatus=state.songStatuses.get(uid);
-  if(knownStatus?.state==='done' && knownStatus.cache_state!=='invalid') return;
+  if(knownStatus?.cache==='ready' || knownStatus?.cache==='pure') return;
   if(state.runners.has(uid)) return state.runners.get(uid);
   const existing=vJobs().find(j=>String(j.uid)===uid);
   const run=async()=>{
-    setSongStatus(uid,{state:existing?.state||'running'});
+    setSongStatus(uid,{state:existing?.state||'running'},{known:state.songStatuses.get(uid)?.known||false,
+      job:existing?.state||'running'});
     let rec=existing||null, result=null, terminalError=null;
     try{
       let job=existing;
@@ -272,19 +297,19 @@ async function startVocals(uid, {explicit=false}={}){
       jobsRevision++;
       if(result.state==='done'){
         const committed=result.result||{state:'done'};
-        setSongStatus(uid,committed);
+        setSongStatus(uid,committed,{known:true,job:'done'});
         // Reread the committed cache metadata, without coupling job completion
         // to whichever song is currently visible.
         if(refreshSong){
           try{
             const song=await refreshSong(uid);
-            if(song && String(song.uid)===uid) setSongStatus(uid,song.vocals||committed);
+            if(song && String(song.uid)===uid) setSongStatus(uid,song.vocals||committed,{known:true,job:'done'});
           }catch(_){ /* Keep the successful job result if the status reread fails. */ }
         }
         if(isViewedSong(uid) && viewMode()==='lrc') loadWave(true);
       }else{
         setSongStatus(uid,{state:result.state==='canceled'?'canceled':'failed',
-          error:result.error||(result.state==='canceled'?'已取消':'人声分离失败')});
+          error:result.error||(result.state==='canceled'?'已取消':'人声分离失败')},{known:false,job:result.state});
       }
       notifyAccompaniment(uid,{uid,jobId:job.id,state:result.state,
         result:result.result||null,error:result.error||null,
@@ -293,7 +318,7 @@ async function startVocals(uid, {explicit=false}={}){
     }catch(err){
       terminalError=err;
       if(rec && state.jobs.delete(rec.id)) jobsRevision++;
-      setSongStatus(uid,{state:'failed',error:err.message});
+      setSongStatus(uid,{state:'failed',error:err.message},{known:false,job:'failed'});
       notifyAccompaniment(uid,{uid,jobId:rec?.id||null,state:'failed',error:err.message,
         userCanceled:!!rec?.userCanceled,retryable:false});
       throw terminalError;
@@ -316,10 +341,10 @@ function requestAccompaniment(uid, onTerminal){
   }
   const job=vJobs().find(j=>String(j.uid)===uid);
   const cached=state.songStatuses.get(uid);
-  if(cached?.state==='done' && cached.cache_state!=='invalid'){
-    notifyAccompaniment(uid,{uid,jobId:null,state:'done',result:cached,
+  if(cached?.cache==='ready' || cached?.cache==='pure'){
+    notifyAccompaniment(uid,{uid,jobId:null,state:'done',result:cached.status,
       userCanceled:false,retryable:false});
-    return {state:'done',jobId:null,result:cached};
+    return {state:'done',jobId:null,result:cached.status};
   }
   if(job) setSongStatus(uid,{state:vStage(job)});
   startVocals(uid,{explicit:true}).catch(()=>{});
@@ -357,7 +382,10 @@ async function cancelAllVocals(){
     if(!r || !r.ok) throw new Error((r&&r.error)||'取消失败');
     for(const j of jobs){ j.userCanceled=true; j.state='canceling'; j.stage='canceling'; }
     jobsRevision++;
-    if(vCurrentJob()) state.status={state:'canceling'};
+    const viewed=viewedSong();
+    const viewedJob=viewed && jobs.find(j=>String(j.uid)===String(viewed.uid));
+    if(viewedJob) setSongStatus(viewed.uid,{state:'canceling'},
+      {known:state.songStatuses.get(String(viewed.uid))?.known||false,job:'canceling'});
     paintVStatus();
   }catch(err){
     for(const j of jobs) j.userCanceled=previousUserCanceled.get(j.id);
@@ -410,11 +438,9 @@ async function refreshActiveVJobs(){
     for(const id of state.jobs.keys()) if(!ids.has(id)) state.jobs.delete(id);
     const song=viewedSong();
     if(song){
-      const cur=vCurrentJob();
-      if(cur && (!state.status || state.uid!==String(song.uid))){
-        state.status={state:vStage(cur)};
-        state.uid=String(song.uid);
-      }
+      const cur=[...state.jobs.values()].find(j=>String(j.uid)===String(song.uid) && vActive(j));
+      if(cur) setSongStatus(song.uid,{state:vStage(cur)},{known:state.songStatuses.get(String(song.uid))?.known||false,
+        job:vStage(cur)});
     }
     paintVStatus();
   }catch(e){}
@@ -435,6 +461,7 @@ function mount(){
   mount,
   vocals: {hasAudio, showSong},
   accompanimentState, refreshAccompanimentState, requestAccompaniment, setPlaybackHooks,
+  retryModelProbe,
   startVocals, paintVStatus, paintVCancel, renderVTasks,
   openVTasks, closeVTasks, refreshActiveVJobs,
 };

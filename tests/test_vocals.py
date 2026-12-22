@@ -293,6 +293,154 @@ class TestVocalCleanup(unittest.TestCase):
             self.assertFalse((d / "vocals.wav").exists())
             self.assertNotIn("pure", res["removed"])
 
+    def test_schema2_pure_music_is_meta_only_and_cache_is_readable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vocals = root / "vocals"
+            d = vocals / "pure-v2"
+            d.mkdir(parents=True)
+            generation = "0123456789abcdef01234567"
+            metadata = {"schema": 2, "cache_generation": generation,
+                        "has_vocals": False, "has_accompaniment": False,
+                        "files": {}, "created": 1, "last_used": 1}
+            (d / "meta.json").write_text(json.dumps(metadata), encoding="utf-8")
+            with patch.object(vocals_mod, "VOCALS", vocals):
+                self.assertEqual(vocals_mod.cache_files("pure-v2", metadata), {})
+                self.assertEqual(vocals_mod.cache_state("pure-v2"), "pure")
+                self.assertEqual({p.name for p in d.iterdir()}, {"meta.json"})
+
+    def test_cleanup_removes_orphan_generation_but_keeps_legacy_fixed_wav(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            vocals = Path(tmp) / "vocals"
+            d = vocals / "mixed"
+            d.mkdir(parents=True)
+            current = "0123456789abcdef01234567"
+            orphan = "abcdef0123456789abcdef01"
+            for name in (f"vocals-{current}.wav", f"accompaniment-{current}.wav",
+                         f"vocals-{orphan}.wav", f"accompaniment-{orphan}.wav",
+                         "vocals.wav"):
+                (d / name).write_bytes(b"wav")
+            (d / "meta.json").write_text(json.dumps({
+                "schema": 2, "cache_generation": current,
+                "has_vocals": True, "has_accompaniment": True,
+                "files": {"vocals": f"vocals-{current}.wav",
+                          "accompaniment": f"accompaniment-{current}.wav"},
+                "accompaniment": {"format": "wav", "sample_rate": 44100, "channels": 2},
+            }), encoding="utf-8")
+            with patch.object(vocals_mod, "VOCALS", vocals), \
+                 patch.object(vocals_mod, "TMP_ROOT", vocals / "tmp"), \
+                 patch.object(vocals_mod, "_states", {}):
+                vocals_mod.cleanup()
+            self.assertTrue((d / f"vocals-{current}.wav").is_file())
+            self.assertTrue((d / f"accompaniment-{current}.wav").is_file())
+            self.assertTrue((d / "vocals.wav").is_file())
+            self.assertFalse((d / f"vocals-{orphan}.wav").exists())
+            self.assertFalse((d / f"accompaniment-{orphan}.wav").exists())
+
+    def test_cache_files_rejects_uid_path_traversal_and_uid_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vocals = root / "vocals"
+            vocals.mkdir()
+            outside = root / "outside"
+            outside.mkdir()
+            generation = "0123456789abcdef01234567"
+            metadata = {"schema": 2, "cache_generation": generation,
+                        "has_vocals": True, "has_accompaniment": True,
+                        "files": {"vocals": f"vocals-{generation}.wav",
+                                  "accompaniment": f"accompaniment-{generation}.wav"},
+                        "accompaniment": {"format": "wav", "sample_rate": 44100,
+                                          "channels": 2}}
+            (outside / "vocals.wav").write_bytes(b"voice")
+            (outside / f"vocals-{generation}.wav").write_bytes(b"voice")
+            (outside / f"accompaniment-{generation}.wav").write_bytes(b"music")
+            (outside / "meta.json").write_text(json.dumps(metadata), encoding="utf-8")
+            try:
+                (vocals / "linked").symlink_to(outside, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks are unavailable")
+            with patch.object(vocals_mod, "VOCALS", vocals):
+                self.assertIsNone(vocals_mod.cache_files("../outside", metadata))
+                self.assertEqual(vocals_mod.cache_state("../outside"), "invalid")
+                self.assertIsNone(vocals_mod.cache_files("linked", metadata))
+
+    def test_touch_after_publish_does_not_overwrite_new_generation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vocals = root / "vocals"
+            old_generation = "0123456789abcdef01234567"
+            new_generation = "abcdef0123456789abcdef01"
+            old_meta = {"schema": 2, "cache_generation": old_generation,
+                        "has_vocals": False, "has_accompaniment": False,
+                        "files": {}, "last_used": 1}
+            staged = root / "staged.wav"
+            staged.write_bytes(b"new")
+            new_meta = {"schema": 2, "cache_generation": new_generation,
+                        "has_vocals": False, "has_accompaniment": False,
+                        "files": {}, "last_used": 999}
+            with patch.object(vocals_mod, "VOCALS", vocals):
+                d, _legacy, meta_path = vocals_mod.paths("race")
+                d.mkdir(parents=True)
+                meta_path.write_text(json.dumps(old_meta), encoding="utf-8")
+                touch_started = __import__("threading").Event()
+
+                def touch_old_generation():
+                    touch_started.set()
+                    vocals_mod._touch("race", old_meta)
+
+                with vocals_mod._lock:
+                    thread = __import__("threading").Thread(target=touch_old_generation)
+                    thread.start()
+                    self.assertTrue(touch_started.wait(1))
+                    vocals_mod._publish(d, meta_path, {}, new_meta)
+                thread.join(2)
+                self.assertFalse(thread.is_alive())
+                self.assertEqual(json.loads(meta_path.read_text())[
+                    "cache_generation"], new_generation)
+                self.assertEqual(json.loads(meta_path.read_text())["last_used"], 999)
+
+    def test_cleanup_holds_maintenance_lock_against_new_ticket(self):
+        import threading
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vocals = root / "vocals"
+            vocals.mkdir()
+            cleanup_entered, release_cleanup = threading.Event(), threading.Event()
+            ensure_done = threading.Event()
+            original_is_dir = Path.is_dir
+
+            def blocked_is_dir(path):
+                if path == vocals:
+                    cleanup_entered.set()
+                    release_cleanup.wait(2)
+                    return True
+                return original_is_dir(path)
+
+            with patch.object(vocals_mod, "VOCALS", vocals), \
+                 patch.object(vocals_mod, "TMP_ROOT", root / "tmp"), \
+                 patch.object(vocals_mod, "_states", {}), \
+                 patch.object(vocals_mod, "_queue", __import__("queue").Queue()), \
+                 patch.object(vocals_mod, "_start_worker", lambda: None), \
+                 patch.object(Path, "is_dir", blocked_is_dir):
+                cleaner = threading.Thread(target=vocals_mod.cleanup)
+                cleaner.start()
+                self.assertTrue(cleanup_entered.wait(1))
+
+                def start_ticket():
+                    try:
+                        vocals_mod.ensure("after-cleanup", "audio")
+                    finally:
+                        ensure_done.set()
+
+                starter = threading.Thread(target=start_ticket)
+                starter.start()
+                self.assertFalse(ensure_done.wait(0.05))
+                release_cleanup.set()
+                cleaner.join(2)
+                starter.join(2)
+                self.assertTrue(ensure_done.is_set())
+                self.assertEqual(vocals_mod.status("after-cleanup")["state"], "queued")
+
     def test_cleanup_cap_evicts_oldest(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
