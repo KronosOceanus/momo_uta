@@ -29,9 +29,9 @@ def wave_request(item: dict, source: str):
     if source not in ("mix", "vocals"):
         raise ValueError("无效的波形音源")
     if source == "vocals":
-        _, wav, _ = VOC.paths(item["uid"])
-        if wav.is_file():
-            return WAVE.prepare(wav, "vocals")
+        files = VOC.cache_files(item["uid"])
+        if files and files.get("vocals"):
+            return WAVE.prepare(files["vocals"], "vocals")
     return WAVE.prepare(item["file"], "mix")
 
 

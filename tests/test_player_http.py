@@ -243,6 +243,31 @@ class TestPlayerHttp(unittest.TestCase):
             self.assertEqual(r.headers.get("Cache-Control"), "no-store")
             self.assertEqual(r.headers.get("Accept-Ranges"), "bytes")
 
+    def test_audio_accompaniment_source_preserves_range(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            original = Path(tmp) / "fake.mp3"
+            accompaniment = Path(tmp) / "accompaniment.wav"
+            original.write_bytes(b"original-mix")
+            accompaniment.write_bytes(b"abcdefghij")
+            self._set_audio_path(original)
+            with patch.object(ROUTES.SVC_AUDIO_SOURCE.VOC, "cache_files",
+                              return_value={"accompaniment": accompaniment}):
+                req = urllib.request.Request(
+                    self.url("/audio/" + CACHE_ITEM["uid"] + "?source=accompaniment"),
+                    headers=self.auth_headers({"Range": "bytes=2-5"}))
+                r = urllib.request.urlopen(req)
+            self.assertEqual(r.status, 206)
+            self.assertEqual(r.read(), b"cdef")
+            self.assertEqual(r.headers.get("Content-Type"), "audio/wav")
+            self.assertEqual(r.headers.get("Content-Range"), "bytes 2-5/10")
+
+    def test_audio_source_query_rejects_malformed_values(self):
+        for query in ("source=", "source=unknown", "source=mix&source=mix",
+                      "source=mix&extra=1", "source", "source=accompaniment&"):
+            with self.subTest(query=query), self.assertRaises(urllib.error.HTTPError) as cm:
+                self.get("/audio/" + CACHE_ITEM["uid"] + "?" + query)
+            self.assertEqual(cm.exception.code, 400)
+
     def test_query_token_is_not_accepted(self):
         with self.assertRaises(urllib.error.HTTPError) as cm:
             urllib.request.urlopen(self.url("/api/library?token=" + ROUTES.TOKEN))

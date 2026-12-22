@@ -69,6 +69,8 @@ async function player(checkBridge, nativeState = () => ({})) {
       // 播放引擎预载 / 人声状态请求不参与断言（测试环境没有这些后端）
       if (path.startsWith('/audio/')) return Promise.resolve({ok: false, status: 404,
         arrayBuffer: async () => new ArrayBuffer(0)});
+      if (path === '/api/vocals/model') return Promise.resolve({ok:true,
+        json:async()=>({state:'idle',available:true,reason:null,modelState:'idle'})});
       if (path === '/api/jobs' && JSON.parse(options?.body || '{}').kind==='rematch') {
         calls.push({path, body:JSON.parse(options.body)});
         const pending = deferred();

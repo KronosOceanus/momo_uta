@@ -56,6 +56,29 @@ test('playback snapshot is the single time source', async () => {
   assert.equal(playback.snapshot().error, 'helper error');
 });
 
+test('source transition freezes lyric time until the final source position commits', async()=>{
+  let paints=0;
+  const {audio,playback}=await makePlayback({ports:{paintTransport:()=>{paints++;}}});
+  audio.currentTime=4.5;
+  playback.beginSourceTransition({current:4.5,duration:10,playing:true,ended:false,
+    rate:1,key:0,loop:false},7);
+  audio.src='/audio/A?source=accompaniment';
+  audio.currentTime=0;
+  audio.duration=12;
+  audio.paused=true;
+  assert.equal(playback.currentSongTime(),4.5);
+  assert.equal(playback.duration(),10);
+  assert.equal(playback.snapshot().playing,true);
+  assert.equal(playback.endSourceTransition(6),false);
+  assert.equal(playback.currentSongTime(),4.5);
+  audio.currentTime=5;
+  audio.paused=false;
+  assert.equal(playback.endSourceTransition(7),true);
+  assert.equal(playback.currentSongTime(),5);
+  assert.equal(playback.duration(),12);
+  assert.equal(paints,1);
+});
+
 test('playback seekSong seeks and preserves playing state', async () => {
   const {audio, playback} = await makePlayback();
   const ok = await playback.seekSong(3.5);

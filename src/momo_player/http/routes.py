@@ -18,6 +18,7 @@ from ..web import page
 from ..service import jobs as SVC_JOBS
 from ..service import lyrics as SVC_LYRICS
 from ..service import native_audio as SVC_AUDIO
+from ..service import audio_source as SVC_AUDIO_SOURCE
 from ..service import lrc as SVC_LRC
 from ..service import playlist as SVC_PL
 from ..service import settings as SVC_SETTINGS
@@ -475,12 +476,12 @@ class H(BaseHTTPRequestHandler):
         return self._json({"ok": True})
 
     def _get_audio(self, ref):
-        parsed = urllib.parse.urlsplit(self.path)
-        ref = urllib.parse.unquote(parsed.path[len("/audio/"):])
-        item = LIB.resolve(ref)
-        if not item:
+        try:
+            file = SVC_AUDIO_SOURCE.resolve_audio_url(self.path)
+        except SVC_AUDIO_SOURCE.AudioSourceError as e:
+            return self._send(400, str(e))
+        except SVC_AUDIO_SOURCE.AudioSourceNotFound:
             return self._send(404, "no such song")
-        file = item["file"]
         # 先 open 再发头：文件在 stat/open 之间消失时不能已经写出 200。
         try:
             fh = open(file, "rb")
@@ -561,6 +562,9 @@ class H(BaseHTTPRequestHandler):
             return self._json(SVC_AUDIO.action(req))
         except SVC_AUDIO.NativeAudioError as e:
             return self._json({"ok": False, "error": str(e), "kind": e.kind}, 400)
+        except SVC_AUDIO_SOURCE.AudioSourceError as e:
+            return self._json({"ok": False, "error": str(e)}, 400)
+        except SVC_AUDIO_SOURCE.AudioSourceNotFound as e:
+            return self._json({"ok": False, "error": str(e)}, 404)
         except (KeyError, OSError, RuntimeError, ValueError, TypeError) as e:
             return self._json({"ok": False, "error": str(e)}, 400)
-

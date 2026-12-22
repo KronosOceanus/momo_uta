@@ -1,4 +1,5 @@
 import * as timeline from "../lyrics/timeline.js";
+import {createSourceSwitcher} from './source-switch.js';
 import {SPEED_VALUES, normalizeSpeed, speedLabel, keyLabel, fmtTime} from './player-values.js';
 
 export {SPEED_VALUES, normalizeSpeed, speedLabel, keyLabel};
@@ -19,6 +20,10 @@ let txBusy = false;
 let txToken = 0;
 let txWantSpeed = null;
 let txWantKey = null;
+let accompanimentService=null;
+let accompanimentIntent=0;
+let sourceTx=0;
+const sourceSwitcher=createSourceSwitcher({audio});
 
 /* 播放模式：列表/单曲/随机 */
 function syncPlayMode(){ view.syncPlayMode?.(playing.mode); }
@@ -26,6 +31,10 @@ function syncPlayMode(){ view.syncPlayMode?.(playing.mode); }
 function bindPlayMode(){
   view.bindPlayMode?.(cyclePlayMode);
   syncPlayMode();
+}
+function bindAccompaniment(){
+  view.bindAccompaniment?.(toggleAccompaniment);
+  syncAccompaniment();
 }
 let modeSaveSeq=0;
 function resetShufflePool(uids,current){ const uniq=[...new Set((uids||[]).map(String).filter(Boolean))]; playing.shuffleListKey=uniq.slice().sort().join('\n'); playing.shufflePool=uniq.filter(u=>u!==String(current||'')).sort(()=>Math.random()-0.5); }
@@ -85,6 +94,150 @@ function closeLineLoop(){
   playing.loop=false; playing.loopRow=-1; syncLoopBtn(); syncNativeLoop();
 }
 
+function sourceUrl(song, accompaniment=false){
+  const base=song?.audio || ('/audio/'+encodeURIComponent(song?.uid ?? ''));
+  if(!accompaniment) return base;
+  const hashAt=base.indexOf('#');
+  let withoutHash=hashAt<0?base:base.slice(0,hashAt);
+  const hash=hashAt<0?'':base.slice(hashAt);
+  withoutHash=withoutHash.replace(/([?&])source=[^&]*&?/g,(_m,prefix)=>prefix==='?'&&withoutHash.includes('&')?'?':'');
+  withoutHash=withoutHash.replace(/[?&]$/,'');
+  return withoutHash+(withoutHash.includes('?')?'&':'?')+'source=accompaniment'+hash;
+}
+function syncAccompaniment(){
+  const uid=playing.uid;
+  const info=uid==null?{available:false,cache:'none'}
+    :(accompanimentService?.accompanimentState?.(uid) || {available:false,cache:'none'});
+  view.syncAccompaniment?.({hasSong:uid!=null, enabled:!!playing.accompaniment,
+    available:!!info.available && info.cache!=='pure', cache:info.cache,
+    job:info.job || 'none'});
+}
+function setAccompanimentService(service){
+  accompanimentService=service || null;
+  accompanimentService?.setPlaybackHooks?.({stateChanged:syncAccompaniment,
+    playingUid:()=>playing.uid});
+  syncAccompaniment();
+}
+function sourceSwitchTarget(uid, enabled, intent){
+  const item=playing.item || findSong(uid) || {uid};
+  const source=enabled?'accompaniment':'mix';
+  return sourceSwitcher.switchTo(sourceUrl(item,enabled),{
+    key:playing.key,
+    getCurrentTime:()=>controller.currentSongTime?.(),
+    getDuration:()=>controller.duration?.(),
+    isCurrent:()=>sourceTx===intent && String(playing.uid)===String(uid)
+      && !!playing.accompaniment===enabled,
+    onBegin:(snapshot,token)=>controller.beginSourceTransition?.(snapshot,token),
+    onFinish:(_result,token)=>controller.endSourceTransition?.(token),
+    onError:error=>{
+      if(sourceTx!==intent || String(playing.uid)!==String(uid)) return;
+      playing.accompaniment=false;
+      accompanimentIntent++;
+      sourceTx++;
+      const fallbackTx=sourceTx;
+      sourceSwitcher.switchTo(sourceUrl(item,false),{
+        key:playing.key,
+        getCurrentTime:()=>controller.currentSongTime?.(),
+        getDuration:()=>controller.duration?.(),
+        isCurrent:()=>sourceTx===fallbackTx && String(playing.uid)===String(uid)
+          && !playing.accompaniment,
+        onBegin:(snapshot,token)=>controller.beginSourceTransition?.(snapshot,token),
+        onFinish:(_result,token)=>controller.endSourceTransition?.(token),
+        onError:()=>{},
+      });
+      syncAccompaniment();
+      done?.('音源切换失败，已恢复原曲：'+(error?.message||'未知错误'));
+    },
+  }).then(ok=>{
+    if(ok && sourceTx===intent && String(playing.uid)===String(uid)) syncAccompaniment();
+    return ok;
+  });
+}
+function toggleAccompaniment(){
+  if(playing.uid==null || !playing.item) return false;
+  const uid=String(playing.uid), next=!playing.accompaniment;
+  const info=accompanimentService?.accompanimentState?.(uid)
+    || {available:false,cache:'none',job:'none'};
+  const intent=++accompanimentIntent;
+  const transaction=++sourceTx;
+  playing.accompaniment=next;
+  syncAccompaniment();
+  if(!next) return sourceSwitchTarget(uid,false,transaction);
+  const stillCurrent=()=>intent===accompanimentIntent && String(playing.uid)===uid
+    && playing.accompaniment;
+  const clearIntent=()=>{
+    if(!stillCurrent()) return;
+    playing.accompaniment=false;
+    accompanimentIntent++;
+    sourceTx++;
+    syncAccompaniment();
+  };
+  const activate=resolved=>{
+    if(!stillCurrent()) return false;
+    if(!resolved.available || resolved.cache==='pure'){
+      clearIntent();
+      return false;
+    }
+    if(resolved.cache==='ready') return sourceSwitchTarget(uid,true,sourceTx);
+    return requestForAccompaniment(uid,intent);
+  };
+  if(!info.available) return clearIntent(),false;
+  if(!info.known && typeof accompanimentService?.refreshAccompanimentState==='function'){
+    return accompanimentService.refreshAccompanimentState(uid).then(activate).catch(error=>{
+      clearIntent();
+      done?.('无法确认伴奏缓存：'+(error?.message||error));
+      return false;
+    });
+  }
+  return activate(info);
+}
+function requestForAccompaniment(uid,intent){
+  let cancelRetry=0;
+  let expectedJobId=null;
+  let terminalHandled=false;
+  const onTerminal=(outcome)=>{
+    if(terminalHandled) return;
+    if(outcome?.state==='started'){
+      expectedJobId=outcome.jobId||expectedJobId;
+      return;
+    }
+    if(expectedJobId && outcome?.jobId && String(expectedJobId)!==String(outcome.jobId)) return;
+    if(intent!==accompanimentIntent || String(playing.uid)!==uid || !playing.accompaniment) return;
+    if(outcome?.state==='done' && outcome.result?.has_vocals){
+      sourceSwitchTarget(uid,true,++sourceTx);
+      return;
+    }
+    if(outcome?.state==='canceled' && outcome?.retryable && !outcome?.userCanceled
+        && cancelRetry===0){
+      cancelRetry++;
+      const retry=accompanimentService?.requestAccompaniment?.(uid,onTerminal);
+      expectedJobId=retry?.jobId||null;
+      return;
+    }
+    playing.accompaniment=false;
+    accompanimentIntent++;
+    sourceTx++;
+    syncAccompaniment();
+  };
+  const requested=accompanimentService?.requestAccompaniment?.(uid,onTerminal);
+  expectedJobId=requested?.jobId||expectedJobId;
+  if(requested?.state==='done'){
+    terminalHandled=true;
+    if(requested.result?.has_vocals){
+      sourceSwitchTarget(uid,true,sourceTx);
+    }else{
+      playing.accompaniment=false;
+      accompanimentIntent++;
+      sourceTx++;
+      syncAccompaniment();
+    }
+    return true;
+  }
+  if(requested?.state==='canceling') done?.('人声分离正在取消，完成后自动重新开始');
+  else done?.('人声分离中，完成后自动开启伴奏');
+  return true;
+}
+
 function loadSource(song){
   if(!song) return;
   const prev=playing.uid;
@@ -92,19 +245,26 @@ function loadSource(song){
   session.begin('seek'); session.begin('lineplay');
   const switched = prev !== null && prev !== undefined
     && String(prev) !== String(song.uid);
-  if(switched) resetSpeedTo1();
+  if(switched){
+    resetSpeedTo1();
+    sourceSwitcher.invalidate();
+    sourceTx++;
+    accompanimentIntent++;
+    playing.accompaniment=false;
+  }
   playing.uid = song.uid;
   playing.item = {uid: song.uid, title: song.title, artist: song.artist, audio: song.audio};
   playing.source++;
   markShufflePlayed(song.uid);
   setTransformBusy(txBusy);
   markLibraryPlaying();
-  audio.src = song.audio || ('/audio/'+encodeURIComponent(song.uid));
+  audio.src = sourceUrl(song, !!playing.accompaniment);
   audio.preload().catch(()=>{});
   paintTicks();
   view.paintTitle?.(song.title, song.artist);
   syncPlayBtn(); syncPlayControls();
   syncBackPlaying();
+  syncAccompaniment();
 }
 
 function commitAudio(song = viewedSong()){ return loadSource(song); }
@@ -388,6 +548,7 @@ function initPlaybackState(){
   playing.key = 0;
   playing.mode = PLAY_MODE_ORDER.includes(initialPlayMode) ? initialPlayMode : 'list';
   playing.item = null;
+  playing.accompaniment = false;
   playing.shufflePool = [];
   playing.shuffleListKey = '';
 }
@@ -402,8 +563,9 @@ return {
   loopEnabled: () => playing.loop,
   loopRow: () => playing.loopRow,
   isSelfPlaying,
-  initPlaybackState, bindPlayMode,
+  initPlaybackState, bindPlayMode, bindAccompaniment,
   loadSource, commitAudio, playTarget, playFromStart, stepSong, togglePlayPause,
+  toggleAccompaniment, setAccompanimentService, syncAccompaniment,
   closeLineLoop, toggleLineLoop, syncNativeLoop, stepPlaying,
   setPlayMode, cyclePlayMode, syncPlayMode, takeShuffleUid, songOrderUids,
   syncPlayBtn, syncBackPlaying, paintTransport, paintTicks, seekToClientX,

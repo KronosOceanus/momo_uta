@@ -338,6 +338,10 @@ class TestNativeMediaIntegration(unittest.TestCase):
                                  int(20_000 * math.sin(2 * math.pi * 220 * i / 44_100)))
                         frames.extend(struct.pack("<hh", value, value))
                     out.writeframes(frames)
+                # Schema 2 requires the Demucs two-stem result, not just the
+                # vocal stem; use the standard 44.1 kHz stereo input as the
+                # synthetic accompaniment fixture.
+                shutil.copyfile(demucs_input, output_dir / "no_vocals.wav")
                 return subprocess.CompletedProcess(command, 0, "", "")
 
             env = {"MOMO_MEDIA": str(HELPER), "PATH": ""}
@@ -350,7 +354,7 @@ class TestNativeMediaIntegration(unittest.TestCase):
                  patch.object(tools, "find_tool", side_effect=AssertionError("FFmpeg lookup forbidden")):
                 result = vocals._separate("native-vocals", str(source))
 
-            output = root / "vocals" / "native-vocals" / "vocals.wav"
+            output = root / "vocals" / "native-vocals" / result["files"]["vocals"]
             self.assertTrue(result["has_vocals"])
             with wave.open(str(output), "rb") as decoded:
                 self.assertEqual((decoded.getframerate(), decoded.getnchannels(),

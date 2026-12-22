@@ -21,6 +21,18 @@ export function createPlayerView({document, viewport, editorHasSelection, paintR
     const button=get('songloop');
     if(button) button.onclick=()=>cycle();
   }
+  function bindAccompaniment(toggle){
+    const button=get('accompaniment');
+    if(button) button.onclick=()=>toggle();
+  }
+  function syncAccompaniment({hasSong, enabled, available, cache}){
+    const button=get('accompaniment'); if(!button) return;
+    button.textContent=!hasSong?'伴奏：关':(!available?'伴奏：不可用':`伴奏：${enabled?'开':'关'}`);
+    button.disabled=!hasSong || !available;
+    button.classList.toggle('on',!!enabled && !!available);
+    button.title=cache==='pure'?'纯音乐没有可分离伴奏':'只播放伴奏';
+    button.setAttribute?.('aria-pressed',String(!!enabled));
+  }
   function syncPlayMode(mode){
     const button=get('songloop');
     if(!button) return;
@@ -150,7 +162,7 @@ export function createPlayerView({document, viewport, editorHasSelection, paintR
   function openSpeedPicker(values, current, pick){ openValueMenu(get('speedpick'), values, current, pick, speedLabel); }
 
   return {
-    bindPlayMode, syncPlayMode, syncPlayControls, syncLoopBtn, syncBackPlaying, paintTitle, syncPlayBtn,
+    bindPlayMode, bindAccompaniment, syncAccompaniment, syncPlayMode, syncPlayControls, syncLoopBtn, syncBackPlaying, paintTitle, syncPlayBtn,
     highlight, paintTransport, paintTicks, seekRatioAt, readRateInput, resetRateInput, setRateDisabled,
     paintSpeed, paintSpeedPicker, paintKey, openKeyPicker, openSpeedPicker, closeValueMenu,
   };
