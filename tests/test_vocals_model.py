@@ -13,6 +13,21 @@ class TestVocalModelPrefetch(unittest.TestCase):
             vocals._MODEL_THREAD = None
             vocals._MODEL_EVENT.set()
 
+    def test_status_exposes_capability_separately_from_model_state(self):
+        vocals._model_set_state("failed", error="offline")
+        with patch.object(vocals, "installed", return_value=True):
+            available = vocals.model_prefetch_status()
+        self.assertTrue(available["available"])
+        self.assertIsNone(available["reason"])
+        self.assertEqual(available["modelState"], "failed")
+
+        vocals._model_set_state("ready")
+        with patch.object(vocals, "installed", return_value=False):
+            unavailable = vocals.model_prefetch_status()
+        self.assertFalse(unavailable["available"])
+        self.assertEqual(unavailable["reason"], "no_demucs")
+        self.assertEqual(unavailable["modelState"], "ready")
+
     def test_unavailable_backend_is_a_noop(self):
         with patch.object(vocals, "_model_prefetch_supported", return_value=False):
             result = vocals.start_model_prefetch()

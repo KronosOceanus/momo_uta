@@ -182,6 +182,22 @@ test('failed cache preflight does not toast and permits retry',async()=>{
   assert.equal(audio.src,'/audio/a?source=accompaniment');
 });
 
+test('successful separation completion automatically switches to accompaniment',async()=>{
+  const {player,audio,el}=await makePlayer(true);
+  player.commitAudio();
+  let terminal;
+  player.setAccompanimentPort({getState:()=>state('none'),request:(uid,onTerminal)=>{
+    assert.equal(uid,'a');
+    terminal=onTerminal;
+    return {state:'queued',jobId:'job-1'};
+  }});
+  assert.equal(player.toggleAccompaniment(),true);
+  terminal({state:'done',jobId:'job-1',result:{has_vocals:true}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(audio.src,'/audio/a?source=accompaniment');
+  assert.equal(el('accompaniment').textContent,'伴奏：开');
+});
+
 for(const action of ['close','change song']){
   test(`stale cache preflight after ${action} cannot start a task or switch source`,async()=>{
     const {player,audio,browseOther,messages}=await makePlayer(true);
@@ -253,6 +269,29 @@ test('unconfirmed rollback stops playback, reports both failures and permits rel
   audio.preload=async()=>{};
   player.commitAudio();
   assert.equal(audio.src,'/audio/a');
+});
+
+test('failed rollback preload after target load clears source and turns accompaniment off',async()=>{
+  const {player,audio,el,logs,messages}=await makePlayer(true);
+  player.setAccompanimentPort({getState:()=>state('ready')});
+  player.commitAudio();
+  audio.seek=async()=>{
+    if(audio.src.includes('source=accompaniment')) throw new Error('target seek failed');
+    return {};
+  };
+  audio.preload=async()=>{
+    if(audio.src==='/audio/a') throw new Error('rollback preload failed');
+  };
+  let pauses=0;
+  audio.pause=()=>{pauses++;audio.paused=true;};
+  assert.equal(await player.toggleAccompaniment(),false);
+  assert.equal(pauses,1);
+  assert.equal(audio.src,'');
+  assert.equal(el('accompaniment').textContent,'伴奏：关');
+  assert.equal(logs[0][3].finalSource,null);
+  assert.equal(logs[0][3].rollbackError,'rollback preload failed');
+  assert.equal(messages.length,1);
+  assert.match(messages[0],/音源未知且已暂停，请重新播放/);
 });
 
 test('canceling vocals retries once; a later failure returns the button to off',async()=>{

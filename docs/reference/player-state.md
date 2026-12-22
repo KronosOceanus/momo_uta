@@ -198,6 +198,8 @@ commitAudio() 会把 PLAYING_UID 切到 S.uid。
   restore 写 src 前和异步 preload 前后都校验 transactionToken；未知 source URL 不能当作已确认加载
   切源失败复用播放错误通道，每个事务最多一次反馈；缓存预检错误只记日志
   按新源时长 clamp seek 与 loop end；natural-ended 不强制开始播放
+  应用内 K 调用伴奏开关；不作为系统级或全局媒体快捷键，输入/按钮/对话框焦点遵循 shortcuts.js 规则
+  单键字母忽略未列出的修饰键组合；切换类动作忽略自动重复，方向键 / seek 允许重复
   原生音频失败按契约 §8 处理
 ```
 

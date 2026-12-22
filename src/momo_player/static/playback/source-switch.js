@@ -138,7 +138,10 @@ export function createSourceSwitcher({audio, metadataTimeoutMs=8000,
           finalSource=sourceKind(snapshot.src);
         }catch(error2){
           rollbackError=error2;
-          if(error2.sourceLoaded) finalSource=sourceKind(snapshot.src);
+          // The rollback wrote snapshot.src before awaiting preload. Once that
+          // attempt begins, the target source is no longer a confirmed final
+          // source; only a successful rollback load can restore certainty.
+          finalSource=error2.sourceLoaded?sourceKind(snapshot.src):null;
         }
       }
       if(!current(token,isCurrent)) return staleResult();
