@@ -161,7 +161,7 @@ d.pending
   → 立即 commitAudio()
   → autoplay 或当前无播放源时开始播放
   → 后台 match job
-  → vocals 只在进入 LRC 编辑模式时触发
+  → vocals 在进入 LRC 编辑模式或点击伴奏按钮且无可用缓存时触发/复用
 ```
 
 ```text
@@ -173,6 +173,26 @@ d.pending
 ```text
 commitAudio() 会把 PLAYING_UID 切到 S.uid。
 播放源变化时 closeLineLoop()。
+```
+
+```text
+只播伴奏属于播放层状态：
+  点击伴奏按钮在原曲与伴奏源之间切换；
+  保留播放位置、播放/暂停、倍速、key、单句循环、音量；
+  切歌时伴奏模式重置为关；
+  不改变查看层或查看歌曲。
+```
+
+```text
+原曲 / 伴奏切源是有序、可取消的事务：
+  捕获有效时间、播放/暂停、natural-ended、倍速、key、loop、音量
+  → 加载新源并等待 ready → seek → transform → loop → volume → play
+  transactionToken 标识一次切源事务；jobId 标识后端任务；intentSeq 标识用户意图；
+  cache_generation 标识磁盘缓存
+  切歌 / 再次点击 / 新事务 → 旧事务令牌失效，旧回调不得写入新状态
+  load 超时或 seek / transform / loop / play 失败 → 回滚原曲并回关按钮
+  按新源时长 clamp seek 与 loop end；natural-ended 不强制开始播放
+  原生音频失败按契约 §8 处理
 ```
 
 ```text

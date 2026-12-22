@@ -146,7 +146,7 @@ MOMO_HOME / NIHONCO_HOME 仅覆盖状态根，不改变资源或工具产物路�
 | `data/cache/wave/*.json` | 音频 + source + 参数 | `waveform` | 重新算峰值 |
 | `data/cache/library_index.json` | 文件路径 | `library_index` | 重新扫库 |
 | `data/cache/fingerprints.json` | 文件路径 | `fingerprint` | 重新算指纹 |
-| `data/vocals/<uid>/` | uid | `vocals` | 重新分离（很贵） |
+| `data/vocals/<uid>/` | uid | `vocals` | 重新分离（很贵；含人声与伴奏） |
 
 ```text
 data/cache 可随时删。
@@ -563,7 +563,7 @@ lrcPayload() 仍然携带 trans
 | `lyrics/document.js` | song / lines / credits / current / mode / offset / noMatch | selector + `loadDocument` / 查找与编辑命令 |
 | `editor/view.js` | rows / selection / undo / dirty / conflict / baseVersion / generation | 编辑命令、`rowsForTimeline`、`isDirty` / `isLocked` |
 | `editor/session.js` | 保存队列 / 冲突 / 保存代次 | `saveLrc` / `flushLrc` / `resolveLrcConflict` |
-| `playback/player.js` | source uid / item / mode / shuffle / loop / rate / key | `loadSource` / 播放命令 / selector |
+| `playback/player.js` | source uid / item / mode / shuffle / loop / rate / key / accompaniment | `loadSource` / 播放命令 / selector |
 | `playback/controller.js` | 当前音频时间 / seek / loop / 帧 | `currentSongTime` / `seekSong` / `play` / `pause` |
 | `library.js` | lists / items / selection / open / drag | `findSong` / `songOrderUids` / 列表命令 / summaries |
 | `waveform.js` | 波形数据 / 视口 / 缩放 / 标记 | `load` / `draw` / 定位 |
