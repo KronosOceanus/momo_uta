@@ -117,6 +117,30 @@ test('load succeeds but restore seek fails, then rollback succeeds',async()=>{
   assert.equal(audio.src,'/audio/u');
 });
 
+test('confirmed target followed by failed rollback preload clears final source',async()=>{
+  const target=deferred(), rollback=deferred();
+  const {audio,commands,switcher}=await makeSwitcher([target,rollback]);
+  audio.seek=async value=>{
+    commands.push(['seek',value]);
+    if(audio.src.includes('source=accompaniment')) throw new Error('target seek failed');
+    return {};
+  };
+  const opening=switcher.switchTo('/audio/u?source=accompaniment');
+  target.resolve();
+  for(let i=0;i<6 && commands.length<3;i++) await flush();
+  assert.equal(audio.src,'/audio/u');
+  rollback.reject(new Error('rollback preload failed'));
+  const result=await opening;
+  assert.equal(result.ok,false);
+  assert.equal(result.rolledBack,false);
+  assert.equal(result.finalSource,null);
+  assert.equal(result.error.message,'target seek failed');
+  assert.equal(result.rollbackError.message,'rollback preload failed');
+  assert.equal(audio.src,'/audio/u');
+  assert.equal(audio.paused,true);
+  assert.deepEqual(commands.map(([kind])=>kind),['load','seek','load','pause']);
+});
+
 test('rollback waiting for preload is superseded by a newer switch',async()=>{
   const target=deferred(), rollback=deferred(), newest=deferred();
   const {audio,commands,switcher}=await makeSwitcher([target,rollback,newest]);

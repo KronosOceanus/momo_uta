@@ -278,7 +278,8 @@ function boot() {
     duration: controller.duration, seekSong: controller.seekSong, viewMode: lyrics.mode, editorLocked: editor.isLocked,
     saveDraft: editorSession.saveLrc, persistLyrics: lyrics.persistCurrentLyrics, selectAll: editor.selectAll,
     redo: editor.redo, undo: editor.undo, stepSong: player.stepSong, togglePlayPause: player.togglePlayPause,
-    toggleMuted: controller.toggleMuted, paintTransport: player.paintTransport, key: player.key,
+    toggleMuted: controller.toggleMuted, toggleAccompaniment: player.toggleAccompaniment,
+    paintTransport: player.paintTransport, key: player.key,
     applyKey: player.applyKey, addRow: editor.addRow, deleteRows: editor.delRows,
   }));
   host.bind({

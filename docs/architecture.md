@@ -583,10 +583,21 @@ lrcPayload() 仍然携带 trans
 ```text
 应用内：shortcuts.js（mountShortcuts）
 全局：momo_uta_app 的 Carbon 热键
+K：应用内伴奏开关，不注册 Carbon / 系统级快捷键
 ```
 
 ```text
 输入框、按钮、对话框、IME 组词中不抢键。
+```
+
+```text
+单键字母不区分大小写，但不响应未列出的 Shift/Alt/Ctrl/Meta 组合；
+明确组合：Shift+L（播放模式）、Shift+/（快捷键帮助）、Shift+方向键（seek）、
+Alt+方向键（切歌）、Cmd/Ctrl 组合（保存、撤销等）。
+
+切换 / 动作类快捷键（K、B、M、L、Shift+L、Space、?、T）和速度 / 升降 key
+忽略按键自动重复；方向键、Alt+方向键、Shift+方向键允许按住重复。
+Space 同样忽略 Shift。
 ```
 
 ## 7. 检查与测试
