@@ -8,7 +8,6 @@ import signal
 import subprocess
 import tempfile
 import time
-from contextlib import nullcontext
 from pathlib import Path
 from typing import TypedDict
 
@@ -167,22 +166,18 @@ def _terminate(proc: subprocess.Popen) -> None:
 
 
 def _run_wav(command: list[str], *, timeout: float,
-             cancel_requested=lambda: False, external: bool = False) -> None:
+             cancel_requested=lambda: False) -> None:
     if (type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0):
         raise MediaError("invalid_args", "转码超时时间无效")
     deadline = time.monotonic() + timeout
-    # Only native stderr follows the helper protocol. Discard FFmpeg diagnostics.
-    stderr = nullcontext(subprocess.DEVNULL) if external else tempfile.TemporaryFile()
-    with stderr as err_file:
+    with tempfile.TemporaryFile() as err_file:
         try:
             proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                     stderr=err_file, bufsize=0, start_new_session=True)
         except FileNotFoundError as exc:
-            if external:
-                raise MediaError("decode_failed", "无法启动外部 FFmpeg") from exc
             raise MediaError("media_missing", "无法启动 momo-media helper") from exc
         except OSError as exc:
-            raise MediaError("decode_failed", "无法启动外部 FFmpeg" if external else "无法启动原生媒体转码") from exc
+            raise MediaError("decode_failed", "无法启动原生媒体转码") from exc
         try:
             while proc.poll() is None:
                 if cancel_requested():
@@ -199,8 +194,6 @@ def _run_wav(command: list[str], *, timeout: float,
             if cancel_requested():
                 raise MediaError("cancelled", "媒体转码已取消")
             if proc.returncode:
-                if external:
-                    raise MediaError("decode_failed", "外部 FFmpeg 转码失败")
                 err_file.seek(max(0, err_file.tell() - _MAX_ERROR_BYTES))
                 raise decode_error(err_file.read(_MAX_ERROR_BYTES))
         finally:
@@ -218,8 +211,8 @@ def estimate_demucs_space(duration: float, *, rate: int = 44_100,
             or reserve_bytes < 0):
         raise MediaError("invalid_args", "磁盘空间估算参数无效")
     input_wav = math.ceil(duration * rate * channels * 2)
-    # Demucs' AudioFile.read materializes f32le audio through FFmpeg in TMPDIR.
-    # The native pathway places TMPDIR on its checked workspace volume.
+    # Demucs may materialize large f32le intermediates in TMPDIR; keep them on
+    # the checked workspace volume regardless of how Demucs reads the WAV.
     demucs_float_temp = math.ceil(duration * rate * channels * 4)
     staged_output = math.ceil(duration * 16_000 * 2)
     return input_wav * (1 + stems) + demucs_float_temp + staged_output + reserve_bytes
@@ -237,50 +230,6 @@ def to_wav(src: str | os.PathLike[str], dst: str | os.PathLike[str], *,
                        "--output", str(Path(dst).absolute()),
                        "--rate", str(rate), "--channels", str(channels), "--bits", "16")
     _run_wav(command, timeout=timeout, cancel_requested=cancel_requested)
-
-
-def to_wav_external(ffmpeg: str, src: str | os.PathLike[str], dst: str | os.PathLike[str], *,
-                    rate: int = 44_100, channels: int = 2, timeout: float = 60,
-                    cancel_requested=lambda: False) -> None:
-    """Convert with a caller-validated explicit external FFmpeg executable."""
-    if (type(rate) is not int or not 8_000 <= rate <= 192_000
-            or type(channels) is not int or channels not in (1, 2)):
-        raise MediaError("invalid_args", "WAV 输出参数无效")
-    if (type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0):
-        raise MediaError("invalid_args", "转码超时时间无效")
-    destination = Path(dst).absolute()
-    staged = None
-    try:
-        fd, temp_name = tempfile.mkstemp(prefix=f".{destination.stem}.ffmpeg-",
-                                         suffix=".wav", dir=destination.parent)
-        staged = Path(temp_name)
-        os.close(fd)
-        command = [ffmpeg, "-nostdin", "-v", "error", "-xerror",
-                   "-protocol_whitelist", "file,pipe", "-i", str(Path(src).absolute()),
-                   "-map", "0:a:0", "-vn", "-ac", str(channels), "-ar", str(rate),
-                   "-c:a", "pcm_s16le", "-f", "wav", "-y", str(staged)]
-        _run_wav(command, timeout=timeout, cancel_requested=cancel_requested, external=True)
-        if cancel_requested():
-            raise MediaError("cancelled", "媒体转码已取消")
-        if not staged.is_file() or staged.stat().st_size <= 44:
-            raise MediaError("decode_failed", "外部 FFmpeg 未生成有效 WAV")
-        # Publish atomically without replacing pre-existing output (native contract).
-        os.link(staged, destination)
-    except OSError as exc:
-        raise MediaError("output_failed", "无法发布外部 FFmpeg WAV") from exc
-    finally:
-        try:
-            if staged is not None:
-                staged.unlink()
-        except FileNotFoundError:
-            pass
-
-
-def to_mono_16k_external(ffmpeg: str, src: str | os.PathLike[str],
-                         dst: str | os.PathLike[str], *, timeout: float = 60,
-                         cancel_requested=lambda: False) -> None:
-    to_wav_external(ffmpeg, src, dst, rate=16_000, channels=1, timeout=timeout,
-                    cancel_requested=cancel_requested)
 
 
 def to_mono_16k(src: str | os.PathLike[str], dst: str | os.PathLike[str], *,

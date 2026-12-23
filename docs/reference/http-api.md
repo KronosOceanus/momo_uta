@@ -151,7 +151,7 @@ HTTP 与 native bridge 共用同一校验，不采用“取第一个/取最后�
 | 命中 | `{ok:true, duration, step, audio_size, audio_mtime, peaks, key, source}` |
 | 未命中 | `{ok:true, pending:true, key, source}` |
 
-GET 只探测已完成的缓存。它不创建 job、不等待生成，也不启动 ffmpeg。未命中时提交 `POST /api/jobs`，请求体为 `{"kind":"waveform","uid":"…","source":"vocals"}`（或 `mix`）。job 为 `done` 后，使用 `result.source` 和 `result.key` 查询 `/api/wave/<uid>?src=<source>&key=<key>`。`key` 是实际音源、文件版本和解码参数的标识。带 `key` 查询时若当前解析出的键已变，返回 `{ok:false, error, error_code:"audio_changed"}`。页面在读取结果和更新画布前检查查看歌曲与音源请求代次。
+GET 只探测已完成的缓存。它不创建 job、不等待生成，也不启动外部解码器。未命中时提交 `POST /api/jobs`，请求体为 `{"kind":"waveform","uid":"…","source":"vocals"}`（或 `mix`）。job 为 `done` 后，使用 `result.source` 和 `result.key` 查询 `/api/wave/<uid>?src=<source>&key=<key>`。`key` 是实际音源、文件版本和解码参数的标识。带 `key` 查询时若当前解析出的键已变，返回 `{ok:false, error, error_code:"audio_changed"}`。页面在读取结果和更新画布前检查查看歌曲与音源请求代次。
 
 未知歌曲返回 `404`，无效 `src` 返回 `400`，探测音源失败时可以返回 HTTP `200` 和 `{ok:false, error, error_code}`。
 
@@ -169,7 +169,7 @@ GET 只探测已完成的缓存。它不创建 job、不等待生成，也不启
 
 ```text
 available:
-  true   Demucs 可用：可导入 demucs，或已配置外部 demucs
+  true   Demucs 可定位：find_spec 能找到 demucs 模块，或已配置外部 demucs
   false  当前环境没有 Demucs
 reason:
   null        可用

@@ -87,9 +87,8 @@ class TestNativeMediaClassificationFixtures(unittest.TestCase):
         from momo_player.core import media, vocals, waveform
 
         with tempfile.TemporaryDirectory(prefix="momo-media-no-fallback-") as tmp, \
-             patch.dict(os.environ, {"MOMO_MEDIA": _HELPER, "MOMO_MEDIA_BACKEND": "auto"}), \
-             patch.object(waveform.TOOLS, "external_ffmpeg",
-                          side_effect=AssertionError("non-fallback error looked up FFmpeg")):
+             patch.dict(os.environ, {"MOMO_MEDIA": _HELPER, "MOMO_MEDIA_BACKEND": "native"}), \
+             patch.object(waveform.MEDIA, "start_pcm", wraps=waveform.MEDIA.start_pcm):
             root = Path(tmp)
             for filename, expected in (("no-audio.mp4", "no_audio_track"),
                                        ("malformed.bin", "decode_failed"),
@@ -118,9 +117,7 @@ class TestNativeMediaClassificationFixtures(unittest.TestCase):
         from momo_player.core import waveform
 
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.dict(os.environ, {"MOMO_MEDIA": _HELPER, "MOMO_MEDIA_BACKEND": "auto"}), \
-             patch.object(waveform.TOOLS, "external_ffmpeg",
-                          side_effect=AssertionError("unexpected fallback")), \
+             patch.dict(os.environ, {"MOMO_MEDIA": _HELPER, "MOMO_MEDIA_BACKEND": "native"}), \
              patch.object(waveform, "WAVE_DIR", Path(tmp) / "cache"):
             good = Path(tmp) / "good.wav"
             with wave.open(str(good), "wb") as out:

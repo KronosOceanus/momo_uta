@@ -7,7 +7,7 @@
 
 ### 伴奏切源的确认边界
 
-播放器只接收 `getState / refreshState / request` 窄端口。切源和回滚在写 `src` 前检查令牌，只有最新事务能够提交；`src` 是请求地址，不是加载确认。失败时只回滚一次，按确认音源同步按钮，音源不明则停止并允许重新加载。切源期间冻结歌词时间，事务结束时解除；预检失败只记日志，音频错误复用播放错误通道。
+播放器只接收 `getState / refreshState / request / retryModelProbe` 窄端口；`refreshState(uid, {force?})` 带请求代次，切源失败时强制重读缓存。切源和回滚在写 `src` 前检查令牌，只有最新事务能够提交；`src` 是请求地址，不是加载确认。失败时只回滚一次，按确认音源同步按钮，音源不明则停止并允许重新加载。按钮状态区分用户意图与实际加载源；后台任务完成 pure/unavailable 时，未实际加载伴奏的待开意图立即撤销。切源期间冻结歌词时间，事务结束时解除；预检失败只记日志，音频错误复用播放错误通道。
 
 ## 0. 一句话
 
@@ -189,7 +189,7 @@ commitAudio() 会把 PLAYING_UID 切到 S.uid。
 
 ```text
 原曲 / 伴奏切源是有序、可取消的事务：
-  捕获有效时间、播放/暂停、natural-ended、倍速、key、loop、音量
+  捕获有效时间（在途 seek 目标优先）、播放/暂停、natural-ended、倍速、key、loop、音量
   → 加载新源并等待 ready → seek → transform → loop → volume → play
   transactionToken 标识一次切源事务；jobId 标识后端任务；intentSeq 标识用户意图；
   cache_generation 标识磁盘缓存

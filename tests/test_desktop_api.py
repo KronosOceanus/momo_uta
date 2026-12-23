@@ -43,12 +43,12 @@ class TestDesktopApi(unittest.TestCase):
 
     def test_open_url_only_allows_project_release_pages(self):
         api, _, _, opened = self.make()
-        url = "https://github.com/KronosOceanus/momo_uta/releases/tag/v1.6.22"
+        url = "https://github.com/KronosOceanus/momo_uta/releases/tag/v1.6.30"
         self.assertEqual(api.open_url(url), {"ok": True})
         self.assertEqual(opened, [url])
         for bad in (
-            "http://github.com/KronosOceanus/momo_uta/releases/tag/v1.6.22",
-            "https://evil.example/KronosOceanus/momo_uta/releases/tag/v1.6.22",
+            "http://github.com/KronosOceanus/momo_uta/releases/tag/v1.6.30",
+            "https://evil.example/KronosOceanus/momo_uta/releases/tag/v1.6.30",
             "https://github.com/KronosOceanus/momo_uta/issues/1",
             "",
         ):

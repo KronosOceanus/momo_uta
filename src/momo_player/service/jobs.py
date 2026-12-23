@@ -9,6 +9,7 @@ import time
 from momo_yomi.config import JOB
 from ..core import jobs as JOBS
 from ..core import library as LIB
+from ..core import tools as TOOLS
 from ..core import vocals as VOC
 from ..core import waveform as WAVE
 from ..core.lyrics import http as LYRIC_HTTP
@@ -39,6 +40,11 @@ def start(kind: str, uid=None, *, duration=None, source=None, candidate_id=None,
     kind = str(kind or "")
     if kind not in KINDS:
         raise ValueError("未知任务类型：" + kind)
+    if kind in {"waveform", "vocals"}:
+        try:
+            TOOLS.selected_media_backend()
+        except ValueError as e:
+            raise ValueError(str(e)) from e
 
     if kind == "rebuild":
         deadline = time.monotonic() + JOB["rebuild_timeout_s"]

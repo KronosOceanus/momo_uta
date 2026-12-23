@@ -32,6 +32,7 @@ momo_player.http       路由、静态文件、Range、页面装配
         │
         ▼
 momo_player.service    单曲、歌词、歌单、任务、主题的编排
+                       audio_source：HTTP / native 共用的音频源解析
         │
         ▼
 momo_player.core       数据、文件、缓存、网络、进程
@@ -271,6 +272,7 @@ lrc        编辑、导入导出、备份、nhlrc/旧 API
 playlist   歌单动作、导入、ui_offset
 jobs       任务编排
 settings   主题 / 播放模式校验与持久化编排
+audio_source   /audio 与 native bridge 共用的严格 source query / 缓存解析
 ```
 
 ### http
@@ -361,6 +363,7 @@ playback/
   native-audio.js      Swift helper 协议适配
   controller.js        音频时间 / seek / loop / 帧
   player.js            播放状态与命令，不直接访问 DOM
+  source-switch.js     原曲/伴奏切源事务、回滚与最终音源确认
   player-view.js       播放条 / 刻度 / 控件 / 歌词高亮 / 交互几何
   player-values.js     播放视图与 owner 共用的纯格式化与取值规则
   transport-events.js  传输栏与音频事件
@@ -506,6 +509,10 @@ SoundTouch 后端、缓存接口和打包依赖已删除。
 | 单实例锁 | 第二个 app 不写日志、不清 vocals |
 | `NativeAudioEngine._srcSeq` | 旧 load/play 响应不能写当前音频 |
 | `stToken` | 旧 transform / loop 操作不能覆盖新状态 |
+| `jobId` | 旧 vocals 任务终态不能驱动新任务/新意图 |
+| `intentSeq` | 旧用户开关意图不能提交新状态 |
+| `transactionToken` / `sourceTx` | 旧切源事务不能写新源、按钮或播放配置 |
+| `accompanimentPort.refreshState` 请求代次 | 旧缓存探测响应不能覆盖新缓存状态 |
 
 必须区分：
 
@@ -525,7 +532,8 @@ NativeAudioEngine._srcSeq 保留实例内序号，不提升为全局。
 
 ```text
 查看文档：song / lines / credits / current / mode / offset / phase
-播放：source uid / item / mode / shuffle / loop / rate / key
+播放：source uid / item / mode / shuffle / loop / rate / key /
+      accompanimentIntent / activeSource
 编辑草稿：rows / selection / dirty / conflict / baseVersion / generation
 页面：主题、快捷键、toast、波形视口
 ```
@@ -563,11 +571,11 @@ lrcPayload() 仍然携带 trans
 | `lyrics/document.js` | song / lines / credits / current / mode / offset / noMatch | selector + `loadDocument` / 查找与编辑命令 |
 | `editor/view.js` | rows / selection / undo / dirty / conflict / baseVersion / generation | 编辑命令、`rowsForTimeline`、`isDirty` / `isLocked` |
 | `editor/session.js` | 保存队列 / 冲突 / 保存代次 | `saveLrc` / `flushLrc` / `resolveLrcConflict` |
-| `playback/player.js` | source uid / item / mode / shuffle / loop / rate / key / accompaniment | `loadSource` / 播放命令 / selector |
-| `playback/controller.js` | 当前音频时间 / seek / loop / 帧 | `currentSongTime` / `seekSong` / `play` / `pause` |
+| `playback/player.js` | source uid / item / mode / shuffle / loop / rate / key / accompanimentIntent / activeSource | `loadSource` / 播放命令 / `setAccompanimentPort` / `toggleAccompaniment` / `syncAccompaniment` / `onAccompanimentStateChanged` / selector |
+| `playback/controller.js` | 当前音频时间 / seek / loop / 帧 / source transition 快照 | `currentSongTime` / `seekSong` / `play` / `pause` / `beginSourceTransition` / `endSourceTransition` / `isSourceTransitioning` |
 | `library.js` | lists / items / selection / open / drag | `findSong` / `songOrderUids` / 列表命令 / summaries |
 | `waveform.js` | 波形数据 / 视口 / 缩放 / 标记 | `load` / `draw` / 定位 |
-| `vocals.js` | 人声任务 / 状态 | `showSong` / `start` / `hasAudio` |
+| `vocals.js` | 人声任务 / 伴奏缓存状态 / capability / refresh 代次 | `showSong` / `hasAudio` / `startVocals` / `accompanimentState` / `refreshAccompanimentState` / `requestAccompaniment` / `setPlaybackHooks` / `retryModelProbe` |
 
 规则：
 
@@ -587,7 +595,8 @@ K：应用内伴奏开关，不注册 Carbon / 系统级快捷键
 ```
 
 ```text
-输入框、按钮、对话框、IME 组词中不抢键。
+单键字母/动作键在输入框、按钮、对话框、IME 组词中不抢键；
+`?`、Esc、Cmd/Ctrl 组合和速度/升降 key 的 passthrough 仍可用。
 ```
 
 ```text

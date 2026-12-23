@@ -22,7 +22,7 @@
 
 ```text
 已配置 PyInstaller onedir，两种版本、两种架构都能构建：
-  thin  薄壳版（外部 demucs；FFmpeg 仅在 auto 模式下可选）
+  thin  薄壳版（外部 demucs；媒体统一 native-only）
   full  完整版（内置 demucs + torch；不捆绑 FFmpeg）
 ```
 
@@ -90,7 +90,7 @@ x86_64 构建必须使用 x86_64 Python、PyInstaller 和 Swift helper；
 只改 `target_arch` 不会把 arm64 扩展模块变成 x86_64。
 
 Intel full 使用 Python 3.11 + torch 2.0.0 + torchaudio 2.0.1 + demucs 4.0.1；
-x86_64 full 的可选外部 FFmpeg 通过 `MOMO_FFMPEG` 显式传入；默认原生路径不需要它。
+x86_64 full 与 arm64 full 均使用随包 native `momo-media`，不读取 `MOMO_FFMPEG`。
 
 Apple Silicon 上交叉构建 x86_64 时，构建脚本自动把 `packaging/rosetta-bin`
 加入 PATH，让 PyInstaller 通过 arm64 lipo 处理 x86_64 二进制。
@@ -285,7 +285,7 @@ torch
 ```text
 demucs / torch 是包体大头。
 full 不查找、不捆绑 FFmpeg。
-可选外部 FFmpeg 只在 auto 模式下通过 MOMO_FFMPEG 显式提供。
+`MOMO_MEDIA_BACKEND=auto/ffmpeg` 和 `MOMO_FFMPEG` 均不受支持。
 ```
 
 ## 5. 体积
@@ -486,7 +486,7 @@ Dock 重新显示
 ```text
 1. 没有签名 / 公证
 2. 没有自动更新
-3. thin 的外部 demucs 需要用户自己安装；外部 FFmpeg 仅在 auto 模式下可选
+3. thin 的外部 demucs 需要用户自己安装；媒体转换仍需要 native `momo-media`
 4. thin / full 共享同一份 Application Support 数据
 5. 尚未做 universal2
 6. 尚未做正式首启迁移

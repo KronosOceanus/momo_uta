@@ -169,5 +169,6 @@ export function createSourceSwitcher({audio, metadataTimeoutMs=8000,
       previous.onFinish({ok:false,stale:true,rolledBack:false,finalSource:null},previous.token);
     }
   }
-  return {capture, switchTo, invalidate, get sequence(){return sequence;}};
+  return {capture, switchTo, invalidate, isPending:()=>!!pending,
+    get sequence(){return sequence;}};
 }

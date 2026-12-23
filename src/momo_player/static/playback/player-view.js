@@ -25,14 +25,16 @@ export function createPlayerView({document, viewport, editorHasSelection, paintR
     const button=get('accompaniment');
     if(button) button.onclick=()=>toggle();
   }
-  function syncAccompaniment({hasSong, enabled, available, cache}){
+  function syncAccompaniment({hasSong, intent=false, active=false, available, cache}){
     const button=get('accompaniment'); if(!button) return;
-    const unavailable=!available && !enabled;
-    button.textContent=!hasSong?'伴奏：关':(unavailable?'伴奏：不可用':`伴奏：${enabled?'开':'关'}`);
+    // Only an actually loaded accompaniment may stay controllable when the
+    // cache/capability reports unavailable; a pending intent must not mask it.
+    const unavailable=!available && !active;
+    button.textContent=!hasSong?'伴奏：关':(unavailable?'伴奏：不可用':`伴奏：${intent?'开':'关'}`);
     button.disabled=!hasSong || unavailable;
-    button.classList.toggle('on',!!enabled);
+    button.classList.toggle('on',!!intent && !unavailable);
     button.title=cache==='pure'?'纯音乐没有可分离伴奏':'只播放伴奏';
-    button.setAttribute?.('aria-pressed',String(!!enabled));
+    button.setAttribute?.('aria-pressed',String(!!intent && !unavailable));
   }
   function syncPlayMode(mode){
     const button=get('songloop');
