@@ -55,21 +55,28 @@ make test
 当前基线：
 
 ```text
-729 Python（1 skipped）
-214 Node
+732 Python（1 skipped）
+260 Node
 WKWebView smoke：页面、歌单、歌词、shutdown_ready
 ```
 
 前端测试覆盖：
 
 ```text
-lrc_editor.test.cjs
-state_machine.test.cjs
 audio_engine.test.cjs
-playback_time.test.cjs
-library_frontend.test.cjs
-momo_app_bridge.test.cjs
 demo_api.test.cjs
+library_frontend.test.cjs
+lrc_editor.test.cjs
+momo_app_bridge.test.cjs
+playback_time.test.cjs
+player_view.test.cjs
+shortcuts.test.cjs
+source_switch.test.cjs
+state_machine.test.cjs
+ui_status.test.cjs
+update.test.cjs
+vocals_frontend.test.cjs
+waveform_jobs.test.cjs
 ```
 
 ## 3. 检查器能力边界
@@ -276,7 +283,7 @@ make clean-dist 清旧版本包，保留当前版本 app、dist/native 和 dist/
 1. 原生 ESM，无 bundler；新增模块要改 app.js 装配。
 2. check_js 只做静态检查。
 3. 测试共享 `LibraryState`，需要通过 `reset_library_state()` 布置和恢复。
-4. 人声真实分离依赖外部 demucs/ffmpeg，通常不跑。
+4. 人声真实分离依赖 demucs；full 包内置，thin 需外部安装，通常不跑。
 5. 打包尚未纳入 Makefile 默认测试链。
 6. 整页热重载和重复应用挂载不支持。
 ```

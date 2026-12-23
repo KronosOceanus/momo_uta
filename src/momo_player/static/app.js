@@ -186,7 +186,7 @@ player.setAccompanimentPort({
   request: vocals.requestAccompaniment,
   retryModelProbe: vocals.retryModelProbe,
 });
-vocals.setPlaybackHooks({stateChanged:player.syncAccompaniment, playingUid:player.playingUid});
+vocals.setPlaybackHooks({stateChanged:player.onAccompanimentStateChanged, playingUid:player.playingUid});
 const transport = createTransportEvents({
   audio, controller, player, viewedSong: lyrics.song, readerLines: lyrics.lines,
   viewMode: lyrics.mode, currentLine: lyrics.current, resetReaderScroll: reader.resetScroll,

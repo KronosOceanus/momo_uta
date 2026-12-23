@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.6.30] - 2026-12-23
+
+### 只播伴奏
+
+- 播放栏新增伴奏按钮；应用内 `K` 快捷键切换原曲 / 伴奏。
+- 一次人声分离同时产出 16kHz 单声道人声与 44.1kHz 立体声伴奏；伴奏经实际 probe / 转换 / 复验后发布，纯音乐只写缓存清单。
+- 伴奏缓存使用 generation 版本化文件与 `meta.json` 唯一提交点；8GB LRU、启动孤儿清理、清理与任务互斥。
+- 原曲 / 伴奏切源事务化：保留播放位置、暂停、倍速、key、单句循环、音量；回滚与错误最多反馈一次。
+- 同歌重载使旧切源事务失效，保留伴奏意图、速度与升降 key，并重新应用到音频引擎。
+- 后台任务、纯音乐、canceling 一次性重试与 capability 三态；播放 A / 查看 B 状态隔离。
+
+### 媒体后端
+
+- 媒体后端收紧为 native-only；`MOMO_MEDIA_BACKEND=auto/ffmpeg` 和 `MOMO_FFMPEG` 不再受支持。
+- 无效媒体 backend 在创建 waveform / vocals job 前返回，不启动任务或写入半成品缓存。
+
+### 修复
+
+- vocals 缓存 cleanup / publish 拒绝 UID 符号链接与目录越界；缓存安全校验与状态推导收口。
+- 伴奏 probe / 最终校验超时保留 `timeout` 错误码；`/api/vocals/model` 不再导入 demucs/torch。
+- 损坏的 vocals meta 报告为 invalid；publish 锁内执行 generation CAS；切源失败后强制刷新缓存状态。
+- 暂停失败时的切源提示不再声称已暂停；960px 最小窗口下播放栏控件改为第三行，避免重叠。
+- 强制缓存刷新增加请求代次，旧响应不能覆盖新缓存状态；切源 pending 归属 source-switch。
+- 快捷键 K / B / M / L 等统一修饰键与自动重复规则；帮助面板去掉“仅应用内”说明。
+
+### 文档与测试
+
+- README、架构 owner / token 表、契约、媒体与打包文档同步 native-only、只播伴奏和快捷键规则。
+- 新增只播伴奏实施方案、实现审计与架构审计；测试基线 732 Python / 260 Node。
+
 ## [1.6.22] - 2026-12-16
 
 ### 开发入口

@@ -2,10 +2,11 @@
 import array
 import errno
 import json
-import shutil
+import os
 import subprocess
 import sys
 import math
+import shutil
 import tempfile
 import unittest
 import wave
@@ -82,6 +83,36 @@ class TestVocalStats(unittest.TestCase):
                 self.assertEqual(st["state"], "done")
                 self.assertTrue(st["has_vocals"])
 
+    def test_corrupt_meta_is_reported_invalid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(vocals, "VOCALS", Path(tmp)):
+                uid = "corrupt"
+                d, _wav, meta = vocals.paths(uid)
+                d.mkdir(parents=True)
+                meta.write_text("{not json", encoding="utf-8")
+                self.assertEqual(vocals.cache_state(uid), "invalid")
+                self.assertEqual(vocals.status(uid)["cache_state"], "invalid")
+
+    def test_cleanup_removes_corrupt_meta_so_next_state_is_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(vocals, "VOCALS", Path(tmp)), \
+                 patch.object(vocals, "TMP_ROOT", Path(tmp) / "tmp"), \
+                 patch.object(vocals, "_states", {}):
+                uid = "corrupt-cleanup"
+                d, _wav, meta = vocals.paths(uid)
+                d.mkdir(parents=True)
+                meta.write_text("{not json", encoding="utf-8")
+                self.assertEqual(vocals.cache_state(uid), "invalid")
+                vocals.cleanup(protected={uid})
+                self.assertFalse(d.exists())
+                self.assertEqual(vocals.cache_state(uid), "none")
+
+    def test_installed_checks_spec_without_importing_demucs(self):
+        with patch.object(vocals_mod.TOOLS, "find_tool", return_value=None), \
+             patch("importlib.util.find_spec", return_value=object()), \
+             patch("importlib.import_module", side_effect=AssertionError("must not import")):
+            self.assertTrue(vocals_mod.installed())
+
 
 class TestVocalCancel(unittest.TestCase):
     def test_cancel_queued_task_and_retry_stale_entry_is_ignored(self):
@@ -153,7 +184,7 @@ class TestVocalCancel(unittest.TestCase):
 
 class TestVocalTimeout(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.object(vocals_mod.TOOLS, "selected_media_backend", return_value="ffmpeg"))
+        self.enterContext(patch.object(vocals_mod.TOOLS, "selected_media_backend", return_value="native"))
 
     def test_begin_commit_callback_can_reject_before_cache_publish(self):
         from unittest.mock import Mock
@@ -177,7 +208,9 @@ class TestVocalTimeout(unittest.TestCase):
                  patch.object(vocals_mod, "installed", return_value=True), \
                  patch.object(vocals_mod, "_demucs_cmd", return_value=["demucs"]), \
                  patch.object(vocals_mod.TOOLS, "find_tool", return_value="ffmpeg"), \
-                  patch.object(vocals_mod, "_run_process", side_effect=fake_run), \
+                 patch.object(vocals_mod.MEDIA, "to_wav", side_effect=lambda _src, dst, **_kw: Path(dst).write_bytes(b"converted")), \
+                 patch.object(vocals_mod.MEDIA, "to_mono_16k", side_effect=lambda _src, dst, **_kw: Path(dst).write_bytes(b"converted")), \
+                 patch.object(vocals_mod, "_run_process", side_effect=fake_run), \
                   patch.object(vocals_mod.MEDIA, "probe", return_value={
                       "duration": 1.0, "sampleRate": 44100.0, "channels": 2}), \
                  patch.object(vocals_mod, "analyze", return_value={
@@ -216,9 +249,11 @@ class TestVocalTimeout(unittest.TestCase):
             root = Path(tmp)
             (root / "a.mp3").touch()
             with patch.object(vocals_mod, "VOCALS", root / "vocals"), \
-                 patch.object(vocals_mod, "TMP_ROOT", root / "tmp" / "vocals"), \
-                 patch.object(vocals_mod, "installed", return_value=True), \
-                 patch.object(vocals_mod, "_run_process",
+                  patch.object(vocals_mod, "TMP_ROOT", root / "tmp" / "vocals"), \
+                  patch.object(vocals_mod, "installed", return_value=True), \
+                  patch.object(vocals_mod.MEDIA, "to_wav", side_effect=lambda _src, dst, **_kw: Path(dst).write_bytes(b"converted")), \
+                  patch.object(vocals_mod.MEDIA, "probe", return_value={"duration": 1.0}), \
+                  patch.object(vocals_mod, "_run_process",
                               side_effect=RuntimeError("人声分离执行超时")):
                 with self.assertRaises(RuntimeError) as cm:
                     vocals_mod._separate("uid-timeout", str(root / "a.mp3"))
@@ -520,133 +555,70 @@ class TestNativeConversionSelection(unittest.TestCase):
                              {"format": "wav", "sample_rate": 44_100, "channels": 2})
             self.assertEqual(input_convert.call_count, 2)
             convert.assert_called_once()
-    def test_auto_input_conversion_falls_back_only_for_unsupported_format(self):
-        import subprocess
-        from contextlib import ExitStack
-        from momo_player.core import media
 
+class TestVocalsSymlinkBoundaries(unittest.TestCase):
+    def test_unsupported_backend_fails_before_creating_cache_or_tmp(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            vocals_root, tmp_root = root / "vocals", root / "tmp-vocals"
-            calls = []
+            with patch.dict(os.environ, {"MOMO_MEDIA_BACKEND": "auto"}), \
+                 patch.object(vocals_mod, "VOCALS", root / "vocals"), \
+                 patch.object(vocals_mod, "TMP_ROOT", root / "tmp"), \
+                 patch.object(vocals_mod, "installed", return_value=True):
+                source = root / "song.wav"
+                source.write_bytes(b"audio")
+                with self.assertRaisesRegex(RuntimeError, "仅支持 native"):
+                    vocals_mod._separate("song", str(source))
+            self.assertFalse((root / "vocals").exists())
+            self.assertFalse((root / "tmp").exists())
 
-            def fake_demucs(cmd, **_kwargs):
-                staged = Path(cmd[-1])
-                self.assertEqual(staged.name, "input.wav")
-                self.assertTrue(staged.is_file())
-                out = Path(cmd[cmd.index("-o") + 1]) / "demucs" / "input" / "vocals.wav"
-                out.parent.mkdir(parents=True)
-                _write_wav(out, [(0.5, 0.0), (1.0, 0.4), (0.5, 0.0)])
-                _write_stereo_44k(out.with_name("no_vocals.wav"))
-                return subprocess.CompletedProcess(cmd, 0, "", "")
-
-            def external_convert(ffmpeg, src, dst, **kwargs):
-                calls.append((ffmpeg, Path(src), Path(dst), kwargs["rate"], kwargs["channels"]))
-                Path(dst).write_bytes(b"external standard wav")
-
-            with ExitStack() as stack:
-                stack.enter_context(patch.object(vocals_mod, "VOCALS", vocals_root))
-                stack.enter_context(patch.object(vocals_mod, "TMP_ROOT", tmp_root))
-                stack.enter_context(patch.object(vocals_mod, "installed", return_value=True))
-                stack.enter_context(patch.object(vocals_mod, "_demucs_cmd", return_value=["demucs"]))
-                stack.enter_context(patch.object(vocals_mod, "_run_process", side_effect=fake_demucs))
-                stack.enter_context(patch.object(vocals_mod.TOOLS, "selected_media_backend", return_value="auto"))
-                stack.enter_context(patch.object(vocals_mod.TOOLS, "external_ffmpeg", return_value="/external/ffmpeg"))
-                stack.enter_context(patch.object(vocals_mod.MEDIA, "probe", side_effect=[
-                    {"duration": 2.0, "sampleRate": 48_000.0, "channels": 2},
-                    {"duration": 2.0, "sampleRate": 44_100.0, "channels": 2},
-                    {"duration": 2.0, "sampleRate": 44_100.0, "channels": 2},
-                ]))
-                stack.enter_context(patch.object(vocals_mod.MEDIA, "estimate_demucs_space", return_value=0))
-                stack.enter_context(patch.object(vocals_mod.shutil, "disk_usage",
-                                                  return_value=type("Usage", (), {"free": 10**12})()))
-                stack.enter_context(patch.object(vocals_mod.MEDIA, "to_wav",
-                                                  side_effect=media.MediaError("unsupported_format", "unsupported")))
-                external = stack.enter_context(patch.object(vocals_mod.MEDIA, "to_wav_external",
-                                                              side_effect=external_convert))
-                stack.enter_context(patch.object(vocals_mod.MEDIA, "to_mono_16k", side_effect=
-                                                  lambda _src, dst, **_kw: _write_wav(
-                                                      Path(dst), [(0.5, 0.0), (1.0, 0.4), (0.5, 0.0)])))
-                (root / "song.wma").touch()
-                vocals_mod._separate("auto-input", str(root / "song.wma"))
-
-            external.assert_called_once()
-            self.assertEqual(calls[0][0], "/external/ffmpeg")
-            self.assertEqual((calls[0][3], calls[0][4]), (44_100, 2))
-
-    def test_auto_input_decode_failed_never_falls_back(self):
-        from contextlib import ExitStack
-        from momo_player.core import media
-
+    def test_cleanup_skips_symlink_uid_directory(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            with ExitStack() as stack:
-                stack.enter_context(patch.object(vocals_mod, "VOCALS", root / "vocals"))
-                stack.enter_context(patch.object(vocals_mod, "TMP_ROOT", root / "tmp-vocals"))
-                stack.enter_context(patch.object(vocals_mod, "installed", return_value=True))
-                stack.enter_context(patch.object(vocals_mod.TOOLS, "selected_media_backend", return_value="auto"))
-                stack.enter_context(patch.object(vocals_mod.TOOLS, "external_ffmpeg", return_value="/external/ffmpeg"))
-                stack.enter_context(patch.object(vocals_mod.MEDIA, "probe", side_effect=[
-                    {"duration": 2.0, "sampleRate": 48_000.0, "channels": 2},
-                    {"duration": 2.0, "sampleRate": 44_100.0, "channels": 2},
-                    {"duration": 2.0, "sampleRate": 44_100.0, "channels": 2},
-                ]))
-                stack.enter_context(patch.object(vocals_mod.MEDIA, "estimate_demucs_space", return_value=0))
-                stack.enter_context(patch.object(vocals_mod.shutil, "disk_usage",
-                                                  return_value=type("Usage", (), {"free": 10**12})()))
-                stack.enter_context(patch.object(vocals_mod.MEDIA, "to_wav", side_effect=
-                                                  media.MediaError("decode_failed", "broken")))
-                external = stack.enter_context(patch.object(vocals_mod.MEDIA, "to_wav_external"))
-                with self.assertRaises(media.MediaError) as caught:
-                    (root / "broken.wma").touch()
-                    vocals_mod._separate("auto-fail", str(root / "broken.wma"))
-            self.assertEqual(caught.exception.code, "decode_failed")
-            external.assert_not_called()
+            vocals_root = root / "vocals"
+            outside = root / "outside"
+            vocals_root.mkdir()
+            outside.mkdir()
+            (outside / "vocals-deadbeefdeadbeef.wav").write_bytes(b"outside")
+            (outside / "meta.json").write_text('{"schema":2}', encoding="utf-8")
+            (vocals_root / "linked").symlink_to(outside, target_is_directory=True)
+            with patch.object(vocals_mod, "VOCALS", vocals_root), \
+                 patch.object(vocals_mod, "TMP_ROOT", root / "tmp"), \
+                 patch.object(vocals_mod, "_states", {}):
+                vocals_mod.cleanup()
+            self.assertTrue((outside / "vocals-deadbeefdeadbeef.wav").exists())
 
-    def test_auto_vocals_output_unsupported_uses_only_external_tool(self):
-        import subprocess
-        from contextlib import ExitStack
-        from momo_player.core import media
-
+    def test_publish_rejects_symlink_uid_directory(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            vocals_root = root / "vocals"
+            outside = root / "outside"
+            vocals_root.mkdir()
+            outside.mkdir()
+            linked = vocals_root / "linked"
+            linked.symlink_to(outside, target_is_directory=True)
+            with patch.object(vocals_mod, "VOCALS", vocals_root):
+                with self.assertRaisesRegex(RuntimeError, "符号链接"):
+                    vocals_mod._publish(linked, linked / "meta.json", {},
+                                        {"cache_generation":"deadbeefdeadbeef"})
 
-            def fake_demucs(cmd, **_kwargs):
-                out = Path(cmd[cmd.index("-o") + 1]) / "demucs" / "input" / "vocals.wav"
-                out.parent.mkdir(parents=True)
-                _write_wav(out, [(0.5, 0.0), (1.0, 0.4), (0.5, 0.0)])
-                _write_stereo_44k(out.with_name("no_vocals.wav"))
-                return subprocess.CompletedProcess(cmd, 0, "", "")
-
-            with ExitStack() as stack:
-                stack.enter_context(patch.object(vocals_mod, "VOCALS", root / "vocals"))
-                stack.enter_context(patch.object(vocals_mod, "TMP_ROOT", root / "tmp-vocals"))
-                stack.enter_context(patch.object(vocals_mod, "installed", return_value=True))
-                stack.enter_context(patch.object(vocals_mod, "_demucs_cmd", return_value=["demucs"]))
-                stack.enter_context(patch.object(vocals_mod, "_run_process", side_effect=fake_demucs))
-                stack.enter_context(patch.object(vocals_mod.TOOLS, "selected_media_backend", return_value="auto"))
-                stack.enter_context(patch.object(vocals_mod.TOOLS, "external_ffmpeg", return_value="/external/ffmpeg"))
-                stack.enter_context(patch.object(vocals_mod.MEDIA, "probe", side_effect=[
-                    {"duration": 2.0, "sampleRate": 48_000.0, "channels": 2},
-                    {"duration": 2.0, "sampleRate": 48_000.0, "channels": 2},
-                    {"duration": 2.0, "sampleRate": 44_100.0, "channels": 2},
-                ]))
-                stack.enter_context(patch.object(vocals_mod.MEDIA, "estimate_demucs_space", return_value=0))
-                stack.enter_context(patch.object(vocals_mod.shutil, "disk_usage",
-                                                  return_value=type("Usage", (), {"free": 10**12})()))
-                stack.enter_context(patch.object(vocals_mod.MEDIA, "to_wav", side_effect=
-                                                  lambda _src, dst, **_kw: Path(dst).write_bytes(b"native wav" * 8)))
-                stack.enter_context(patch.object(vocals_mod.MEDIA, "to_mono_16k", side_effect=
-                                                  media.MediaError("unsupported_format", "unsupported")))
-                external = stack.enter_context(patch.object(vocals_mod.MEDIA, "to_mono_16k_external",
-                                                              side_effect=lambda _ff, _src, dst, **_kw:
-                                                              _write_wav(Path(dst), [(0.5, 0.0), (1.0, 0.4),
-                                                                                     (0.5, 0.0)])))
-                (root / "song.wav").touch()
-                result = vocals_mod._separate("auto-output", str(root / "song.wav"))
-            self.assertTrue(result["has_vocals"])
-            external.assert_called_once()
-            self.assertEqual(external.call_args.args[0], "/external/ffmpeg")
+    def test_separate_rejects_symlink_uid_before_tmp_or_meta_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vocals_root = root / "vocals"
+            outside = root / "outside"
+            vocals_root.mkdir()
+            outside.mkdir()
+            (outside / "meta.json").write_text('{"schema":2}', encoding="utf-8")
+            (vocals_root / "linked").symlink_to(outside, target_is_directory=True)
+            source = root / "song.wav"
+            source.write_bytes(b"audio")
+            with patch.object(vocals_mod, "VOCALS", vocals_root), \
+                 patch.object(vocals_mod, "TMP_ROOT", root / "tmp"), \
+                 patch.object(vocals_mod, "installed", return_value=True), \
+                 patch.object(vocals_mod.TOOLS, "selected_media_backend", return_value="native"):
+                with self.assertRaisesRegex(RuntimeError, "符号链接"):
+                    vocals_mod._separate("linked", str(source))
+            self.assertFalse((root / "tmp").exists())
 
 
 class TestVocalResilience(unittest.TestCase):
@@ -657,8 +629,7 @@ class TestVocalResilience(unittest.TestCase):
         self.enterContext(patch.object(vocals, "VOCALS", self.root / "vocals"))
         self.enterContext(patch.object(vocals, "TMP_ROOT", self.root / "tmp"))
         self.enterContext(patch.object(vocals, "installed", return_value=True))
-        self.enterContext(patch.object(vocals.TOOLS, "selected_media_backend", return_value="auto"))
-        self.lookup = self.enterContext(patch.object(vocals.TOOLS, "external_ffmpeg", return_value="/external/ffmpeg"))
+        self.enterContext(patch.object(vocals.TOOLS, "selected_media_backend", return_value="native"))
         self.probe = self.enterContext(patch.object(vocals.MEDIA, "probe", return_value={
             "duration": 2.0, "sampleRate": 44_100.0, "channels": 2}))
         self.enterContext(patch.object(vocals, "_demucs_cmd", return_value=["demucs"]))
@@ -685,52 +656,65 @@ class TestVocalResilience(unittest.TestCase):
         self.assertFalse(meta.exists())
         self.assertEqual(list(vocals.TMP_ROOT.iterdir()), [])
 
-    def test_preflight_rejects_low_space_and_auto_probe_falls_back(self):
+    def test_preflight_rejects_low_space(self):
         with patch.object(vocals.shutil, "disk_usage", return_value=SimpleNamespace(free=0)):
             with self.assertRaises(vocals.MEDIA.MediaError) as caught:
                 self.run_job()
         self.assertEqual(caught.exception.code, "insufficient_space")
 
-        # Native probe may reject a container that external FFmpeg can read.
-        # auto must continue to the conversion fallback instead of failing at
-        # the diagnostic preflight.
-        self.probe.side_effect = [
-            vocals.MEDIA.MediaError("unsupported_format"),
-            {"duration": 2.0, "sampleRate": 44_100.0, "channels": 2},
-            {"duration": 2.0, "sampleRate": 44_100.0, "channels": 2},
-        ]
-        self.assertTrue(self.run_job()["has_vocals"])
-        self.lookup.assert_called()
-        self.convert.assert_called()
-        self.demucs.assert_called()
+    def test_accompaniment_probe_timeout_keeps_timeout_code(self):
+        def probe(src, **_kwargs):
+            if Path(src).name == "no_vocals.wav":
+                raise vocals.MEDIA.MediaError("timeout", "伴奏 probe 超时")
+            return {"duration": 2.0, "sampleRate": 44_100.0, "channels": 2}
 
-    def test_auto_probe_unsupported_without_external_ffmpeg_stops(self):
-        self.lookup.return_value = None
-        self.probe.side_effect = vocals.MEDIA.MediaError("unsupported_format")
-        with self.assertRaises(vocals.MEDIA.MediaError) as caught:
+        self.probe.side_effect = probe
+        with self.assertRaises(vocals.SeparationTimeout) as caught:
             self.run_job()
-        self.assertEqual(caught.exception.code, "unsupported_format")
-        self.convert.assert_not_called()
-        self.demucs.assert_not_called()
+        self.assertEqual(caught.exception.code, "timeout")
         self.assert_clean()
 
-    def test_partial_fallback_cleans_up_and_allows_retry(self):
-        self.convert.side_effect = vocals.MEDIA.MediaError("unsupported_format")
-        for code, cls in (("decode_failed", vocals.MEDIA.MediaError), ("output_failed", vocals.MEDIA.MediaError),
-                          ("cancelled", vocals.Cancelled), ("timeout", vocals.SeparationTimeout)):
-            with self.subTest(code=code):
-                def partial(_ffmpeg, _src, dst, **_kwargs):
-                    Path(dst).write_bytes(b"partial")
-                    raise vocals.MEDIA.MediaError(code)
+    def test_final_accompaniment_probe_timeout_keeps_timeout_code(self):
+        calls = {"n": 0}
 
-                with patch.object(vocals.MEDIA, "to_wav_external", side_effect=partial) as fallback:
-                    with self.assertRaises(cls):
-                        self.run_job()
-                fallback.assert_called_once()
-                self.demucs.assert_not_called()
-                self.assert_clean()
-        self.convert.side_effect = self.fake_wav
-        self.assertTrue(self.run_job()["has_vocals"])
+        def probe(_src, **_kwargs):
+            calls["n"] += 1
+            if calls["n"] == 3:
+                raise vocals.MEDIA.MediaError("timeout", "最终校验超时")
+            return {"duration": 2.0, "sampleRate": 44_100.0, "channels": 2}
+
+        self.probe.side_effect = probe
+        with self.assertRaises(vocals.SeparationTimeout) as caught:
+            self.run_job()
+        self.assertEqual(caught.exception.code, "timeout")
+        self.assert_clean()
+
+    def test_publish_does_not_overwrite_a_newer_cache_generation(self):
+        d, _legacy, meta = vocals.paths("song")
+        written = {}
+
+        def publish_newer(cmd, **kwargs):
+            d.mkdir(parents=True, exist_ok=True)
+            newer = "deadbeefdeadbeefdeadbeef"
+            (d / f"vocals-{newer}.wav").write_bytes(b"newer")
+            meta.write_text(json.dumps({
+                "schema": 2, "cache_generation": newer,
+                "has_vocals": True, "has_accompaniment": True,
+                "files": {"vocals": f"vocals-{newer}.wav",
+                          "accompaniment": f"accompaniment-{newer}.wav"},
+                "accompaniment": {"format": "wav", "sample_rate": 44100, "channels": 2},
+            }), encoding="utf-8")
+            written["meta"] = meta.read_bytes()
+            return self.fake_demucs(cmd, **kwargs)
+
+        self.demucs.side_effect = publish_newer
+        with self.assertRaisesRegex(RuntimeError, "已被其他任务更新"):
+            self.run_job()
+        self.assertEqual(meta.read_bytes(), written["meta"])
+        self.assertEqual(sorted(p.name for p in d.iterdir()),
+                         sorted([f"vocals-{'deadbeefdeadbeefdeadbeef'}.wav", "meta.json"]))
+        self.assertEqual(list(vocals.TMP_ROOT.iterdir()), [])
+
 
     def test_replaced_source_during_demucs_is_not_published(self):
         def replace_source(cmd, **kwargs):

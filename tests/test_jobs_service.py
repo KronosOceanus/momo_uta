@@ -1,4 +1,5 @@
 """service/jobs：vocals / match / rebuild 的统一任务入口。"""
+import os
 import threading
 import time
 import unittest
@@ -87,6 +88,15 @@ class TestJobService(unittest.TestCase):
         for duration in (True, "3", -1, float("nan"), float("inf"), 10 ** 400):
             with self.subTest(duration=duration), self.assertRaises(ValueError):
                 SJ.start("rematch", "u-test", duration=duration)
+
+    def test_waveform_and_vocals_reject_invalid_media_backend_before_job(self):
+        with patch.dict(os.environ, {"MOMO_MEDIA_BACKEND": "auto"}):
+            for kind in ("waveform", "vocals"):
+                with self.subTest(kind=kind), \
+                     self.assertRaisesRegex(ValueError, "only supports native"):
+                    SJ.start(kind, "u-test", source="mix")
+        self.assertEqual(JOBS.active("waveform"), [])
+        self.assertEqual(JOBS.active("vocals"), [])
 
     def test_vocals_job_returns_committed_analysis_metadata(self):
         ticket = object()

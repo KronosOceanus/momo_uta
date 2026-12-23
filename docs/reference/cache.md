@@ -43,7 +43,7 @@ data/curated、data/lyrics、data/config.json
 |---|---|---|---|---|
 | `data/cache/lyrics/*.json` | title\|artist | `lyrics.cache` | force / re-match / 7 天负缓存 / 180 天正缓存 / 删 | 重新联网 |
 | `data/cache/annotations/*.json` | version + text + stored | `annotation_cache` | 源码变化 / 90 天 / 删 | 重新注音 |
-| `data/cache/wave/*.json` | path + source + rate + step | `waveform` | size/mtime / 参数 / 30 天 / 删 | 重新 ffmpeg |
+| `data/cache/wave/*.json` | path + source + rate + step | `waveform` | size/mtime / 参数 / 30 天 / 删 | 重新原生解码 |
 | `data/cache/library_index.json` | 文件路径 | `library_index` | size/mtime / 删 | 重新扫库 |
 | `data/cache/fingerprints.json` | 文件路径 | `fingerprint` | size/mtime / 删 | 重新算指纹 |
 | `data/vocals/<uid>/` | uid | `vocals` | 启动清理新格式孤儿 / 完整性清理 / 8GB LRU；legacy 不主动删 | 重新 demucs（很贵） |
@@ -163,7 +163,7 @@ data/vocals/<uid>/
 ## 9. 临时文件
 
 ```text
-data/tmp/vocals/<uid>-<pid>-<ms>/
+data/tmp/vocals/job-<random>/
 ```
 
 ```text

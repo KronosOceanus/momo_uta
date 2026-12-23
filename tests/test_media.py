@@ -34,14 +34,13 @@ class TestMediaFacade(unittest.TestCase):
                  patch.object(tools.sys, "frozen", True, create=True):
                 self.assertEqual(media.media_path(), str(helper.resolve()))
 
-    def test_backend_selection_defaults_to_native_and_supports_explicit_legacy(self):
+    def test_backend_selection_is_native_only(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(tools.selected_media_backend(), "native")
-        with patch.dict(os.environ, {"MOMO_MEDIA_BACKEND": "ffmpeg"}):
-            self.assertEqual(tools.selected_media_backend(), "ffmpeg")
-        with patch.dict(os.environ, {"MOMO_MEDIA_BACKEND": "invalid"}):
-            with self.assertRaises(ValueError):
-                tools.selected_media_backend()
+        for backend in ("ffmpeg", "auto", "invalid"):
+            with self.subTest(backend=backend), patch.dict(os.environ, {"MOMO_MEDIA_BACKEND": backend}):
+                with self.assertRaises(ValueError):
+                    tools.selected_media_backend()
 
     def test_stderr_json_maps_stable_error_and_sanitized_diagnostic(self):
         error = media.decode_error(
@@ -134,58 +133,6 @@ class TestMediaFacade(unittest.TestCase):
                 "/tmp/momo-media", "wav", "--input", str(src), "--output", str(dst),
                 "--rate", "44100", "--channels", "2", "--bits", "16",
             ])
-
-    def test_external_ffmpeg_conversion_uses_staging_and_atomic_publish(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            src, dst = root / "in.ogg", root / "out.wav"
-            src.write_bytes(b"source")
-            commands = []
-
-            def successful_run(command, **_kwargs):
-                commands.append(command)
-                Path(command[-1]).write_bytes(b"RIFF" + b"x" * 60)
-
-            with patch.object(media, "_run_wav", side_effect=successful_run):
-                media.to_wav_external("/outside/ffmpeg", src, dst, rate=44_100, channels=2)
-            self.assertEqual(dst.read_bytes(), b"RIFF" + b"x" * 60)
-            self.assertEqual(commands[0][0], "/outside/ffmpeg")
-            self.assertIn("-protocol_whitelist", commands[0])
-            self.assertIn("file,pipe", commands[0])
-            self.assertIn("-map", commands[0])
-            self.assertNotEqual(commands[0][-1], str(dst))
-            self.assertEqual(list(root.glob(".out.ffmpeg-*.wav")), [])
-
-            with patch.object(media, "_run_wav", side_effect=successful_run):
-                with self.assertRaises(media.MediaError) as occupied:
-                    media.to_wav_external("/outside/ffmpeg", src, dst)
-                with self.assertRaises(media.MediaError) as canceled:
-                    media.to_wav_external("/outside/ffmpeg", src, root / "cancel.wav",
-                                          cancel_requested=lambda: True)
-            self.assertEqual(occupied.exception.code, "output_failed")
-            self.assertEqual(canceled.exception.code, "cancelled")
-            self.assertFalse((root / "cancel.wav").exists())
-            self.assertEqual(list(root.glob(".*.ffmpeg-*.wav")), [])
-
-            def failed_run(command, **_kwargs):
-                Path(command[-1]).write_bytes(b"partial")
-                raise media.MediaError("decode_failed", "broken")
-
-            with patch.object(media, "_run_wav", side_effect=failed_run):
-                with self.assertRaises(media.MediaError):
-                    media.to_wav_external("/outside/ffmpeg", src, dst)
-            self.assertEqual(dst.read_bytes(), b"RIFF" + b"x" * 60)
-            self.assertEqual(list(root.glob(".out.ffmpeg-*.wav")), [])
-
-            def malformed_success(command, **_kwargs):
-                Path(command[-1]).write_bytes(b"partial")
-
-            with patch.object(media, "_run_wav", side_effect=malformed_success):
-                with self.assertRaises(media.MediaError) as malformed:
-                    media.to_wav_external("/outside/ffmpeg", src, root / "partial.wav")
-            self.assertEqual(malformed.exception.code, "decode_failed")
-            self.assertFalse((root / "partial.wav").exists())
-            self.assertEqual(list(root.glob(".partial.ffmpeg-*.wav")), [])
 
         proc = MagicMock(returncode=None)
         proc.poll.side_effect = [None, 0]

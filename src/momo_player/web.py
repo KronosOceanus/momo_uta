@@ -45,8 +45,7 @@ def page(nonce: str = "") -> str:
         hints = {
             "momo-media": "momo-media（重新安装应用，或在源码环境构建原生 helper）",
             "demucs": "Demucs（使用 full 版，或安装后设置 MOMO_DEMUCS）",
-            "ffmpeg": "FFmpeg（仅显式 ffmpeg 模式需要；可设置 MOMO_FFMPEG）",
-            "media_backend": "MOMO_MEDIA_BACKEND 无效（可选 native、auto、ffmpeg）",
+            "media_backend": "MOMO_MEDIA_BACKEND 无效（当前仅支持 native）",
         }
         tool_warning = "媒体工具配置：" + " / ".join(hints.get(name, name) for name in missing)
     tool_warning = json.dumps(tool_warning).replace("</", "<\\/")

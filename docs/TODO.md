@@ -25,6 +25,22 @@
 - 宽异常分类与收窄结果见 [大函数拆分与异常收窄实施方案](implementation/大函数拆分与异常收窄实施方案-2026-12-16.md) 与 [异常收窄审计清单](implementation/异常收窄审计清单-2026-12-16.md)。
 - 验收：核心边界有类型定义；新增字段不会靠字符串约定维持。
 
+## 只播伴奏后续
+
+### A3 `vocals.py` 拆分
+
+- 状态：⏸ 暂缓（三轮架构审计后决定后置）
+- 现状：缓存边界已通过 `_safe_uid_directory` / `cache_files` / `cache_snapshot` 收口；`vocals.py` 仍同时承担队列、缓存、模型、media、VAD。
+- 方向：先拆 `vocals_cache.py`，再拆 `vocals_model.py`；`vocals.py` 保留队列/执行/media/VAD。
+- 记录：[只播伴奏架构审计](implementation/只播伴奏架构审计-2026-12-23.md) §8.7 / §9。
+
+### 只播伴奏补充测试与发布验证
+
+- 状态：⬜ 未做
+- 补测：`no_vocals.wav` 缺失/损坏、`meta.files` 负例、HTTP/native 伴奏 404/HEAD、legacy meta、publish 第二文件替换失败、960×600 布局自动化断言。
+- 发布：重新打包当前代码并完成安装、真实 Demucs / `momo-audio`、Windows/Rosetta 手动冒烟；不要复用旧 `dist/` 包。
+- 记录：[只播伴奏架构审计](implementation/只播伴奏架构审计-2026-12-23.md) §9。
+
 ## 功能待办
 
 ### 8. 合盖唤醒后的播放时间跳变

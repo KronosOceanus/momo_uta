@@ -7,8 +7,7 @@
 
 ```text
 波形图、Demucs 输入和 vocals 输出都走原生 AVFoundation helper
-默认不需要 FFmpeg
-外部 FFmpeg 只在用户显式配置后作为格式兜底
+严格使用原生 helper；不支持 FFmpeg 回退
 ```
 
 ## 1. 默认链路
@@ -50,36 +49,13 @@ pcm 模式 stdout 只输出 PCM
 wav 输出先写临时文件，成功后原子发布
 ```
 
-## 2. 后端选择
+## 2. 后端选择（仅 native）
 
 ```text
-MOMO_MEDIA_BACKEND=native  严格原生，默认
-MOMO_MEDIA_BACKEND=auto    原生 unsupported_format 时允许外部 FFmpeg
-MOMO_MEDIA_BACKEND=ffmpeg  本地回滚 / 对照 / 测试
+MOMO_MEDIA_BACKEND=native  唯一支持值，也是默认值
 ```
 
-`auto` 的边界：
-
-```text
-只在原生明确返回 unsupported_format 时尝试
-只使用显式 MOMO_FFMPEG 指向的 bundle 外绝对路径
-只回退一次
-```
-
-以下错误不触发外部回退：
-
-```text
-decode_failed
-no_audio_track
-permission_denied
-disk_full
-audio_changed
-timeout
-cancelled
-media_missing
-```
-
-`ffmpeg` 模式保留给本地对照，不是发行默认。
+`MOMO_MEDIA_BACKEND=auto` 和 `MOMO_MEDIA_BACKEND=ffmpeg` 均为配置错误，HTTP / 服务入口会在创建波形或人声 job 前明确失败，不启动 Demucs，也不写半成品缓存；core 保留防御性检查。
 
 ## 3. 格式范围
 
@@ -112,25 +88,9 @@ DRM 内容
 `probe` 只用于诊断和预检，不能仅凭扩展名承诺支持。
 真正能否解码以原生转换结果为准。
 
-## 4. 外部 FFmpeg
+## 4. 不提供 FFmpeg 后端
 
-只接受：
-
-```text
-MOMO_FFMPEG=/absolute/path/to/ffmpeg
-```
-
-不接受：
-
-```text
-普通 PATH 自动搜索
-相对路径
-app / PyInstaller bundle 内部路径
-指向 bundle 内部的符号链接
-```
-
-外部 FFmpeg 由用户自行安装、配置和承担许可证义务。
-桃歌不分发、托管、下载或静默安装 FFmpeg。
+当前产品不读取 `MOMO_FFMPEG`，也不通过 `PATH`、相对路径或显式配置启用 FFmpeg。原生 helper 不支持的格式会返回 `unsupported_format`，用户需要转换为原生支持的格式后重试。
 
 ## 5. 人声分离与 Demucs
 
@@ -140,7 +100,7 @@ full  内置 demucs + torch
 ```
 
 两种包都不随包 FFmpeg。
-原生路径会先把输入转成标准 WAV，再交给 Demucs；`full` 的 Demucs 在标准 WAV 上不需要 ffmpeg/ffprobe。
+原生路径会先把输入转成标准 WAV，再交给 Demucs；Demucs 输入、人声输出和伴奏输出均由 `momo-media` 完成。
 
 人声任务的生命周期、取消、缓存和清理见 [人声分离任务](vocals-jobs.md)。
 
@@ -163,11 +123,11 @@ unavailable  thin / 不支持预取
 `/api/vocals/model` 同时返回 Demucs 能力字段：
 
 ```text
-available=true              Demucs 可用（可导入或已配置外部 demucs）
+available=true              Demucs 可定位（find_spec 能找到 demucs 模块，或已配置外部 demucs）
 available=false, reason=no_demucs  当前环境没有 Demucs
 ```
 
-`available` 由后端 `VOC.installed()` 判定；模型 `state` 只表示预取状态。`thin` 配置外部 demucs 时，模型 `state` 可能为 `unavailable`，但 `available` 仍为 `true`。前端能力映射另有 `unknown`：探测请求失败时保留上次有效值，无历史结果时 unknown；unknown 不禁用伴奏按钮，由缓存及真实任务决定结果。只有明确 unavailable 或歌曲 cache=pure 禁止开启；已在播伴奏仍允许关闭。
+`available` 由后端 `VOC.installed()` 做轻量能力探测，不实际 import demucs/torch；它表示“可定位”，实际执行仍可能因损坏安装或依赖缺失失败。模型 `state` 只表示预取状态。`thin` 配置外部 demucs 时，模型 `state` 可能为 `unavailable`，但 `available` 仍为 `true`。前端能力映射另有 `unknown`：探测请求失败时保留上次有效值，无历史结果时 unknown；unknown 不禁用伴奏按钮，由缓存及真实任务决定结果。只有明确 unavailable 或歌曲 cache=pure 禁止开启；已在播伴奏仍允许关闭。
 
 首次人声分离如果遇到仍在进行的预取，会等待同一个下载任务，不会重复下载；等待最多使用 `vocals.run_timeout_s` 预算，超时后本次任务失败且可重试。预取失败不会阻止窗口启动；后续 Demucs 推理成功后，模型状态会更新为 `ready`。
 
@@ -181,7 +141,7 @@ Demucs 输入 WAV 转码前做空间预检
 WAV 输出使用临时名，成功后发布
 ```
 
-在 `auto` 模式且原生 `probe` 不支持该容器时，会跳过原生时长预检，改由外部 FFmpeg 的实际转换结果验证输入。
+backend 配置错误会在创建临时任务目录前失败，避免产生半成品 cache。
 
 ## 7. 相关实现与证据
 

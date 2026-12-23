@@ -208,6 +208,29 @@ def paths(uid: str) -> tuple[Path, Path, Path]:
     return d, d / "vocals.wav", d / "meta.json"
 
 
+def _safe_uid_directory(directory: Path, *, create: bool = False) -> Path:
+    """Return a UID cache directory only when it stays directly under VOCALS."""
+    root = VOCALS.resolve()
+    # Check the lexical parent before mkdir: a malicious UID such as ``../x``
+    # must not create directories outside the cache root just to be rejected
+    # after the fact.
+    try:
+        if directory.absolute().parent != VOCALS.absolute():
+            raise RuntimeError("缓存 UID 目录必须是 VOCALS 的直接子目录")
+    except OSError as error:
+        raise RuntimeError("缓存 UID 目录无效") from error
+    if directory.is_symlink():
+        raise RuntimeError("缓存 UID 目录不能是符号链接")
+    if create:
+        directory.mkdir(parents=True, exist_ok=True)
+    if directory.is_symlink() or not directory.is_dir():
+        raise RuntimeError("缓存 UID 目录无效")
+    resolved = directory.resolve()
+    if resolved.parent != root:
+        raise RuntimeError("缓存 UID 目录越界")
+    return resolved
+
+
 def _generation_name(value: object) -> bool:
     return (isinstance(value, str) and 16 <= len(value) <= 64
             and all(c in "0123456789abcdef" for c in value))
@@ -234,14 +257,8 @@ def cache_files(uid: str, metadata: dict | None = None) -> dict | None:
         return None
     if metadata.get("accompaniment") != {"format": "wav", "sample_rate": 44100, "channels": 2}:
         return None
-    raw_directory = VOCALS / str(uid)
     try:
-        if raw_directory.is_symlink():
-            return None
-        root = VOCALS.resolve()
-        directory = raw_directory.resolve()
-        if directory.parent != root:
-            return None
+        directory = _safe_uid_directory(VOCALS / str(uid))
     except (OSError, RuntimeError):
         return None
     out = {}
@@ -259,15 +276,21 @@ def cache_files(uid: str, metadata: dict | None = None) -> dict | None:
     return out
 
 
+def cache_snapshot(uid: str) -> tuple[str, dict | None, dict | None]:
+    """Single derivation of cache validity, metadata and validated files."""
+    uid = str(uid)
+    cached = meta(uid)
+    if cached is None:
+        return ("invalid", None, None) if _meta_marker(uid) else ("none", None, None)
+    files = cache_files(uid, cached)
+    if files is None:
+        return "invalid", cached, None
+    return ("pure" if not files else "ready"), cached, files
+
+
 def cache_state(uid: str) -> str:
     """Return none, ready, pure or invalid for the cache currently on disk."""
-    cached = meta(str(uid))
-    if cached is None:
-        return "none"
-    files = cache_files(str(uid), cached)
-    if files is None:
-        return "invalid"
-    return "pure" if not files else "ready"
+    return cache_snapshot(str(uid))[0]
 
 
 def _touch(uid: str, m: dict) -> None:
@@ -291,6 +314,15 @@ def meta(uid: str) -> dict | None:
     return out if isinstance(out, dict) else None
 
 
+def _meta_marker(uid: str) -> bool:
+    """Whether a meta file exists even if it cannot be parsed as an object."""
+    try:
+        marker = paths(uid)[2]
+        return marker.exists() or marker.is_symlink()
+    except OSError:
+        return False
+
+
 def _snapshot(ticket: Ticket, uid: str, *, include_ticket: bool = False) -> dict:
     with _lock:
         st = dict(ticket._state)
@@ -308,10 +340,10 @@ def status(uid: str, ticket: Ticket | None = None) -> dict:
             return _snapshot(ticket, uid)
         if current and current._state["state"] in _ACTIVE:
             return _snapshot(current, uid)
-        cached = meta(uid)
-        if cached is not None and cache_files(uid, cached) is not None:
+        cache_status, cached, _files = cache_snapshot(uid)
+        if cache_status in {"ready", "pure"}:
             return {"state": "done", **cached, "uid": uid}
-        if cached is not None:
+        if cache_status == "invalid":
             return {"state": "none", "cache_state": "invalid", "uid": uid}
         return (_snapshot(current, uid) if current else {"state": "none", "uid": uid})
 
@@ -330,8 +362,8 @@ def ensure(uid: str, audio: str, *, begin_commit=None) -> dict:
         current = _states.get(uid)
         if current and current._state["state"] in _ACTIVE:
             return _snapshot(current, uid, include_ticket=current._state["state"] != "canceling")
-        cached = meta(uid)
-        if cached is not None and cache_files(uid, cached) is not None:
+        cache_status, cached, _files = cache_snapshot(uid)
+        if cache_status in {"ready", "pure"}:
             _touch(uid, cached)
             return {"state": "done", **cached, "uid": uid}
         ticket = Ticket(uid, begin_commit=begin_commit)
@@ -474,12 +506,8 @@ def _run() -> None:
 
 
 def installed() -> bool:
-    try:
-        import importlib
-        importlib.import_module("demucs")
-        return True
-    except (ImportError, OSError):
-        return bool(TOOLS.find_tool("demucs", "MOMO_DEMUCS"))
+    """Lightweight availability check; importing demucs would load torch."""
+    return TOOLS.demucs_available()
 
 
 def _demucs_cmd() -> list[str]:
@@ -540,6 +568,9 @@ def _input_version(audio: str) -> tuple[int, ...]:
 
 def _publish(directory: Path, meta_path: Path, staged: dict, metadata: dict) -> None:
     """Publish immutable generation files, then atomically switch meta.json."""
+    directory = _safe_uid_directory(directory)
+    if meta_path.resolve().parent != directory:
+        raise RuntimeError("缓存 meta 路径越界")
     generation = metadata["cache_generation"]
     destinations = {
         "vocals": directory / f"vocals-{generation}.wav",
@@ -562,6 +593,14 @@ def _publish(directory: Path, meta_path: Path, staged: dict, metadata: dict) -> 
 
 
 def _separate(uid: str, audio: str, *, ticket: Ticket | None = None) -> dict:
+    # Reject obsolete backend configuration before any side effect (cache dir,
+    # tmp workspace, model/input probes).
+    try:
+        backend = TOOLS.selected_media_backend()
+    except ValueError as error:
+        raise RuntimeError("人声分离仅支持 native media backend") from error
+    if backend != "native":
+        raise RuntimeError("人声分离仅支持 native media backend")
     if not installed():
         raise RuntimeError("未安装 demucs（pip install demucs）")
     try:
@@ -578,35 +617,23 @@ def _separate(uid: str, audio: str, *, ticket: Ticket | None = None) -> dict:
             raise AudioChanged("音频文件已变更")
 
     d, _legacy_wav, meta_path = paths(uid)
+    # Validate / create the UID directory before reading meta or creating tmp.
+    _safe_uid_directory(d, create=True)
+    base_meta = meta(uid)
+    base_generation = (base_meta.get("cache_generation")
+                       if isinstance(base_meta, dict) and base_meta.get("schema") == 2
+                       else None)
     TMP_ROOT.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="job-", dir=TMP_ROOT))
     try:
-        d.mkdir(parents=True, exist_ok=True)
-        backend = TOOLS.selected_media_backend()
-        native_backend = backend in {"native", "auto"}
         timeout = float(VC["run_timeout_s"])
 
         def canceled():
             return _is_canceled(uid, ticket)
 
-        def convert(native, external, src, dst, *, timeout_message, **kwargs):
+        def convert(native, src, dst, *, timeout_message, **kwargs):
             try:
-                try:
-                    native(src, dst, timeout=timeout, cancel_requested=canceled, **kwargs)
-                except MEDIA.MediaError as error:
-                    if canceled() or backend != "auto" or error.code != "unsupported_format":
-                        raise
-                    ffmpeg = TOOLS.external_ffmpeg()
-                    if not ffmpeg:
-                        raise MEDIA.MediaError(
-                            "unsupported_format",
-                            "该格式不受原生解码支持；请配置 bundle 外的 MOMO_FFMPEG 后重试",
-                            error.diagnostic,
-                        ) from error
-                    if canceled():
-                        raise Cancelled() from error
-                    require_current()
-                    external(ffmpeg, src, dst, timeout=timeout, cancel_requested=canceled, **kwargs)
+                native(src, dst, timeout=timeout, cancel_requested=canceled, **kwargs)
             except MEDIA.MediaError as error:
                 if error.code == "cancelled" or canceled():
                     raise Cancelled() from error
@@ -615,52 +642,33 @@ def _separate(uid: str, audio: str, *, ticket: Ticket | None = None) -> dict:
                 raise
 
         demucs_input = audio
-        if native_backend:
-            staged_input = tmp / "input.wav"
-            input_timeout_message = "人声分离输入转码超时"
-            try:
-                info = MEDIA.probe(audio, timeout=min(20.0, timeout), cancel_requested=canceled)
-            except MEDIA.MediaError as error:
-                if error.code == "cancelled" or canceled():
-                    raise Cancelled() from error
-                if error.code == "timeout":
-                    raise SeparationTimeout(input_timeout_message) from error
-                # `probe` is native-only. In auto mode, an unsupported native
-                # container may still be readable by the explicitly configured
-                # external FFmpeg. Skip the native duration preflight in that
-                # case; the conversion below will validate the actual file.
-                if (error.code == "unsupported_format" and backend == "auto"
-                        and TOOLS.external_ffmpeg()):
-                    info = None
-                else:
-                    raise
-            if canceled():
-                raise Cancelled()
-            require_current()
-            if info is not None:
-                required = MEDIA.estimate_demucs_space(info["duration"])
-                if shutil.disk_usage(tmp).free < required:
-                    raise MEDIA.MediaError(
-                        "insufficient_space",
-                        f"人声分离空间不足（需要约 {required // (1024 * 1024)} MiB）",
-                    )
-            convert(MEDIA.to_wav, MEDIA.to_wav_external, audio, staged_input,
-                    timeout_message=input_timeout_message, rate=44_100, channels=2)
-            if canceled():
-                raise Cancelled()
-            if not staged_input.is_file():
-                raise MEDIA.MediaError("output_failed", "媒体转码未生成标准输入 WAV")
-            demucs_input = str(staged_input)
+        staged_input = tmp / "input.wav"
+        input_timeout_message = "人声分离输入转码超时"
+        info = MEDIA.probe(audio, timeout=min(20.0, timeout), cancel_requested=canceled)
+        if canceled():
+            raise Cancelled()
+        require_current()
+        required = MEDIA.estimate_demucs_space(info["duration"])
+        if shutil.disk_usage(tmp).free < required:
+            raise MEDIA.MediaError(
+                "insufficient_space",
+                f"人声分离空间不足（需要约 {required // (1024 * 1024)} MiB）",
+            )
+        convert(MEDIA.to_wav, audio, staged_input,
+                timeout_message=input_timeout_message, rate=44_100, channels=2)
+        if canceled():
+            raise Cancelled()
+        if not staged_input.is_file():
+            raise MEDIA.MediaError("output_failed", "媒体转码未生成标准输入 WAV")
+        demucs_input = str(staged_input)
 
         require_current()
         wait_model_prefetch(cancel_requested=canceled)
         cmd = _demucs_cmd() + ["--two-stems=vocals",
                                 "-n", MODEL, "-o", str(tmp), demucs_input]
         env = dict(os.environ)
-        if native_backend:
-            # Demucs/FFmpeg creates large f32le intermediates via tempfile; keep
-            # them on the same volume whose free space was checked above.
-            env["TMPDIR"] = str(tmp)
+        # Demucs creates large intermediates; keep them on the checked volume.
+        env["TMPDIR"] = str(tmp)
         env.setdefault("HF_ENDPOINT", VC["hf_endpoint"])   # 国内直连 HF 会卡住
         r = _run_process(cmd, env=env, timeout=float(VC["run_timeout_s"]),
                          timeout_message="人声分离执行超时", uid=uid, ticket=ticket)
@@ -680,24 +688,11 @@ def _separate(uid: str, audio: str, *, ticket: Ticket | None = None) -> dict:
         if _is_canceled(uid, ticket):
             raise Cancelled()
         staged_wav = tmp / "vocals-16k.wav"
-        if native_backend:
-            try:
-                convert(MEDIA.to_mono_16k, MEDIA.to_mono_16k_external, src, staged_wav,
-                        timeout_message="人声分离转码超时")
-            except MEDIA.MediaError as error:
-                raise RuntimeError(f"媒体转码失败 [{error.code}]: {error}") from error
-        else:
-            ffmpeg = TOOLS.find_tool("ffmpeg", "MOMO_FFMPEG")
-            if not ffmpeg:
-                raise RuntimeError("未找到 ffmpeg，请安装或设置 MOMO_FFMPEG")
-            r = _run_process([ffmpeg, "-y", "-v", "quiet", "-i", str(src),
-                              "-ac", "1", "-ar", str(SAMPLE_RATE), str(staged_wav)],
-                             timeout=float(VC["run_timeout_s"]),
-                             timeout_message="人声分离转码超时", uid=uid, ticket=ticket)
-            if _is_canceled(uid, ticket):
-                raise Cancelled()
-            if r.returncode != 0 or not staged_wav.is_file():
-                raise RuntimeError("转 16k 单声道失败")
+        try:
+            convert(MEDIA.to_mono_16k, src, staged_wav,
+                    timeout_message="人声分离转码超时")
+        except MEDIA.MediaError as error:
+            raise RuntimeError(f"媒体转码失败 [{error.code}]: {error}") from error
 
         if not staged_wav.is_file():
             raise RuntimeError("转 16k 单声道失败")
@@ -712,28 +707,17 @@ def _separate(uid: str, audio: str, *, ticket: Ticket | None = None) -> dict:
         except MEDIA.MediaError as error:
             if error.code == "cancelled" or canceled():
                 raise Cancelled() from error
+            if error.code == "timeout":
+                raise SeparationTimeout("伴奏 probe 超时") from error
             raise RuntimeError(f"伴奏 probe 失败 [{error.code}]: {error}") from error
         staged_accompaniment = tmp / "accompaniment-44k-stereo.wav"
         if (int(accompaniment_info["sampleRate"]) == 44_100
                 and accompaniment_info["channels"] == 2):
             shutil.copyfile(accompaniment_src, staged_accompaniment)
-        elif native_backend:
-            try:
-                convert(MEDIA.to_wav, MEDIA.to_wav_external,
-                        accompaniment_src, staged_accompaniment,
-                        timeout_message="伴奏转码超时", rate=44_100, channels=2)
-            except MEDIA.MediaError as error:
-                if error.code == "cancelled" or canceled():
-                    raise Cancelled() from error
-                raise RuntimeError(f"伴奏转码失败 [{error.code}]: {error}") from error
         else:
-            ffmpeg = TOOLS.find_tool("ffmpeg", "MOMO_FFMPEG")
-            if not ffmpeg:
-                raise RuntimeError("未找到 ffmpeg，无法生成 44.1kHz 立体声伴奏")
             try:
-                MEDIA.to_wav_external(ffmpeg, accompaniment_src, staged_accompaniment,
-                                      rate=44_100, channels=2, timeout=timeout,
-                                      cancel_requested=canceled)
+                convert(MEDIA.to_wav, accompaniment_src, staged_accompaniment,
+                        timeout_message="伴奏转码超时", rate=44_100, channels=2)
             except MEDIA.MediaError as error:
                 if error.code == "cancelled" or canceled():
                     raise Cancelled() from error
@@ -746,6 +730,8 @@ def _separate(uid: str, audio: str, *, ticket: Ticket | None = None) -> dict:
         except MEDIA.MediaError as error:
             if error.code == "cancelled" or canceled():
                 raise Cancelled() from error
+            if error.code == "timeout":
+                raise SeparationTimeout("伴奏格式校验超时") from error
             raise RuntimeError(f"伴奏格式校验失败 [{error.code}]: {error}") from error
         if (int(final_info["sampleRate"]) != 44_100 or final_info["channels"] != 2):
             raise RuntimeError("伴奏格式校验失败：需要 44.1kHz 立体声 WAV")
@@ -781,6 +767,13 @@ def _separate(uid: str, audio: str, *, ticket: Ticket | None = None) -> dict:
             if ticket and ticket._cancel.is_set():
                 raise Cancelled()
             require_current()
+            current_meta = meta(uid)
+            current_generation = (current_meta.get("cache_generation")
+                                  if isinstance(current_meta, dict)
+                                  and current_meta.get("schema") == 2
+                                  else None)
+            if current_generation != base_generation:
+                raise RuntimeError("人声缓存已被其他任务更新，放弃本次发布")
             _publish(d, meta_path,
                      {"vocals": staged_wav, "accompaniment": staged_accompaniment}, m)
             if ticket:
@@ -804,15 +797,19 @@ def cleanup(protected=None, max_bytes=None) -> dict:
         active = any(t._state["state"] in _ACTIVE for t in _states.values())
         active_uids = {u for u, t in _states.items()
                        if t._state["state"] in _ACTIVE}
-        if TMP_ROOT.is_dir() and not active:
+        if TMP_ROOT.is_dir() and not TMP_ROOT.is_symlink() and not active:
             for p in TMP_ROOT.iterdir():
-                if p.is_dir():
+                if p.is_dir() and not p.is_symlink():
                     shutil.rmtree(p, ignore_errors=True)
 
         rows: list[tuple[int, int, str, Path, bool]] = []
         if VOCALS.is_dir():
             for d in list(VOCALS.iterdir()):
-                if not d.is_dir() or d.name in active_uids:
+                if d.name in active_uids:
+                    continue
+                try:
+                    d = _safe_uid_directory(d)
+                except RuntimeError:
                     continue
                 mp = d / "meta.json"
                 if not mp.is_file():

@@ -198,6 +198,50 @@ test('successful separation completion automatically switches to accompaniment',
   assert.equal(el('accompaniment').textContent,'伴奏：开');
 });
 
+test('background pure completion clears pending accompaniment intent and disables the button',async()=>{
+  const {player,el}=await makePlayer(true);
+  let info=state('none','unknown',true);
+  player.setAccompanimentPort({getState:()=>info,
+    request:()=>({state:'queued',jobId:'job-1'})});
+  player.commitAudio();
+  assert.equal(player.toggleAccompaniment(),true);
+  assert.equal(el('accompaniment').textContent,'伴奏：开');
+  info=state('pure','available',true);
+  player.onAccompanimentStateChanged('b'); // another UID must not affect A
+  assert.equal(el('accompaniment').textContent,'伴奏：开');
+  player.onAccompanimentStateChanged('a');
+  assert.equal(el('accompaniment').textContent,'伴奏：不可用');
+  assert.equal(el('accompaniment').disabled,true);
+  assert.equal(player.toggleAccompaniment(),false);
+});
+
+test('same-song reload invalidates an in-flight switch and reapplies intent, transforms and loop',async()=>{
+  const {player,audio,transforms,loopCommands}=await makePlayer(true);
+  player.setAccompanimentPort({getState:()=>state('ready')});
+  player.commitAudio();
+  await player.applySpeed(0.8);
+  await player.applyKey(-2);
+  await player.toggleLineLoop();
+  transforms.length=0;
+  loopCommands.length=0;
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  let loads=0;
+  audio.preload=()=>loads++===0?pending:Promise.resolve();
+  const switching=player.toggleAccompaniment();
+  player.loadSource(player.playingItem());
+  assert.equal(audio.src,'/audio/a?source=accompaniment');
+  release();
+  assert.equal(await switching,false);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(audio.src,'/audio/a?source=accompaniment');
+  assert.equal(player.rate(),0.8);
+  assert.equal(player.key(),-2);
+  assert.equal(player.loopEnabled(),true);
+  assert.deepEqual(transforms,[[0.8,-2]]);
+  assert.deepEqual(loopCommands,[['/audio/a?source=accompaniment',5,40,5]]);
+});
+
 for(const action of ['close','change song']){
   test(`stale cache preflight after ${action} cannot start a task or switch source`,async()=>{
     const {player,audio,browseOther,messages}=await makePlayer(true);
@@ -251,7 +295,9 @@ test('a failed state restore keeps the confirmed final source reflected by the b
 
 test('unconfirmed rollback stops playback, reports both failures and permits reloading',async()=>{
   const {player,audio,el,logs,messages}=await makePlayer(true);
-  player.setAccompanimentPort({getState:()=>state('ready')});
+  const refreshed=[];
+  player.setAccompanimentPort({getState:()=>state('ready'),
+    refreshState:(uid,opts)=>{refreshed.push([uid,opts]);return Promise.resolve();}});
   player.commitAudio();
   await player.toggleAccompaniment();
   let loads=0,pauses=0;
@@ -266,9 +312,23 @@ test('unconfirmed rollback stops playback, reports both failures and permits rel
   assert.equal(logs[0][3].rollbackError,'fail 2');
   assert.equal(messages.length,1);
   assert.match(messages[0],/音源未知且已暂停/);
+  assert.equal(refreshed.length,1);
+  assert.equal(refreshed[0][0],'a');
+  assert.equal(refreshed[0][1].force,true);
   audio.preload=async()=>{};
   player.commitAudio();
   assert.equal(audio.src,'/audio/a');
+});
+
+test('pause failure is reported as not paused instead of claiming a safe stop',async()=>{
+  const {player,audio,messages}=await makePlayer(true);
+  player.setAccompanimentPort({getState:()=>state('ready')});
+  player.commitAudio();
+  await player.toggleAccompaniment();
+  audio.preload=async()=>{throw new Error('rollback load failed');};
+  audio.pause=async()=>{throw new Error('pause failed');};
+  assert.equal(await player.toggleAccompaniment(),false);
+  assert.match(messages[0],/音源未知且未能暂停，请手动停止后重新播放/);
 });
 
 test('failed rollback preload after target load clears source and turns accompaniment off',async()=>{

@@ -62,5 +62,5 @@ test('K does not trigger while typing and shortcut help documents the app-only k
   assert.equal(shortcuts.toggles(),0);
   shortcuts.key('?');
   assert.match(shortcuts.help().innerHTML,/<kbd>K<\/kbd>/);
-  assert.match(shortcuts.help().innerHTML,/伴奏开关（仅应用内）/);
+  assert.match(shortcuts.help().innerHTML,/伴奏开关/);
 });

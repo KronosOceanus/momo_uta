@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const {loadModule} = require('./helpers/frontend.cjs');
 
 async function fixture({result, refreshed, current='u1', mode='normal', duringWait, autoStart=true,
-  modelResponses, reportClientError, refreshError, activeJobs=[], terminalState='done'}={}) {
+  modelResponses, reportClientError, refreshError, refreshSong, activeJobs=[], terminalState='done'}={}) {
   const classes=new Set();
   const chip={hidden:true,textContent:'',classList:{
     toggle(name, force){ const on=force===undefined? !classes.has(name):!!force; if(on) classes.add(name); else classes.delete(name); },
@@ -38,8 +38,8 @@ async function fixture({result, refreshed, current='u1', mode='normal', duringWa
       onState(job);
       return job;
     },
-     refreshSong:uid=>{calls.push(['refreshSong',uid]);
-       return refreshError ? Promise.reject(refreshError) : Promise.resolve(refreshed);},
+     refreshSong:refreshSong || (uid=>{calls.push(['refreshSong',uid]);
+       return refreshError ? Promise.reject(refreshError) : Promise.resolve(refreshed);}),
      loadWave:force=>calls.push(['loadWave',force]), done:()=>{}, reportClientError,
   });
   return {service, chip, modelchip, cancelAll, calls, setCurrent:value=>{current=value;}};
@@ -72,6 +72,17 @@ test('completion for a song no longer viewed does not overwrite the visible song
   assert.equal(f.service.vocals.hasAudio('u1'),true);
 });
 
+test('background playing UID completion emits owner state refresh without changing viewed badge',async()=>{
+  const refreshed={uid:'u1',vocals:{state:'done',has_vocals:false}};
+  const f=await fixture({current:'u2',result:refreshed.vocals,refreshed});
+  const changes=[];
+  f.service.setPlaybackHooks({playingUid:()=> 'u1', stateChanged:uid=>changes.push(uid)});
+  await f.service.startVocals('u1');
+  assert.ok(changes.includes('u1'));
+  assert.equal(f.chip.hidden,true);
+  assert.equal(f.service.accompanimentState('u1').cache,'pure');
+});
+
 test('viewing B keeps A cache status addressable by A UID',async()=>{
   const f=await fixture({});
   f.service.vocals.showSong({uid:'A',vocals:{state:'done',has_vocals:true}});
@@ -79,6 +90,37 @@ test('viewing B keeps A cache status addressable by A UID',async()=>{
   f.service.vocals.showSong({uid:'B',vocals:{state:'none'}});
   assert.equal(f.service.accompanimentState('A').cache,'ready');
   assert.equal(f.service.accompanimentState('B').cache,'none');
+});
+
+test('showSong preserves terminal job state for failed and canceled songs',async()=>{
+  const f=await fixture({});
+  f.service.vocals.showSong({uid:'u9',vocals:{state:'failed'}});
+  assert.equal(f.service.accompanimentState('u9').job,'failed');
+  f.service.vocals.showSong({uid:'u9',vocals:{state:'canceled'}});
+  assert.equal(f.service.accompanimentState('u9').job,'canceled');
+});
+
+test('forced accompaniment refresh re-probes a previously known stale cache',async()=>{
+  const refreshed={uid:'u1',vocals:{state:'done',has_vocals:true}};
+  const f=await fixture({refreshed});
+  f.service.vocals.showSong({uid:'u1',vocals:{state:'done',has_vocals:false}});
+  assert.equal(f.service.accompanimentState('u1').cache,'pure');
+  const info=await f.service.refreshAccompanimentState('u1',{force:true});
+  assert.equal(info.cache,'ready');
+  assert.equal(info.known,true);
+});
+
+test('late refresh response cannot overwrite a newer forced refresh result',async()=>{
+  const pending=[];
+  const f=await fixture({refreshSong:uid=>new Promise(resolve=>pending.push([uid,resolve]))});
+  f.service.vocals.showSong({uid:'u1',vocals:{state:'done',has_vocals:false}});
+  const older=f.service.refreshAccompanimentState('u1',{force:true});
+  const newer=f.service.refreshAccompanimentState('u1',{force:true});
+  pending[1][1]({uid:'u1',vocals:{state:'done',has_vocals:true}});
+  await newer;
+  pending[0][1]({uid:'u1',vocals:{state:'done',has_vocals:false}});
+  await older;
+  assert.equal(f.service.accompanimentState('u1').cache,'ready');
 });
 
 test('unknown playing-song status is refreshed by its UID before separation',async()=>{

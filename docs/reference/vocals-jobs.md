@@ -140,7 +140,7 @@ worker:
   → 状态 running
   → demucs --two-stems=vocals
   → 保留 vocals.wav 与 no_vocals.wav
-  → ffmpeg 转 16k 单声道
+  → momo-media 转 16k 单声道
   → probe no_vocals：可解码 / 44.1kHz / 2 声道；不满足则转换并复验
   → 存为 44.1kHz 立体声伴奏；失败则不发布
   → analyze()
@@ -159,7 +159,7 @@ worker:
   seek / loop end 在播放时按实际时长 clamp。
 ```
 
-## 7. demucs / ffmpeg 子进程
+## 7. demucs 子进程与 native media helper
 
 ```text
 POSIX:
@@ -185,7 +185,7 @@ queue_timeout_s
   排队阶段超时：worker 真正取到任务时检查
 
 run_timeout_s
-  单次 demucs / ffmpeg 子进程超时
+  单次 demucs / 原生媒体子进程超时
 ```
 
 ```text
@@ -298,7 +298,7 @@ has_vocals = ratio >= ratio_min
 data/vocals/<uid>/vocals-<cache_generation>.wav         16kHz 单声道
 data/vocals/<uid>/accompaniment-<cache_generation>.wav  44.1kHz 立体声 WAV
 data/vocals/<uid>/meta.json                       新格式 schema=2，唯一提交点
-data/tmp/vocals/<uid>-<pid>-<ms>/
+data/tmp/vocals/job-<random>/
 ```
 
 ```text
@@ -367,6 +367,9 @@ cleanup(protected, max_bytes)
   不能只取 active_uids 快照后释放锁再删
   优先在启动清理完成后再开放任务入口
 旧格式 legacy 缓存：不视为有效版本，不主动删除，但计入容量，可被 LRU / 手动清理
+损坏缓存：
+  缺失/无法解析/非对象 meta 的目录由启动清理删除（即使 uid 在 protected 中），
+  下次按需重建；运行期未清理前 cache_state=invalid，启动 cleanup 后为 none
 新发布失败/取消留下的临时文件与未提交 cache_generation 可清理
 超过 max_bytes(默认 8GB) 按 last_used 淘汰
 淘汰时先清未 protected，再清 protected
@@ -466,7 +469,7 @@ Demucs 可用性由后端 /api/vocals/model 的 available / reason 提供，前�
 3. 没有实时进度条，只有 state/stage。
 4. 队列超时在出队时检查，不是排队计时器。
 5. cleanup 对非 protected 缓存较激进；新格式孤儿 cache_generation 在启动清理时回收，legacy 保留至 LRU / 手动清理。
-6. 依赖 demucs / ffmpeg 外部环境。
+6. 依赖 Demucs 和 native `momo-media` helper。
 7. 伴奏缓存使用 44.1k 立体声 WAV，磁盘占用显著高于旧的人声缓存。
 8. 旧格式缓存不兼容，需要在触发时重新分离。
 9. `canceling` 中点击最多自动重试一次，不无限重试。

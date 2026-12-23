@@ -5,7 +5,7 @@
 <h1 align="center">桃歌 · momo uta</h1>
 
 <p align="center">
-  <strong>v1.6.22</strong>
+  <strong>v1.6.30</strong>
   <br>
 
   日语歌练习神器
@@ -16,7 +16,7 @@
   <br>
   速度调节 / 升降 key · LRC 歌词编辑 / 对轴
   <br>
-  波形图 · 人声分离
+  波形图 · 人声分离 · 只播伴奏
   <br>
   macOS 12+ · Apple Silicon / Intel · Windows 10/11 x64 · 完全本地运行
 </p>
@@ -45,7 +45,7 @@
 - 关闭窗口后继续播放
 - 播放和查看分离：播放 A 时查看 B，不打断 A
 - 切换查看歌曲时从顶部开始，返回播放歌曲时跟随当前行
-- 逐句高亮、波形图、快捷键
+- 逐句高亮、波形图、快捷键、只播伴奏（K）
 
 ### 歌词与注音
 
@@ -87,19 +87,16 @@
 
 ### 人声分离与媒体格式
 
-- 进入 LRC 编辑模式时按需启动人声分离；任务串行执行，结果缓存
+- 进入 LRC 编辑模式或点击伴奏按钮时按需启动人声分离；任务串行执行，人声与伴奏结果缓存，上限 8GB
+- 只播伴奏：按钮或 `K` 切换原曲/伴奏，切歌自动回到原曲，切源时保持当前速度和升降 key
 - `thin` 与 `full` 都使用 macOS 原生媒体解码，不捆绑 FFmpeg；`full` 额外包含 Demucs / PyTorch
 - 人声分离需要 Demucs：`full` 提供应用内组件；`thin` 需用户自行安装并配置 Demucs
-- 对原生解码明确判定为 `unsupported_format` 的文件，可选配置外部 FFmpeg；不会自动搜索、下载或安装 FFmpeg
-- 其他解码错误（如损坏文件、无音轨、超时或权限错误）不会触发 FFmpeg 回退
+- 媒体后端彻底 native-only；`MOMO_MEDIA_BACKEND` 只接受 `native`
+- 原生不支持的格式返回 `unsupported_format`，不会启动 FFmpeg 回退
 
-## 媒体工具（可选）
+## 媒体工具
 
-默认媒体后端为原生 `momo-media`。通常播放、波形和人声分离输入转换不需要安装 FFmpeg。
-
-如需处理原生解码明确不支持的格式，可先自行安装 FFmpeg，并将 `MOMO_FFMPEG` 设置为 bundle 外 FFmpeg 可执行文件的**绝对路径**（例如 `/opt/homebrew/bin/ffmpeg`）。只有显式选择 `MOMO_MEDIA_BACKEND=auto` 时，程序才会在原生返回 `unsupported_format` 后尝试该可执行文件；绝对路径无效、指向 app/bundle 内部或其他错误均不会回退。桃歌不分发、托管、下载或静默安装 FFmpeg。
-
-本地回滚 / 对照测试可显式设置 `MOMO_MEDIA_BACKEND=ffmpeg`，此模式使用本机可找到的 FFmpeg。它不是默认，也不代表随包提供 FFmpeg。`MOMO_MEDIA_BACKEND=native` 可强制严格原生解码。
+媒体后端固定为原生 `momo-media`。`MOMO_MEDIA_BACKEND=native` 可显式确认配置；`auto`、`ffmpeg` 和 `MOMO_FFMPEG` 均不受支持，配置错误会在工作流开始前返回。
 
 ## 本地开发
 
@@ -110,7 +107,7 @@
 make app
 ```
 
-`make app` 不会自动构建原生 helper；若已有其他位置的 helper，也可用 `MOMO_MEDIA=/absolute/path/to/momo-media make app` 显式指定。未构建或未指定 helper 时，严格原生默认会报告媒体组件缺失，不会自动转用 FFmpeg。
+`make app` 不会自动构建原生 helper；若已有其他位置的 helper，也可用 `MOMO_MEDIA=/absolute/path/to/momo-media make app` 显式指定。未构建或未指定 helper 时会报告媒体组件缺失，不会自动转用其他解码器。
 
 ## 安装包
 
@@ -131,7 +128,7 @@ docs/reference/cache.md          缓存与持久化
 docs/reference/lyrics-matching.md 歌词匹配
 docs/reference/lrc-editor.md     LRC 编辑器
 docs/reference/audio.md          音频引擎
-docs/reference/media.md          原生媒体、格式与 FFmpeg 边界
+docs/reference/media.md          native-only 原生媒体、格式与错误边界
 docs/reference/vocals-jobs.md    人声与 job
 docs/reference/library.md        曲库、歌单、导入
 docs/reference/packaging.md      打包与自动发布

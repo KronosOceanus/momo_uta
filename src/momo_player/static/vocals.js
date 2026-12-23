@@ -16,6 +16,7 @@ const state = {
   signature: null,
   runners: new Map(),
   accompanimentListeners: new Map(),
+  refreshSeqs: new Map(),
   playbackHooks: null,
 };
 let mounted = false;
@@ -32,9 +33,15 @@ function cacheFor(status){
   return 'none';
 }
 const JOB_STATES=new Set(['queued','running','canceling','done','failed','canceled']);
-function setSongStatus(uid,status,{paint=true,known,job}={}){
+function bumpRefreshSeq(uid){
+  const next=(state.refreshSeqs.get(uid)||0)+1;
+  state.refreshSeqs.set(uid,next);
+  return next;
+}
+function setSongStatus(uid,status,{paint=true,known,job,refresh=false}={}){
   uid=String(uid);
   status=status||{state:'none'};
+  if(!refresh) bumpRefreshSeq(uid);
   const prev=state.songStatuses.get(uid);
   const terminal=JOB_STATES.has(status.state);
   const record={status, cache:cacheFor(status),
@@ -46,11 +53,16 @@ function setSongStatus(uid,status,{paint=true,known,job}={}){
     state.uid=uid;
     if(paint) paintVStatus();
   }
+  emitAccompanimentStateChanged(uid);
   return record;
+}
+function emitAccompanimentStateChanged(uid){
+  state.playbackHooks?.stateChanged?.(uid == null ? null : String(uid));
 }
 function showSong(song){
   const status=song.vocals||{state:'none'};
-  setSongStatus(song.uid,status,{paint:false,known:true,job:status.state==='done'?'done':'none'});
+  const job=['done','failed','canceled'].includes(status.state)?status.state:'none';
+  setSongStatus(song.uid,status,{paint:false,known:true,job});
   state.status = status;
   state.uid = String(song.uid);
   paintVStatus();
@@ -66,16 +78,19 @@ function accompanimentState(uid){
   const capability=state.model||{state:'unknown',reason:null,modelState:'idle'};
   return {cache:record?.cache||'none', known:!!record?.known, job:job?.state||record?.job||'none', capability:{...capability}};
 }
-async function refreshAccompanimentState(uid){
+async function refreshAccompanimentState(uid, {force=false}={}){
   uid=String(uid);
-  if(state.songStatuses.get(uid)?.known) return accompanimentState(uid);
+  if(!force && state.songStatuses.get(uid)?.known) return accompanimentState(uid);
+  const seq=bumpRefreshSeq(uid);
   if(typeof refreshSong==='function'){
     try{
       const song=await refreshSong(uid);
+      if(state.refreshSeqs.get(uid)!==seq) return accompanimentState(uid);
       if(song && String(song.uid)===uid){
-        setSongStatus(uid,song.vocals||{state:'none'},{known:true});
+        setSongStatus(uid,song.vocals||{state:'none'},{known:true,refresh:true});
       }
     }catch(error){
+      if(state.refreshSeqs.get(uid)!==seq) return accompanimentState(uid);
       reportClientError?.('vocals_cache_probe',error.message||String(error),'',{uid});
       throw error;
     }
@@ -93,7 +108,7 @@ function notifyAccompaniment(uid, outcome, terminal=true){
 function setPlaybackHooks(hooks){
   state.playbackHooks=hooks||null;
   const uid=state.playbackHooks?.playingUid?.() ?? state.uid ?? '';
-  state.playbackHooks?.stateChanged?.(accompanimentState(uid));
+  emitAccompanimentStateChanged(uid || null);
 }
 function isViewedSong(uid){
   const song=viewedSong();
@@ -209,7 +224,7 @@ function pollModelStatus(){
     state.modelPollFailures=0;
     state.model=normalizeCapability(st);
     paintModelStatus();
-    state.playbackHooks?.stateChanged?.();
+    emitAccompanimentStateChanged(state.playbackHooks?.playingUid?.() ?? null);
     if(st && (state.model.modelState==='checking' || state.model.modelState==='downloading')){
       state.modelTimer=setTimeout(pollModelStatus, 1000);
     }
@@ -217,7 +232,7 @@ function pollModelStatus(){
     state.modelPollFailures += 1;
     reportClientError?.('vocals_model_probe',error.message||String(error),'',{});
     if(!state.model) state.model={state:'unknown',reason:null,modelState:'idle'};
-    state.playbackHooks?.stateChanged?.();
+    emitAccompanimentStateChanged(state.playbackHooks?.playingUid?.() ?? null);
     if(state.modelPollFailures < MODEL_STATUS_MAX_FAILURES){
       state.modelTimer=setTimeout(pollModelStatus, 1500);
     }else{
@@ -260,7 +275,6 @@ function paintVStatus(){
     }
   }
   paintVCancel();
-  state.playbackHooks?.stateChanged?.();
 }
 async function startVocals(uid, {explicit=false}={}){
   uid=String(uid);

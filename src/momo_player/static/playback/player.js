@@ -20,6 +20,7 @@ let txBusy = false;
 let txToken = 0;
 let txWantSpeed = null;
 let txWantKey = null;
+let configVersion = 0;
 let accompanimentPort=null;
 // The switch can be on while separation is pending and the mix is still loaded.
 let activeSource='mix';
@@ -93,7 +94,21 @@ function syncNativeLoop(){
 }
 function closeLineLoop(){
   if(!playing.loop) return;
+  configVersion++;
   playing.loop=false; playing.loopRow=-1; syncLoopBtn(); syncNativeLoop();
+}
+function restoreLoadedPlayback(sourceToken, versionAtLoad){
+  if(playing.source!==sourceToken || configVersion!==versionAtLoad) return;
+  if(playing.loop) syncNativeLoop();
+  if(txBusy) return;
+  const rate=normalizeSpeed(playing.rate ?? 1);
+  const key=Math.max(KEY_MIN, Math.min(KEY_MAX, parseInt(playing.key, 10) || 0));
+  if(rate===1 && key===0) return;
+  if(typeof controller?.setTransform!=='function') return;
+  Promise.resolve(controller.setTransform(rate,key)).catch(error=>{
+    if(playing.source!==sourceToken) return;
+    reportClientError?.('native_transform', error?.message || String(error), '', {rate, key});
+  });
 }
 
 function sourceUrl(song, accompaniment=false){
@@ -112,8 +127,22 @@ function canAccompaniment(info){
 function syncAccompaniment(){
   const uid=playing.uid;
   const info=uid==null?null:accompanimentPort?.getState(uid);
-  view.syncAccompaniment?.({hasSong:uid!=null, enabled:!!playing.accompaniment,
-    available:canAccompaniment(info), cache:info?.cache, job:info?.job || 'none'});
+  const available=canAccompaniment(info);
+  const active=activeSource==='accompaniment';
+  // A pending intent is not an active accompaniment source. When cache or
+  // capability becomes unavailable, drop the intent instead of letting the
+  // button claim "on" until a terminal callback arrives.
+  if(playing.accompaniment && !available && !active){
+    playing.accompaniment=false;
+    accompanimentIntent++;
+    sourceTx++;
+  }
+  view.syncAccompaniment?.({hasSong:uid!=null, intent:!!playing.accompaniment,
+    active, available, cache:info?.cache, job:info?.job || 'none'});
+}
+function onAccompanimentStateChanged(uid){
+  if(uid != null && (playing.uid == null || String(uid)!==String(playing.uid))) return;
+  syncAccompaniment();
 }
 function setAccompanimentPort(port){
   accompanimentPort=port;
@@ -144,8 +173,16 @@ async function sourceSwitchTarget(uid, enabled, transaction){
     if(!activeSource) audio.src='';
     const recovery=rolledBack ? `已恢复${playing.accompaniment?'伴奏':'原曲'}`
       : activeSource ? `最终音源已确认：${playing.accompaniment?'伴奏':'原曲'}`
-        : '音源未知且已暂停，请重新播放';
+        : pauseError ? '音源未知且未能暂停，请手动停止后重新播放'
+          : '音源未知且已暂停，请重新播放';
     done?.(`音源切换失败，${recovery}：${detail}`);
+    // A failed switch may mean the previously-known cache disappeared. Re-read
+    // the song state so the next click can trigger a rebuild instead of
+    // repeating the same failed load forever.
+    try{
+      const refreshed=accompanimentPort.refreshState?.(uid,{force:true});
+      refreshed?.catch?.(()=>{});
+    }catch(_){}
   }
   syncAccompaniment();
   syncPlayBtn();
@@ -163,7 +200,7 @@ function toggleAccompaniment(){
   syncAccompaniment();
   if(!next){
     // Turning off during a cache probe or a job only revokes the intent.
-    if(activeSource==='mix' && !controller.isSourceTransitioning?.()) return true;
+    if(activeSource==='mix' && !sourceSwitcher.isPending?.()) return true;
     return sourceSwitchTarget(uid,false,transaction);
   }
   accompanimentPort.retryModelProbe?.();
@@ -250,13 +287,18 @@ function loadSource(song){
   session.begin('seek'); session.begin('lineplay');
   const switched = prev !== null && prev !== undefined
     && String(prev) !== String(song.uid);
-  if(switched){
-    resetSpeedTo1();
+  const transitioning=!!sourceSwitcher.isPending?.();
+  if(switched) resetSpeedTo1();
+  if(switched || transitioning){
     sourceSwitcher.invalidate();
     sourceTx++;
     accompanimentIntent++;
-    playing.accompaniment=false;
-    activeSource='mix';
+    if(switched){
+      playing.accompaniment=false;
+      activeSource='mix';
+    }else{
+      activeSource=playing.accompaniment?'accompaniment':'mix';
+    }
   }
   playing.uid = song.uid;
   playing.item = {uid: song.uid, title: song.title, artist: song.artist, audio: song.audio};
@@ -265,8 +307,10 @@ function loadSource(song){
   setTransformBusy(txBusy);
   markLibraryPlaying();
   if(!activeSource) activeSource='mix';
+  const versionAtLoad=configVersion;
   audio.src = sourceUrl(song, activeSource==='accompaniment');
-  audio.preload().catch(()=>{});
+  const sourceToken=playing.source;
+  audio.preload().then(()=>restoreLoadedPlayback(sourceToken, versionAtLoad)).catch(()=>{});
   paintTicks();
   view.paintTitle?.(song.title, song.artist);
   syncPlayBtn(); syncPlayControls();
@@ -411,6 +455,7 @@ function speedTarget(){
 }
 function resetSpeedTo1(){
   // Retire the previous song's in-flight transform and any queued adjustment.
+  configVersion++;
   txToken++;
   txBusy=false;
   txWantSpeed=null;
@@ -458,6 +503,7 @@ async function applyTransform(speed, key){
   const target=speedTarget();
   if(!target){ setKeyUI(key, false); setSpeedUI(speed, false); return; }
   const token=++txToken;
+  configVersion++;
   const prevSpeed=+playing.rate || 1;
   const prevKey=playing.key || 0;
   txBusy=true;
@@ -538,6 +584,7 @@ async function toggleLineLoop(){
     const ok=await loadSong(playing.uid, false);
     if(!ok) return;
   }
+  configVersion++;
   playing.loop=!playing.loop;
   if(playing.loop){
     const items=navItems();
@@ -577,7 +624,7 @@ return {
   isSelfPlaying,
   initPlaybackState, bindPlayMode, bindAccompaniment,
   loadSource, commitAudio, playTarget, playFromStart, stepSong, togglePlayPause,
-  toggleAccompaniment, setAccompanimentPort, syncAccompaniment,
+  toggleAccompaniment, setAccompanimentPort, syncAccompaniment, onAccompanimentStateChanged,
   closeLineLoop, toggleLineLoop, syncNativeLoop, stepPlaying,
   setPlayMode, cyclePlayMode, syncPlayMode, takeShuffleUid, songOrderUids,
   syncPlayBtn, syncBackPlaying, paintTransport, paintTicks, seekToClientX,
