@@ -191,6 +191,43 @@
     });
   }
 
+  // Right-side section index: native anchor jumps + current-section highlight.
+  const pageLinks = [...document.querySelectorAll('[data-page-link]')];
+  const pageTargets = pageLinks
+    .map(link => ({link, target: document.getElementById(link.dataset.pageLink)}))
+    .filter(item => item.target);
+  if (pageTargets.length) {
+    let activeId = '';
+    let ticking = false;
+    const updateActiveSection = () => {
+      const marker = 96;
+      let current = pageTargets[0];
+      for (const item of pageTargets) {
+        if (item.target.getBoundingClientRect().top <= marker) current = item;
+      }
+      if (current.link.dataset.pageLink === activeId) return;
+      activeId = current.link.dataset.pageLink;
+      for (const item of pageTargets) {
+        const active = item === current;
+        item.link.classList.toggle('active', active);
+        if (active) item.link.setAttribute('aria-current', 'location');
+        else item.link.removeAttribute('aria-current');
+      }
+    };
+    window.addEventListener('scroll', () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        ticking = false;
+        updateActiveSection();
+      });
+    }, {passive: true});
+    window.addEventListener('resize', updateActiveSection);
+    window.addEventListener('load', updateActiveSection);
+    window.addEventListener('hashchange', updateActiveSection);
+    updateActiveSection();
+  }
+
   initRelease();
   initWindowsRelease();
 })();
