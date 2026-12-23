@@ -36,9 +36,9 @@
 
 ### 只播伴奏补充测试与发布验证
 
-- 状态：⬜ 未做
+- 状态：🚧 部分完成
 - 补测：`no_vocals.wav` 缺失/损坏、`meta.files` 负例、HTTP/native 伴奏 404/HEAD、legacy meta、publish 第二文件替换失败、960×600 布局自动化断言。
-- 发布：重新打包当前代码并完成安装、真实 Demucs / `momo-audio`、Windows/Rosetta 手动冒烟；不要复用旧 `dist/` 包。
+- 发布：`v1.6.30` 已通过 release workflow 发布 4 份 DMG + checksums（[发布记录](audits/桃歌1.6.30发布记录-2026-12-23.md)）；待补本机安装、真实 Demucs / `momo-audio`、Windows/Rosetta 手动冒烟；不要复用本地旧 `dist/` 包。
 - 记录：[只播伴奏架构审计](implementation/只播伴奏架构审计-2026-12-23.md) §9。
 
 ## 功能待办
