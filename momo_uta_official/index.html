@@ -18,8 +18,8 @@
   <meta property="og:description" content="喜欢日语歌，也想跟着唱？从听懂一句、跟上一句开始，慢慢把整首歌唱熟。">
   <meta property="og:type" content="website">
   <link rel="icon" href="assets/logo.png">
-  <link rel="stylesheet" href="styles.css">
-  <script src="app.js" defer></script>
+  <link rel="stylesheet" href="styles.css?v=20261224-0255">
+  <script src="app.js?v=20261224-0255" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳到正文</a>
@@ -157,78 +157,40 @@
     <section class="section download-section" id="download">
       <div class="wrap">
         <header class="section-head compact">
-          <p class="kicker">选好版本，就可以开始</p>
+          <p class="kicker">选好系统，就可以开始</p>
           <h2>下载桃歌</h2>
-          <p>macOS 选择你的芯片；Windows 选择完整版或轻量版。<br>拿不准的话，通常选<span class="keep-phrase">完整版</span>就好。</p>
+          <p>macOS 选择你的芯片，Windows 直接下载 64 位版。<br>安装包已内置<span class="keep-phrase">人声分离</span>所需组件，首次启动后会在后台联网下载模型。</p>
         </header>
 
-        <div class="download-platform-group">
-          <div class="download-platform-head">
-            <h3>macOS</h3>
-            <span>Apple 芯片 / Intel 芯片</span>
-          </div>
-          <div class="download-grid">
-            <article class="download-card recommended">
-              <div class="download-head">
-                <span class="tag peach">macOS · 推荐</span>
-                <h3>完整版</h3>
-                <p>内置<span class="keep-phrase">人声分离</span>所需组件，适合大多数人。<br>首次启动后会在后台联网下载模型，<span class="keep-phrase">下载好就能用</span>。</p>
-              </div>
-              <div class="arch-actions">
-                <a class="button primary small" data-asset="full-arm64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">macOS Apple 芯片</a>
-                <a class="button ghost small" data-asset="full-x86_64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">macOS Intel 芯片</a>
-              </div>
-            </article>
+        <div class="download-platforms">
+          <article class="download-card recommended">
+            <div class="download-head">
+              <h3>macOS 版</h3>
+              <p>内置<span class="keep-phrase">人声分离</span>所需组件。<br>首次启动后会在后台联网下载模型，<span class="keep-phrase">下载好就能用</span>。</p>
+            </div>
+            <div class="arch-actions">
+              <a class="button primary small" data-asset="full-arm64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">macOS Apple 芯片</a>
+              <a class="button ghost small" data-asset="full-x86_64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">macOS Intel 芯片</a>
+            </div>
+          </article>
 
-          </div>
-        </div>
-
-        <div class="download-platform-group" id="windows">
-          <div class="download-platform-head">
-            <h3>Windows</h3>
-            <span>64 位</span>
-          </div>
-          <div class="download-grid">
-            <article class="download-card recommended">
-              <div class="download-head">
-                <span class="tag peach">Windows · 推荐</span>
-                <h3>完整版</h3>
-                <p>内置<span class="keep-phrase">人声分离</span>所需组件，适合大多数人。<br>首次启动后会在后台联网下载模型，<span class="keep-phrase">下载好就能用</span>。</p>
-              </div>
-              <div class="arch-actions">
-                <a class="button primary small" data-win-asset="full" href="https://github.com/KronosOceanus/momo_uta_windows/releases/latest">Windows 64 位</a>
-              </div>
-            </article>
-
-            <article class="download-card">
-              <div class="download-head">
-                <span class="tag">Windows</span>
-                <h3>轻量版</h3>
-                <p>安装包更小；如果要用<span class="keep-phrase">人声分离</span>，需要<span class="keep-phrase">自行配置 Demucs</span>。</p>
-              </div>
-              <div class="arch-actions">
-                <a class="button primary small" data-win-asset="thin" href="https://github.com/KronosOceanus/momo_uta_windows/releases/latest">Windows 64 位</a>
-              </div>
-            </article>
-          </div>
+          <article class="download-card" id="windows">
+            <div class="download-head">
+              <h3>Windows 版</h3>
+              <p>内置<span class="keep-phrase">人声分离</span>所需组件。<br>首次启动后会在后台联网下载模型，<span class="keep-phrase">下载好就能用</span>。</p>
+            </div>
+            <div class="arch-actions">
+              <a class="button primary small" data-win-asset="full" href="https://github.com/KronosOceanus/momo_uta_windows/releases/latest">Windows 64 位</a>
+            </div>
+          </article>
         </div>
 
         <details class="download-alternates">
           <summary>下载遇到问题？试试备用链接</summary>
-          <div class="alternate-groups">
-            <div class="alternate-group">
-              <span class="alternate-group-title">macOS · Apple 芯片</span>
-              <a data-original="full-arm64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">完整版 · 备用下载</a>
-            </div>
-            <div class="alternate-group">
-              <span class="alternate-group-title">macOS · Intel 芯片</span>
-              <a data-original="full-x86_64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">完整版 · 备用下载</a>
-            </div>
-            <div class="alternate-group">
-              <span class="alternate-group-title">Windows · 64 位</span>
-              <a data-win-original="full" href="https://github.com/KronosOceanus/momo_uta_windows/releases/latest">完整版 · 备用下载</a>
-              <a data-win-original="thin" href="https://github.com/KronosOceanus/momo_uta_windows/releases/latest">轻量版 · 备用下载</a>
-            </div>
+          <div class="download-alternate-links">
+            <a data-original="full-arm64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">macOS · Apple 芯片</a>
+            <a data-original="full-x86_64" href="https://github.com/KronosOceanus/momo_uta/releases/latest">macOS · Intel 芯片</a>
+            <a data-win-original="full" href="https://github.com/KronosOceanus/momo_uta_windows/releases/latest">Windows · 64 位</a>
           </div>
           <div class="download-meta">
             <a id="checksums-link" href="https://github.com/KronosOceanus/momo_uta/releases/latest" target="_blank" rel="noopener">macOS 校验文件</a>
@@ -247,7 +209,7 @@
           <div class="install-platform">
             <h3>macOS</h3>
             <ol class="steps">
-              <li><b>选好版本并下载</b><span>macOS 先选 Apple 芯片或 Intel 芯片；Windows 再选完整版或轻量版。</span></li>
+              <li><b>选好芯片并下载</b><span>macOS 先选 Apple 芯片或 Intel 芯片。</span></li>
               <li><b>安装</b><span>打开安装包，按提示把桃歌拖入<span class="keep-phrase">「应用程序」</span>。</span></li>
               <li><b>打开桃歌</b><span>如果 macOS 提示无法验证开发者，按下面的说明打开。</span></li>
             </ol>
@@ -255,7 +217,7 @@
           <div class="install-platform">
             <h3>Windows</h3>
             <ol class="steps">
-              <li><b>选好版本并下载</b><span>完整版适合大多数人；轻量版安装包更小。</span></li>
+              <li><b>下载 Windows 版</b><span>下载 64 位版安装包。</span></li>
               <li><b>解压并运行</b><span>解压后运行桃歌。</span></li>
               <li><b>首次运行</b><span>如果 Windows 弹出提示，请先确认<span class="keep-phrase">安装包</span>来自<span class="keep-phrase">本页提供的下载链接</span>，再按提示继续。</span></li>
             </ol>
@@ -331,8 +293,8 @@
         </header>
         <div class="faq-list">
           <details>
-            <summary>完整版和轻量版有什么区别？</summary>
-            <p>完整版内置<span class="keep-phrase">人声分离</span>所需组件，适合大多数人；首次启动后会在后台联网下载模型，<span class="keep-phrase">下载好就能用</span>。<br>Windows 轻量版<span class="keep-phrase">安装包</span>更小，但要用<span class="keep-phrase">人声分离</span>需要<span class="keep-phrase">自行配置 Demucs</span>；macOS 当前仅提供完整版。</p>
+            <summary>需要另外安装人声分离组件吗？</summary>
+            <p>不需要。安装包已内置<span class="keep-phrase">人声分离</span>所需组件；首次启动后会在后台联网下载模型，<span class="keep-phrase">下载好就能用</span>。<br>macOS 按芯片选择 Apple 芯片或 Intel 芯片版本，Windows 下载 64 位版即可。</p>
           </details>
           <details>
             <summary>支持哪些系统？</summary>
@@ -351,6 +313,17 @@
     </section>
 
   </main>
+
+  <nav class="page-nav" aria-label="页面导航">
+    <a href="#top" data-page-link="top" class="active" aria-current="location"><span class="page-label">概览</span><span class="page-dot"></span></a>
+    <a href="#features" data-page-link="features"><span class="page-label">功能</span><span class="page-dot"></span></a>
+    <a href="#screens" data-page-link="screens"><span class="page-label">LRC 工作台</span><span class="page-dot"></span></a>
+    <a href="#demo" data-page-link="demo"><span class="page-label">演示</span><span class="page-dot"></span></a>
+    <a href="#download" data-page-link="download"><span class="page-label">下载</span><span class="page-dot"></span></a>
+    <a href="#install" data-page-link="install"><span class="page-label">安装</span><span class="page-dot"></span></a>
+    <a href="#other" data-page-link="other"><span class="page-label">UTA</span><span class="page-dot"></span></a>
+    <a href="#faq" data-page-link="faq"><span class="page-label">常见问题</span><span class="page-dot"></span></a>
+  </nav>
 
   <footer class="site-footer">
     <div class="wrap footer-inner">

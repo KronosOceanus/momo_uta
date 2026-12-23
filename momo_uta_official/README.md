@@ -25,6 +25,10 @@ assets/         logo 和截图
 
 页面支持两套主题：暗色 `#0f1115` 和暖纸色 `#f4f2ed`，颜色变量对齐播放器 `player.css` 的 dark/light 主题。右上角按钮切换并记住选择。
 
+页面保持普通纵向滚动；右侧页码圆点按大区块显示当前区块，点击可跳转。
+
+修改 `styles.css` / `app.js` 后需同步更新 `index.html` 里的 `?v=` 查询串，避免浏览器继续使用旧脚本缓存。
+
 macOS 下载按钮会请求：
 
 ```text
@@ -47,12 +51,11 @@ momo_uta-<version>-full-x86_64.dmg
 Windows 匹配：
 
 ```text
-momo_uta-<version>-win-x64-thin.zip
 momo_uta-<version>-win-x64-full.zip
 SHA256SUMS.txt
 ```
 
-失败时回退到 Releases 页面。
+官网只展示 Windows 64 位版；下载按钮只匹配 `momo_uta-<version>-win-x64-full.zip`。失败时回退到 Releases 页面。
 
 ## 部署
 
