@@ -32,14 +32,31 @@
 - 状态：⏸ 暂缓（三轮架构审计后决定后置）
 - 现状：缓存边界已通过 `_safe_uid_directory` / `cache_files` / `cache_snapshot` 收口；`vocals.py` 仍同时承担队列、缓存、模型、media、VAD。
 - 方向：先拆 `vocals_cache.py`，再拆 `vocals_model.py`；`vocals.py` 保留队列/执行/media/VAD。
-- 记录：[只播伴奏架构审计](implementation/只播伴奏架构审计-2026-12-23.md) §8.7 / §9。
+- 记录：[只播伴奏架构审计](audits/只播伴奏架构审计-2026-12-23.md) §8.7 / §9。
 
 ### 只播伴奏补充测试与发布验证
 
-- 状态：🚧 部分完成
+- 状态：🚧 v1.7.0 已本地构建与提交，待 push / tag / 发版（v1.6.30 已发布，作为历史版本不再处理）
+- 本轮已完成（决定与实现详见[第四轮审计](audits/只播伴奏第四轮审计-2026-12-23.md) §6、[第五轮审计](audits/只播伴奏第五轮审计-2026-12-23.md) §11/§12）：
+  - ✅ x86_64 旧版 Demucs 不做不匹配的 HF 启动预取；首次真实分离自行下载；
+  - ✅ arm64 full 打包 demucs 分发元数据，冻结包启动预取可用；模型预取失败保留提示并写入契约；
+  - ✅ 音频预加载失败后“开始”不再继续 seek/play；
+  - ✅ 同歌重载/开始保持伴奏/变调/变速、不保持单句循环；自动恢复失败 toast + 回滚到新源默认状态；
+  - ✅ 切源进行中用户 seek/播放暂停/变速/升降 key/单句循环/音量按最新状态生效；
+  - ✅ pending intent 按契约不掩盖 unavailable；
+  - ✅ 清理 restore loop 残留；等待在途 transform 增加超时；native audio 测试窗口放宽。
+  - ✅ 单句循环统一按 seek target 选择歌词句；循环开关只在开启时可能切回正在播放的歌曲。
+  - ✅ 所有 seek 入口统一走 `player.seekPlayback`；相对定位（±10s / 波形步进 / 拖条 / 上一句下一句）使用 `playbackContext` 最新有效位置与时长。
+  - ✅ 切源中相对 seek 从最新用户意图累积；快速二次切源继承未完成事务的意图，旧事务按 token 丢弃。
+  - ✅ `PlaybackIntent.revision` 与 `EffectivePosition` / `playbackContext` 收口；`applyLatest` 内部应用不递增 revision；新源时长差异按有效位置 clamp。
+  - ✅ 播放 A 查看 B：关闭循环不切页/不跳回，开启才回 A；播放歌曲时间线按 uid 刷新并校验。
+  - ✅ 真实 controller + player 集成回归（快速二次切源、短源 clamp、applyLatest revision 收敛）。
+- 当前状态：v1.7.0 本地 arm64/x86_64 full app + DMG 已构建，`VERSIONS.txt` 已生成；app/DMG `check-release` 与冻结构建 `--momo-demucs --help` 导入门禁通过；本地提交完成，未 push / tag / 发版。
+- 待完成：push v1.7.0 提交并打 tag，核对 Actions 门禁、资产与 checksums；发布前手动验证见下；不重发或移动 v1.6.30。
+- 本地状态：`dist/arm64/full` 与 `dist/x86_64/full` 为 v1.7.0 构建；`dist/arm64/桃歌-1.7.0-full-arm64.dmg`、`dist/x86_64/桃歌-1.7.0-full-x86_64.dmg` 和 `dist/VERSIONS.txt` 已生成。
 - 补测：`no_vocals.wav` 缺失/损坏、`meta.files` 负例、HTTP/native 伴奏 404/HEAD、legacy meta、publish 第二文件替换失败、960×600 布局自动化断言。
-- 发布：`v1.6.30` 已通过 release workflow 发布 4 份 DMG + checksums（[发布记录](audits/桃歌1.6.30发布记录-2026-12-23.md)）；本地 arm64 thin/full 已重建并通过 `check-release`；待补本机安装、真实 Demucs / `momo-audio`、Windows/Rosetta 手动冒烟；本地 x86_64 旧包不可复用。
-- 记录：[只播伴奏架构审计](implementation/只播伴奏架构审计-2026-12-23.md) §9。
+- 手动验证：本机安装/Gatekeeper、发布包内真实 Demucs / `momo-audio`、Intel 真机或 Rosetta、Windows 冒烟。
+- 记录：[只播伴奏架构审计](audits/只播伴奏架构审计-2026-12-23.md) §9 · [第三轮审计](audits/只播伴奏第三轮审计-2026-12-23.md) · [第四轮审计](audits/只播伴奏第四轮审计-2026-12-23.md) · [第五轮审计](audits/只播伴奏第五轮审计-2026-12-23.md)（本轮收口实现与文档同步见 §11/§12）。
 
 ## 功能待办
 

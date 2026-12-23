@@ -12,7 +12,7 @@ make arch          # check_arch + check_js
 make app           # 启动桌面应用
 make app-zoom      # 1600×1004 窗口 + 1.25× 内容缩放（仅 macOS 开发入口）
 make api           # 命令行验证注音引擎
-./packaging/build.sh thin|full
+./packaging/build.sh full
 ```
 
 ```bash
@@ -55,8 +55,8 @@ make test
 当前基线：
 
 ```text
-732 Python（1 skipped）
-260 Node
+739 Python（1 skipped）
+290 Node
 WKWebView smoke：页面、歌单、歌词、shutdown_ready
 ```
 
@@ -68,11 +68,13 @@ demo_api.test.cjs
 library_frontend.test.cjs
 lrc_editor.test.cjs
 momo_app_bridge.test.cjs
+player_controller_integration.test.cjs
 playback_time.test.cjs
 player_view.test.cjs
 shortcuts.test.cjs
 source_switch.test.cjs
 state_machine.test.cjs
+transport_events.test.cjs
 ui_status.test.cjs
 update.test.cjs
 vocals_frontend.test.cjs
@@ -254,12 +256,11 @@ DEEPSEEK_API_KEY 环境变量优先。
 ### 打包
 
 ```bash
-./packaging/build.sh thin
 ./packaging/build.sh full
 ```
 
 ```text
-产物：dist/<arch>/<variant>/桃歌.app
+产物：dist/<arch>/full/桃歌.app
 ZIP / DMG：仅在显式设置 MOMO_PACKAGE_FORMAT 时生成
 包校验：make check-release
 ```
@@ -283,7 +284,7 @@ make clean-dist 清旧版本包，保留当前版本 app、dist/native 和 dist/
 1. 原生 ESM，无 bundler；新增模块要改 app.js 装配。
 2. check_js 只做静态检查。
 3. 测试共享 `LibraryState`，需要通过 `reset_library_state()` 布置和恢复。
-4. 人声真实分离依赖 demucs；full 包内置，thin 需外部安装，通常不跑。
+4. macOS 发行包内置 demucs；冷缓存时发布 workflow 仍跳过真实模型烟测。
 5. 打包尚未纳入 Makefile 默认测试链。
 6. 整页热重载和重复应用挂载不支持。
 ```

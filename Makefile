@@ -13,7 +13,7 @@ help:
 	@echo "make app             # 桌面应用（唯一入口）"
 	@echo "make app-zoom        # 1600×1004 窗口 + 1.25× 内容缩放（手动截图用，仅 macOS）"
 	@echo "make clean-cache      # 清歌词缓存 / 波形 / 注音"
-	@echo "make check-release    # 检查 dist/ 里 thin/full 的版本/helper/签名/app（或选定格式）"
+	@echo "make check-release    # 检查 dist/ 里 full 的版本/helper/签名/app（或选定格式）"
 	@echo "make clean-index      # 清曲库索引 / 指纹索引"
 	@echo "make api             # 命令行跑一次接口，验证可用"
 	@echo ""

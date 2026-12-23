@@ -132,6 +132,8 @@ playing.uid()
 audio.paused
 controller.currentSongTime()
 controller.duration()
+player.playbackContext()
+player.seekBy(delta) / player.seekRatio(ratio)
 ```
 
 ```text
@@ -176,7 +178,8 @@ d.pending
 
 ```text
 commitAudio() 会把 PLAYING_UID 切到 S.uid。
-播放源变化时 closeLineLoop()。
+换歌 / 同歌重载时 closeLineLoop()。
+原曲 ↔ 伴奏切源保持 loop 开关；player 在切源完成后按有效位置和 A 的最新 timeline 重建区间。
 ```
 
 ```text
@@ -189,15 +192,17 @@ commitAudio() 会把 PLAYING_UID 切到 S.uid。
 
 ```text
 原曲 / 伴奏切源是有序、可取消的事务：
-  捕获有效时间（在途 seek 目标优先）、播放/暂停、natural-ended、倍速、key、loop、音量
-  → 加载新源并等待 ready → seek → transform → loop → volume → play
-  transactionToken 标识一次切源事务；jobId 标识后端任务；intentSeq 标识用户意图；
+  捕获有效位置、播放/暂停、natural-ended、倍速、key、loop 开关、音量
+  → 加载新源并等待 ready → seek → transform → volume → play
+  player 在 intent 稳定后，按 EffectivePosition + playing song timeline 重建 native loop；不跨源平移旧 loop 区间
+  source transaction token 标识一次切源事务；PlaybackIntent.revision 只标识用户意图变化；
+  jobId 标识后端任务；intentSeq 标识伴奏请求意图；
   cache_generation 标识磁盘缓存
   切歌 / 再次点击 / 新事务 → 旧事务令牌失效，旧回调不得写入新状态
   load 超时或 seek / transform / loop / play 失败 → 只回滚一次，按确认最终音源决定按钮；双失败且音源未知则停止并允许重新加载
   restore 写 src 前和异步 preload 前后都校验 transactionToken；未知 source URL 不能当作已确认加载
   切源失败复用播放错误通道，每个事务最多一次反馈；缓存预检错误只记日志
-  按新源时长 clamp seek 与 loop end；natural-ended 不强制开始播放
+  restore/seek/rollback 写回 native 实际 currentTime/duration；按新源时长 clamp seek 与 loop end；natural-ended 不强制开始播放
   应用内 K 调用伴奏开关；不作为系统级或全局媒体快捷键，输入/按钮/对话框焦点遵循 shortcuts.js 规则
   单键字母忽略未列出的修饰键组合；切换类动作忽略自动重复，方向键 / seek 允许重复
   原生音频失败按契约 §8 处理
@@ -234,7 +239,7 @@ ready + lrc 合法。
 
 ```text
 playing.loop       单句循环开关
-playing.loopRow   锚定行
+playing.loopRow   当前播放位置所在句（由播放位置与 A 的 timeline 派生）
 ```
 
 ```text
@@ -242,10 +247,17 @@ playing.loopRow   锚定行
 ```
 
 ```text
-查看 B、播放 A，打开单句循环：
-  → 先 load(A)
-  → 页面回到 A
-  → 再开循环
+查看 B、播放 A：
+  关闭单句循环 → 不切页、不跳回 A；只清理 A 的 loop
+  打开单句循环 → 先 load(A) 回到 A，再按当前播放位置所在句建环
+```
+
+```text
+循环开启时 seek：
+  按 target 所在句设置区间，loop_from 为 target（clamp 到该句区间），不平移旧循环跨度
+
+循环关闭时 seek：
+  只定位，不建立循环；之后开启循环时按当时播放位置所在句建环
 ```
 
 ```text
@@ -253,7 +265,8 @@ playing.loopRow   锚定行
 ```
 
 ```text
-换歌 / 换播放源 → closeLineLoop()
+换歌 / 重载 → closeLineLoop()
+原曲 ↔ 伴奏切源 → 保持 loop 开关，但按有效位置和 A 的最新 timeline 重建区间
 ```
 
 ## 6. 播放模式
@@ -327,8 +340,10 @@ playing.item()   A 的元数据
 第一行：
 
 ```text
-上一句 / 下一句 / 单句循环
+上一句 / 下一句 / 开启单句循环
 → 先回到 A，再操作 A
+
+关闭单句循环不切页、不跳回 A。
 ```
 
 第二行：
@@ -421,8 +436,10 @@ isSelfPlaying()=false
 ```
 
 ```text
-句级操作可以 load(A) 把页面带回 A。
-歌曲上一首/下一首当前也会 load 目标并切页面。
+开启单句循环、上一句/下一句会 load(A) 把页面带回 A；关闭循环和普通 seek 不切页。
+歌曲上一首/下一首：
+  A = B 时跟随新 A 切页；
+  A ≠ B 时只切音频，页面保持 B。
 ```
 
 ### 8.2 pending 但仍播放
@@ -488,7 +505,7 @@ TRANS_EDIT
 2. 上一首/下一首：
    A = B 时查看页面跟随新 A；
    A ≠ B 时只切音频，页面保持 B。
-3. 单句循环会主动把页面带回 A。
+3. 开启单句循环时会把页面带回 A；关闭循环不切页、不跳回。
 4. 翻译列开关不是数据状态。
 5. 歌词正/负缓存与播放器状态无关。
 6. 没有统一 reducer；这是有意设计。

@@ -1,6 +1,6 @@
 /* 应用内快捷键分发。全局媒体键由桌面宿主处理。 */
 export function mountShortcuts({
-  playingUid, speedValues, currentSongTime, duration, seekSong, viewMode,
+  playingUid, speedValues, currentSongTime, duration, seekBy, seekPlayback, viewMode,
   editorLocked, saveDraft, persistLyrics, selectAll, redo, undo, stepSong,
   togglePlayPause, toggleMuted, toggleAccompaniment, paintTransport, key, applyKey, addRow, deleteRows,
 }) {
@@ -89,9 +89,9 @@ function speed(delta){
 }
 function seek(delta){
   if(playingUid() == null) return;
-  const cur=currentSongTime();
-  const dur=duration();
-  seekSong(Math.max(0, Math.min(dur||0, cur+delta)));
+  if(seekBy) return seekBy(delta);
+  const cur=currentSongTime?.()||0, dur=duration?.()||0;
+  return seekPlayback(Math.max(0,dur>0?Math.min(dur,cur+delta):cur+delta));
 }
 
 function onKeyDown(e){

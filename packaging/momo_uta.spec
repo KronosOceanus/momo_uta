@@ -1,22 +1,21 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""Build one of three macOS apps:
+"""Build the full macOS app:
 
-  MOMO_VARIANT=thin  no bundled demucs; external demucs, native media only
   MOMO_VARIANT=full  bundles demucs + torch; no bundled FFmpeg
 """
 import os
 import re
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 ROOT = Path(SPECPATH).resolve().parent
 VERSION = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"),
                     re.M).group(1)
-VARIANT = os.environ.get("MOMO_VARIANT", "thin")
+VARIANT = os.environ.get("MOMO_VARIANT", "full")
 TARGET_ARCH = os.environ.get("MOMO_TARGET_ARCH", "arm64")
 IDENTITY = os.environ.get("MOMO_CODESIGN_IDENTITY") or ""
-assert VARIANT in ("thin", "full"), VARIANT
+assert VARIANT == "full", VARIANT
 assert TARGET_ARCH in ("arm64", "x86_64"), TARGET_ARCH
 NAME = f"momo-uta-{VARIANT}"
 
@@ -35,10 +34,8 @@ datas = [
 datas += collect_data_files("sudachidict_core")
 datas += collect_data_files("sudachipy")
 
-excludes = ["tkinter", "pytest", "IPython"]
-if VARIANT == "thin":
-    excludes += ["demucs", "torch", "torchaudio", "torchvision", "torchgen",
-                 "functorch", "triton"]
+excludes = ["tkinter", "pytest", "IPython",
+            "torchaudio.lib._torchaudio_ffmpeg", "torchaudio.lib.libtorchaudio_ffmpeg"]
 
 hiddenimports = [
     "webview.platforms.cocoa",
@@ -52,10 +49,10 @@ hiddenimports = [
     "momo_player.core.vocals",
 ]
 
-if VARIANT == "full":
-    datas += collect_data_files("demucs")
-    hiddenimports += collect_submodules("demucs")
-    hiddenimports += ["torch"]
+datas += collect_data_files("demucs")
+datas += copy_metadata("demucs")
+hiddenimports += collect_submodules("demucs")
+hiddenimports += ["torch"]
 
 a = Analysis(
     [str(ROOT / "src" / "momo_uta_app" / "__main__.py")],

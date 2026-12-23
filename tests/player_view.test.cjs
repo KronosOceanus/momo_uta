@@ -3,37 +3,72 @@ const vm = require('node:vm');
 const test = require('node:test');
 const {loadModule} = require('./helpers/frontend.cjs');
 
-async function makePlayer(withView = false) {
-  const context = vm.createContext({setTimeout,clearTimeout}); // The owner has no browser DOM globals.
+async function makePlayer(withView = false, {transitionState = false, transformWaitTimeoutMs,
+  rows=[{t:-1,text:'first'},{t:2,text:'作詞：credit'},{t:5,text:'verse'},{t:40,text:'last'}],
+  otherRows=rows,timelines={},offset=0,duration=20,seekGate=null} = {}) {
+  const context = vm.createContext({setTimeout,clearTimeout,performance}); // The owner has no browser DOM globals.
   const {createPlayer} = await loadModule(context, 'playback/player.js');
   const song = {uid:'a', title:'Song A', artist:'Artist'};
   let viewed = song;
+  let visibleRows=rows;
+  let visibleOffset=offset;
   let mode = 'normal';
   let line = -1;
-  const rows = [{t:-1, text:'first'}, {t:2, text:'作詞：credit'}, {t:5, text:'verse'}, {t:40, text:'last'}];
-  const transforms = [], seeks = [], modeSaves = [], loopCommands = [], messages = [], logs = [];
-  const audio = {isNative:true, paused:true, volume:0, preload:async () => {}};
+  const transforms = [], seeks = [], seekOptions = [], modeSaves = [], loopCommands = [], messages = [], logs = [];
+  const audio = {isNative:true, paused:true, volume:0, duration, preload:async () => {}};
   const controller = {
-    duration: () => 20, snapshot: () => ({songTime:audio.currentTime??5, duration:20}), currentSongTime: () => audio.currentTime??5,
+    duration: () => duration, snapshot: () => ({songTime:audio.currentTime??5, duration}), currentSongTime: () => audio.currentTime??5,
     setTransform: async (...args) => { transforms.push(args); },
-    seekSong: async time => { seeks.push(time); return true; },
+       seekSong: async (time, options) => {
+         seeks.push(time); seekOptions.push(options);
+         if(seekGate) await seekGate;
+         audio.currentTime=time; return true;
+       },
     setLoop: async (...args) => { loopCommands.push([audio.src, ...args]); },
     clearLoop: async () => { loopCommands.push([audio.src]); },
   };
+  if(transitionState){
+    let userSeek=null, userPlaying=null, userVolume=null, userMuted=null;
+    let transitioning=false;
+    const baseSeek=controller.seekSong;
+    Object.assign(controller, {
+      beginSourceTransition(){ transitioning=true; userSeek=null; userPlaying=null; userVolume=null; userMuted=null; },
+      sourceTransitionState(){ return {userSeek,userPlaying,userVolume,userMuted}; },
+      endSourceTransition(){ transitioning=false; return {userSeek, userPlaying, userVolume, userMuted}; },
+      isSourceTransitioning(){ return transitioning; },
+      seekSong: async (time, options) => { userSeek=time; return baseSeek(time, options); },
+      play: async () => { userPlaying=true; audio.paused=false; },
+      pause: async () => { userPlaying=false; audio.paused=true; },
+      toggle: async () => { if(audio.paused) await controller.play(); else await controller.pause(); },
+      setVolume: v => { userVolume=v; audio.volume=v; return v; },
+      setMuted: v => { userMuted=!!v; audio.muted=!!v; return !!v; },
+    });
+  }
   const dom = withView ? await makeView(context) : {};
   const player = createPlayer({
-    audio, controller, session:{begin() {}}, viewedSong:() => viewed,
-    viewMode:() => mode, readerLines:() => rows, editorRows:() => rows,
-    lyricOffset:() => 0, setCurrentLine:i => { line=i; }, view:dom.view,
+    audio, controller, session:{begin() {},isCurrent:()=>true}, viewedSong:() => viewed,
+    viewMode:() => mode, readerLines:() => visibleRows, editorRows:() => visibleRows,
+    lyricOffset:() => visibleOffset, setCurrentLine:i => { line=i; }, setWavePosition() {}, view:dom.view,
     songOrder:() => ['a','b'], findSong:() => song, markLibraryPlaying() {},
     api:async (path, body) => { modeSaves.push([path, body.mode]); return {ok:true}; },
+    loadSong:async uid=>{
+      viewed=String(uid)==='a'?song:{uid:String(uid)};
+      visibleRows=String(uid)==='a'?rows:(timelines[String(uid)]?.rows||otherRows);
+      visibleOffset=String(uid)==='a'?offset:(timelines[String(uid)]?.offset??0);
+      return true;
+    },
     flash: message => messages.push(message), done: message => messages.push(message),
     reportClientError: (...args) => logs.push(args),
+    now: () => 1000,
+    ...(transformWaitTimeoutMs ? {transformWaitTimeoutMs} : {}),
   });
   player.initPlaybackState();
   return {
-    ...dom, player, audio, controller, transforms, seeks, modeSaves, loopCommands, messages, logs, current:() => line,
-    browseOther() { viewed={uid:'b'}; }, enterEditor() { mode='lrc'; },
+     ...dom, player, audio, controller, transforms, seeks, seekOptions, modeSaves, loopCommands, messages, logs, current:() => line,
+     browseOther(nextRows=otherRows,nextOffset=0) { viewed={uid:'b'}; visibleRows=nextRows; visibleOffset=nextOffset; },
+     browsePlaying() { viewed=song; visibleRows=rows; visibleOffset=offset; },
+     setVisibleTimeline(nextRows,nextOffset=visibleOffset) { visibleRows=nextRows; visibleOffset=nextOffset; },
+     enterEditor() { mode='lrc'; },
   };
 }
 
@@ -89,6 +124,7 @@ test('player owns source, transform and lyric state without a DOM or view adapte
   assert.equal(audio.src, '/audio/a');
   player.setPlayMode('one');
   assert.equal(player.playMode(), 'one');
+  await new Promise(resolve=>setImmediate(resolve));
   await player.applySpeed(0.8);
   await player.applyKey(-2);
   assert.deepEqual(transforms, [[0.8, 0], [0.8, -2]]);
@@ -103,7 +139,7 @@ function state(cache, capability='available', known=true){
 }
 
 test('accompaniment button switches sources transactionally and resets on song change',async()=>{
-  const {player,audio,el,browseOther}=await makePlayer(true);
+  const {player,audio,el,browseOther,loopCommands}=await makePlayer(true,{transitionState:true});
   const commands=[];
   Object.assign(audio,{currentTime:6,duration:20,paused:false,ended:false,playbackRate:0.9,volume:0.4,
     loop:true,loopStart:4,loopEnd:13,muted:true,
@@ -116,12 +152,16 @@ test('accompaniment button switches sources transactionally and resets on song c
   });
   player.setAccompanimentPort({getState:()=>state('ready')});
   player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  await player.toggleLineLoop();
+  commands.length=0;
   assert.equal(el('accompaniment').disabled,false);
   assert.equal(await player.toggleAccompaniment(),true);
   assert.equal(audio.src,'/audio/a?source=accompaniment');
   assert.deepEqual(commands.slice(-6),[
-    'load',['seek',6],['transform',0.9,0],['loop',4,13,6],['volume',0.4,true],'play',
+    'load',['seek',6],['transform',0.9,0],['volume',0.4,true],'play',
   ]);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a?source=accompaniment',5,20,6]);
   browseOther();
   player.commitAudio();
   assert.equal(audio.src,'/audio/b');
@@ -215,7 +255,7 @@ test('background pure completion clears pending accompaniment intent and disable
   assert.equal(player.toggleAccompaniment(),false);
 });
 
-test('same-song reload invalidates an in-flight switch and reapplies intent, transforms and loop',async()=>{
+test('same-song reload invalidates an in-flight switch, keeps transforms, and clears loop',async()=>{
   const {player,audio,transforms,loopCommands}=await makePlayer(true);
   player.setAccompanimentPort({getState:()=>state('ready')});
   player.commitAudio();
@@ -237,9 +277,418 @@ test('same-song reload invalidates an in-flight switch and reapplies intent, tra
   assert.equal(audio.src,'/audio/a?source=accompaniment');
   assert.equal(player.rate(),0.8);
   assert.equal(player.key(),-2);
-  assert.equal(player.loopEnabled(),true);
+  assert.equal(player.loopEnabled(),false);
   assert.deepEqual(transforms,[[0.8,-2]]);
-  assert.deepEqual(loopCommands,[['/audio/a?source=accompaniment',5,40,5]]);
+  assert.deepEqual(loopCommands,[['/audio/a?source=accompaniment']]);
+});
+
+test('capability becoming unavailable during accompaniment preload does not mask unavailable',async()=>{
+  const {player,audio,el}=await makePlayer(true);
+  let info=state('ready','unknown');
+  player.setAccompanimentPort({getState:()=>info});
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  let release;
+  audio.preload=()=>new Promise(resolve=>{release=resolve;});
+  const switching=player.toggleAccompaniment();
+  await Promise.resolve();
+  assert.equal(audio.src,'/audio/a?source=accompaniment');
+  info=state('ready','unavailable');
+  player.onAccompanimentStateChanged('a');
+  assert.equal(el('accompaniment').textContent,'伴奏：不可用');
+  assert.equal(el('accompaniment').disabled,true);
+  release();
+  assert.equal(await switching,true);
+  assert.equal(audio.src,'/audio/a?source=accompaniment');
+  // Once the accompaniment is actually loaded, it may always be turned off.
+  assert.equal(el('accompaniment').textContent,'伴奏：开');
+  assert.equal(el('accompaniment').disabled,false);
+  audio.preload=async()=>{};
+  assert.equal(await player.toggleAccompaniment(),true);
+  assert.equal(audio.src,'/audio/a');
+});
+
+test('same-song native reset reapplies transform after a busy transform and loop toggle',async()=>{
+  const {player,audio,controller,transforms,loopCommands}=await makePlayer(true);
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  await player.applySpeed(0.8);
+  await player.applyKey(-2);
+  let src=audio.src;
+  let engineTransform=[0.8,-2], engineLoop=null;
+  Object.defineProperty(audio,'src',{configurable:true,get:()=>src,set:value=>{
+    src=String(value||'');
+    engineTransform=[1,0];
+    engineLoop=null;
+    audio.currentTime=0;
+    audio.loop=false;
+  }});
+  let releaseTransform;
+  let blockNext=true;
+  controller.setTransform=async(rate,key)=>{
+    const target=audio.src;
+    transforms.push([target,rate,key]);
+    if(blockNext){
+      blockNext=false;
+      await new Promise(resolve=>{releaseTransform=resolve;});
+    }
+    if(audio.src===target) engineTransform=[rate,key];
+  };
+  controller.setLoop=async(...args)=>{loopCommands.push([audio.src,...args]);engineLoop=args;};
+  const busy=player.applySpeed(0.9);
+  player.loadSource({...player.playingItem(),audio:'/audio/a-reloaded'});
+  await Promise.resolve();
+  player.toggleLineLoop();
+  releaseTransform();
+  await busy;
+  await new Promise(resolve=>setImmediate(resolve));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(engineTransform[0],0.9);
+  assert.equal(engineTransform[1],-2);
+  assert.equal(player.loopEnabled(),true);
+  assert.deepEqual(engineLoop,[-1,5,0]);
+  assert.ok(transforms.some(([target,rate,key])=>target==='/audio/a-reloaded'
+    && rate===0.9 && key===-2));
+  assert.ok(loopCommands.some(([target])=>target==='/audio/a-reloaded'));
+});
+
+test('play from start uses the source-load barrier and does not shift the line loop',async()=>{
+  const {player,seekOptions,loopCommands}=await makePlayer(true);
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  await player.toggleLineLoop();
+  const originalLoop=loopCommands.at(-1);
+  loopCommands.length=0;
+  player.playFromStart();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(seekOptions.at(-1)?.updateLoop,undefined);
+  assert.deepEqual(originalLoop,['/audio/a',5,20,5]);
+  assert.deepEqual(loopCommands,[['/audio/a']]);
+  assert.equal(player.loopEnabled(),false);
+});
+
+test('failed automatic transform restore toasts and rolls back to engine defaults',async()=>{
+  const {player,controller,messages}=await makePlayer(true);
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  await player.applySpeed(0.8);
+  await player.applyKey(-2);
+  const calls=[];
+  controller.setTransform=async (rate,key)=>{
+    calls.push([rate,key]);
+    if(rate===0.8) throw new Error('restore failed');
+  };
+  messages.length=0;
+  player.loadSource({...player.playingItem(),audio:'/audio/a-reloaded'});
+  await new Promise(resolve=>setImmediate(resolve));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(player.rate(),1);
+  assert.equal(player.key(),0);
+  assert.deepEqual(calls.at(-1),[1,0]);
+  assert.equal(messages.length,1);
+  assert.match(messages[0],/原生变速失败/);
+});
+
+test('start proceeds after an in-flight transform wait times out',async()=>{
+  const {player,controller,seeks,logs}=await makePlayer(false,{transformWaitTimeoutMs:20});
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  controller.setTransform=()=>new Promise(()=>{});
+  player.applySpeed(0.8);
+  player.loadSource({...player.playingItem(),audio:'/audio/a-reloaded'});
+  await new Promise(resolve=>setTimeout(resolve,50));
+  player.playFromStart();
+  await new Promise(resolve=>setTimeout(resolve,20));
+  assert.ok(seeks.includes(0));
+  assert.ok(logs.some(([kind])=>kind==='native_transform_timeout'));
+});
+
+test('failed source preload stops play-from-start before seek or play',async()=>{
+  const {player,audio,seeks}=await makePlayer();
+  audio.preload=async()=>{ throw new Error('load failed'); };
+  player.commitAudio();
+  player.playFromStart();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(seeks,[]);
+});
+
+test('user seek, speed, loop and play during a source switch are applied after it completes',async()=>{
+  const {player,audio,controller,transforms,seeks,loopCommands}=await makePlayer(true,{transitionState:true});
+  player.setAccompanimentPort({getState:()=>state('ready')});
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  let release;
+  audio.preload=()=>new Promise(resolve=>{release=resolve;});
+  const switching=player.toggleAccompaniment();
+  await Promise.resolve();
+  assert.equal(audio.src,'/audio/a?source=accompaniment');
+  player.seekToClientX(120);
+  await player.applySpeed(0.8);
+  await player.toggleLineLoop();
+  player.togglePlayPause();
+  controller.setVolume(0.6);
+  controller.setMuted(true);
+  await new Promise(resolve=>setImmediate(resolve));
+  release();
+  assert.equal(await switching,true);
+  assert.equal(audio.src,'/audio/a?source=accompaniment');
+  assert.equal(seeks.at(-1),10);
+  assert.deepEqual(transforms.at(-1),[0.8,0]);
+  assert.equal(player.loopEnabled(),true);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a?source=accompaniment',5,20,10]);
+  assert.equal(audio.paused,false);
+  assert.equal(audio.volume,0.6);
+  assert.equal(audio.muted,true);
+});
+
+test('seek during source switch restores an already-active native loop at latest seek position',async()=>{
+  const {player,audio,controller,loopCommands}=await makePlayer(true,{transitionState:true});
+  player.setAccompanimentPort({getState:()=>state('ready')});
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  await player.toggleLineLoop();
+  assert.equal(player.loopEnabled(),true);
+  let release;
+  audio.preload=()=>new Promise(resolve=>{release=resolve;});
+  const switching=player.toggleAccompaniment();
+  await Promise.resolve();
+  player.seekToClientX(120);
+  await new Promise(resolve=>setImmediate(resolve));
+  release();
+  assert.equal(await switching,true);
+  assert.equal(player.loopEnabled(),true);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a?source=accompaniment',5,20,10]);
+});
+
+test('source switch seek into another sentence rebuilds loop at its target',async()=>{
+  const rows=[{t:2,text:'first'},{t:5,text:'second'},{t:40,text:'last'}];
+  const {player,audio,loopCommands}=await makePlayer(true,{transitionState:true,rows});
+  player.setAccompanimentPort({getState:()=>state('ready')});
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  audio.currentTime=10;
+  await player.toggleLineLoop();
+  let release;
+  audio.preload=()=>new Promise(resolve=>{release=resolve;});
+  const switching=player.toggleAccompaniment();
+  await Promise.resolve();
+  player.seekToClientX(40); // duration 20 => target 2, first sentence [2,5]
+  release();
+  assert.equal(await switching,true);
+  assert.equal(player.loopRow(),0);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a?source=accompaniment',2,5,2]);
+});
+
+test('an enabled loop follows the target sentence instead of shifting its old span',async()=>{
+  const rows=[{t:2,text:'first'},{t:5,text:'second'},{t:40,text:'last'}];
+  const {player,audio,loopCommands}=await makePlayer(true,{rows,duration:60});
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  audio.currentTime=5;
+  await player.toggleLineLoop();
+  assert.deepEqual(loopCommands.at(-1),['/audio/a',5,40,5]);
+  await player.seekPlayback(10);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a',5,40,10]);
+  await player.seekPlayback(2);
+  assert.equal(player.loopRow(),0);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a',2,5,2]);
+});
+
+test('seek while loop is off does not create a loop; later enabling uses current sentence',async()=>{
+  const rows=[{t:2,text:'first'},{t:5,text:'second'},{t:40,text:'last'}];
+  const {player,audio,loopCommands}=await makePlayer(true,{rows,duration:60});
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  await player.seekPlayback(2);
+  assert.deepEqual(loopCommands,[]);
+  await player.toggleLineLoop();
+  assert.equal(player.loopRow(),0);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a',2,5,2]);
+});
+
+test('seek recomputes loop after loop is enabled while native seek is pending',async()=>{
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  const {player,audio,loopCommands}=await makePlayer(true,{duration:60,seekGate:gate});
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  const pending=player.seekPlayback(10);
+  await Promise.resolve();
+  await player.toggleLineLoop();
+  release();
+  assert.equal(await pending,true);
+  assert.equal(player.loopRow(),2);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a',5,40,10]);
+});
+
+test('relative seeks during source transition accumulate from the latest requested position',async()=>{
+  const rows=[{t:2,text:'first'},{t:5,text:'second'},{t:40,text:'last'}];
+  const {player,audio,seeks}=await makePlayer(true,{transitionState:true,rows,duration:60});
+  player.setAccompanimentPort({getState:()=>state('ready')});
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  let release;
+  audio.preload=()=>new Promise(resolve=>{release=resolve;});
+  const switching=player.toggleAccompaniment();
+  await Promise.resolve();
+  await player.seekBy(10);
+  await player.seekBy(10);
+  release();
+  assert.equal(await switching,true);
+  assert.ok(seeks.includes(25));
+});
+
+test('line click and playLine choose loop sentence from their target time',async()=>{
+  const rows=[{t:2,text:'first'},{t:5,text:'second'},{t:40,text:'last'}];
+  const {player,loopCommands}=await makePlayer(true,{transitionState:true,rows,duration:60});
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  await player.toggleLineLoop();
+  player.seekIdx(2);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(player.loopRow(),2);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a',40,48,40]);
+  await player.playLine(0);
+  assert.equal(player.loopRow(),0);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a',2,5,2]);
+});
+
+test('closing a playing-song loop while viewing another song does not switch the view or position',async()=>{
+  const otherRows=[{t:1,text:'B first'},{t:3,text:'B second'},{t:8,text:'B last'}];
+  const {player,audio,loopCommands,browseOther}=await makePlayer(true,{duration:60,otherRows});
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  audio.currentTime=10;
+  await player.toggleLineLoop();
+  browseOther(otherRows);
+  await player.syncNativeLoop({from:10});
+  assert.deepEqual(loopCommands.at(-1),['/audio/a',5,40,10]);
+  loopCommands.length=0;
+  const position=audio.currentTime, paused=audio.paused;
+  await player.toggleLineLoop();
+  assert.equal(player.isSelfPlaying(),false);
+  assert.equal(player.loopEnabled(),false);
+  assert.equal(player.loopRow(),-1);
+  assert.equal(audio.currentTime,position);
+  assert.equal(audio.paused,paused);
+  assert.deepEqual(loopCommands,[['/audio/a']]);
+});
+
+test('opening a playing-song loop while viewing another song returns to A and uses A timeline',async()=>{
+  const rows=[{t:2,text:'A first'},{t:5,text:'A second'},{t:40,text:'A last'}];
+  const otherRows=[{t:1,text:'B first'},{t:3,text:'B second'},{t:8,text:'B last'}];
+  const {player,audio,loopCommands,browseOther}=await makePlayer(true,{rows,otherRows,duration:60});
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  audio.currentTime=10;
+  browseOther(otherRows);
+  await player.toggleLineLoop();
+  assert.equal(player.isSelfPlaying(),true);
+  assert.equal(player.loopRow(),1);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a',5,40,10]);
+  assert.equal(audio.paused,true);
+});
+
+test('playing C from the B view then returning to B seeks against C timeline',async()=>{
+  const bRows=[{t:1,text:'B first'},{t:3,text:'B second'},{t:8,text:'B last'}];
+  const cRows=[{t:3,text:'C first'},{t:11,text:'C second'},{t:30,text:'C last'}];
+  const {player,audio,loopCommands,browseOther}=await makePlayer(true,{otherRows:bRows,
+    timelines:{c:{rows:cRows,offset:0}},duration:60});
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  browseOther(bRows);
+  player.loadSource({uid:'c',title:'Song C',audio:'/audio/c'});
+  audio.currentTime=5;
+  await player.toggleLineLoop(); // jumps to C and captures C's timeline
+  assert.deepEqual(loopCommands.at(-1),['/audio/c',3,11,5]);
+  browseOther(bRows);
+  await player.seekPlayback(12);
+  assert.equal(player.loopRow(),1);
+  assert.deepEqual(loopCommands.at(-1),['/audio/c',11,30,12]);
+});
+
+test('edited playing-song rows and offset refresh cache before switching to another view',async()=>{
+  const rows=[{t:2,text:'A first'},{t:5,text:'A second'},{t:40,text:'A last'}];
+  const editedRows=[{t:10,text:'A edited first'},{t:20,text:'A edited second'},{t:50,text:'A edited last'}];
+  const bRows=[{t:1,text:'B first'},{t:3,text:'B second'},{t:8,text:'B last'}];
+  const {player,audio,loopCommands,browseOther,setVisibleTimeline}=await makePlayer(true,{rows,duration:60});
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  audio.currentTime=10;
+  await player.toggleLineLoop();
+  setVisibleTimeline(editedRows,3); // edited timestamps and LRC offset are both part of the timeline
+  assert.equal(player.refreshPlayingTimeline(),true);
+  browseOther(bRows,100);
+  await player.seekPlayback(25);
+  assert.equal(player.loopRow(),1);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a',23,53,25]);
+});
+
+test('sentence selection follows idxAt across metadata, blank lines, edges and short final duration',async()=>{
+  const rows=[
+    {t:0,kind:'metadata',text:'credit'},
+    {t:1,kind:'blank',text:''},
+    {t:2,text:'first'},
+    {t:4,kind:'blank',text:''},
+    {t:5,text:'second'},
+    {t:40,text:'last'},
+  ];
+  const {player,audio,loopCommands}=await makePlayer(true,{rows,duration:43});
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  audio.currentTime=2;
+  await player.toggleLineLoop();
+  assert.equal(player.loopRow(),2);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a',2,5,2]);
+  await player.seekPlayback(0); // before first playable line falls back to the first sentence
+  assert.equal(player.loopRow(),2);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a',2,5,2]);
+  await player.seekPlayback(4); // blank timestamp inherits idxAt's previous playable row
+  assert.equal(player.loopRow(),2);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a',2,5,4]);
+  await player.seekPlayback(5); // exact sentence boundary selects the next row
+  assert.equal(player.loopRow(),4);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a',5,40,5]);
+  await player.seekPlayback(42); // final sentence uses start + 8, clamped to duration
+  assert.equal(player.loopRow(),5);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a',40,43,42]);
+  await player.seekPlayback(43); // after the final lyric remains on the last sentence
+  assert.equal(player.loopRow(),5);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a',40,43,43]);
+});
+
+test('failed latest-state application rolls back once and reapplies latest state on original source',async()=>{
+  const rows=[{t:2,text:'first'},{t:5,text:'second'},{t:40,text:'last'}];
+  const {player,audio,controller,el,messages,logs,seeks,loopCommands}=await makePlayer(true,{transitionState:true,rows});
+  player.setAccompanimentPort({getState:()=>state('ready')});
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  audio.currentTime=10;
+  await player.toggleLineLoop();
+  loopCommands.length=0;
+  const seekSong=controller.seekSong;
+  let release;
+  const loading=new Promise(resolve=>{release=resolve;});
+  audio.preload=()=>loading;
+  const switching=player.toggleAccompaniment();
+  await Promise.resolve();
+  player.seekToClientX(40);
+  let failLatestOnce=true;
+  controller.seekSong=async(time,options)=>{
+    if(options?.reportFailure===false && failLatestOnce){
+      failLatestOnce=false;
+      throw new Error('latest seek failed');
+    }
+    return seekSong(time,options);
+  };
+  release();
+  assert.equal(await switching,false);
+  assert.equal(audio.src,'/audio/a');
+  assert.equal(seeks.at(-1),2);
+  assert.deepEqual(loopCommands.at(-1),['/audio/a',2,5,2]);
+  assert.equal(el('accompaniment').textContent,'伴奏：关');
+  assert.equal(messages.length,1);
+  assert.equal(logs.filter(([kind])=>kind==='accompaniment_switch').length,1);
 });
 
 for(const action of ['close','change song']){
@@ -389,6 +838,7 @@ for (const outcome of ['already applied', 'late success', 'late rejection']) {
     };
 
     player.commitAudio();
+    await new Promise(resolve=>setImmediate(resolve));
     await player.applyKey(3);
     await player.applySpeed(1.2);
     await player.toggleLineLoop();
@@ -426,7 +876,12 @@ for (const outcome of ['already applied', 'late success', 'late rejection']) {
     }
     assert.equal(messages.length, messageCount);
     assert.deepEqual(transformCommands.filter(([src]) => src === '/audio/b'), []);
-    assert.deepEqual(loopCommands, [['/audio/a', 5, 40, 5], ['/audio/a'], ['/audio/b', 5, 40, 5]]);
+    const aLoopCommands=loopCommands.filter(([src])=>src==='/audio/a');
+    const bLoopCommands=loopCommands.filter(([src])=>src==='/audio/b');
+    assert.deepEqual(aLoopCommands.filter(([, ...args])=>args.length===3),
+      [['/audio/a',5,20,5]]);
+    assert.deepEqual(aLoopCommands.filter(([, ...args])=>args.length===0), [['/audio/a']]);
+    assert.deepEqual(bLoopCommands, [['/audio/b',5,20,5]]);
 
     await player.applyKey(-2);
     assert.deepEqual(transformCommands.at(-1), ['/audio/b', 1, -2]);

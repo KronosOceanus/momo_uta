@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import array
 import importlib.util
+from importlib.metadata import PackageNotFoundError, version as package_version
 import math
 import os
 import secrets
@@ -91,8 +92,12 @@ def _model_prefetch_supported() -> bool:
     if MODEL != "htdemucs":
         return False
     try:
-        return importlib.util.find_spec("demucs") is not None
-    except (ImportError, ValueError):
+        # Demucs 4.0.x loads htdemucs through legacy torch hub. This startup
+        # prefetch only supports the HF layout used by 4.1+, so older builds
+        # stay quiet and let the first real separation download its own model.
+        parts = tuple(int(part) for part in package_version("demucs").split(".")[:2])
+        return parts >= (4, 1) and importlib.util.find_spec("huggingface_hub") is not None
+    except (ImportError, ValueError, PackageNotFoundError):
         return False
 
 

@@ -15,8 +15,10 @@ async function makeShortcuts(uid='u1'){
   };
   const module=await loadModule(vm.createContext({document}),'shortcuts.js');
   let toggles=0, played=0, muted=0;
+  const seeks=[];
   module.mountShortcuts({
     playingUid:()=>uid,
+    currentSongTime:()=>5,duration:()=>12,seekPlayback:time=>seeks.push(time),
     toggleAccompaniment:()=>{toggles++;},
     togglePlayPause:()=>{played++;},
     toggleMuted:()=>{muted++;},
@@ -27,7 +29,7 @@ async function makeShortcuts(uid='u1'){
     let prevented=false;
     keydown({key,target, ...mods, preventDefault(){prevented=true;}});
     return prevented;
-  },toggles:()=>toggles,played:()=>played,muted:()=>muted,help:()=>help};
+  },toggles:()=>toggles,played:()=>played,muted:()=>muted,seeks,help:()=>help};
 }
 
 test('K toggles accompaniment inside the app but respects focus, modifiers, and repeat rules',async()=>{
@@ -63,4 +65,11 @@ test('K does not trigger while typing and shortcut help documents the app-only k
   shortcuts.key('?');
   assert.match(shortcuts.help().innerHTML,/<kbd>K<\/kbd>/);
   assert.match(shortcuts.help().innerHTML,/伴奏开关/);
+});
+
+test('Shift plus arrows routes ten-second seeks through player.seekPlayback',async()=>{
+  const shortcuts=await makeShortcuts();
+  assert.equal(shortcuts.key('ArrowLeft',{tagName:'DIV'},{shiftKey:true}),true);
+  assert.equal(shortcuts.key('ArrowRight',{tagName:'DIV'},{shiftKey:true}),true);
+  assert.deepEqual(shortcuts.seeks,[0,12]);
 });

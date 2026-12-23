@@ -175,7 +175,9 @@ POSIX:
 ```
 
 ```text
-HF 端点默认走 hf-mirror.com。
+arm64 full（demucs 4.1）的 HF 端点默认走 hf-mirror.com；启动预取走 Hugging Face；
+x86_64 full（demucs 4.0.1）不做启动预取，实际从 torch hub / dl.fbaipublicfiles.com 下载 .th，不受 HF 端点控制；
+首次分离可自行下载；模型预取失败保留提示，不改变 available。
 ```
 
 ## 8. 超时
@@ -435,7 +437,7 @@ POST /api/jobs/cancel_all
 纯音乐：
   按钮不可用；不保存伴奏；不弹 toast
 
-轻量版没有 Demucs：
+历史 macOS thin / Windows 轻量版没有内置 Demucs：
   按钮不可用；不启动任务；不弹 toast
 
 Demucs 已装、模型准备中：

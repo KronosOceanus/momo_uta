@@ -1,6 +1,6 @@
 # 打包
 
-> 已配置 PyInstaller onedir，构建 arm64 / x86_64 的 thin / full `.app`。
+> 已配置 PyInstaller onedir；当前 macOS 只构建 arm64 / x86_64 的 full `.app`。
 
 > Intel / x86_64 适配方案见 [Intel Mac x86_64 适配方案](<../implementation/Intel Mac x86_64适配方案-2026-12-02.md>)。
 
@@ -14,50 +14,45 @@
 
 ```text
 发布产物示例：
-  arm64 / x86_64 的 thin / full .app
+  arm64 / x86_64 的 full .app
   GitHub Release 只发布 DMG
   本地构建默认只输出 .app，不生成 ZIP / DMG / VERSIONS.txt
   需要 ZIP 或 DMG 时显式设置 MOMO_PACKAGE_FORMAT
 ```
 
 ```text
-已配置 PyInstaller onedir，两种版本、两种架构都能构建：
-  thin  薄壳版（外部 demucs；媒体统一 native-only）
-  full  完整版（内置 demucs + torch；不捆绑 FFmpeg）
+已配置 PyInstaller onedir，唯一 macOS 发行版为 full：内置 demucs + torch，媒体统一 native-only。
 ```
 
 ```bash
 # 本地构建（默认只输出 .app）
-./packaging/build.sh thin|full
+./packaging/build.sh full
 
 # 需要 ZIP 时才显式指定
-MOMO_PACKAGE_FORMAT=zip ./packaging/build.sh thin|full
+MOMO_PACKAGE_FORMAT=zip ./packaging/build.sh full
 
 # GitHub 发布（只生成 DMG）
-MOMO_PACKAGE_FORMAT=dmg ./packaging/build.sh thin|full
+MOMO_PACKAGE_FORMAT=dmg ./packaging/build.sh full
 
 # 显式指定架构（x86_64 需要 x86_64 Python 环境）
-MOMO_TARGET_ARCH=arm64 ./packaging/build.sh thin
+MOMO_TARGET_ARCH=arm64 ./packaging/build.sh full
 
 # 清理旧版本 app / 归档；保留当前版本、dist/native 和 dist/build
 make clean-dist
 MOMO_TARGET_ARCH=x86_64 \
 MOMO_PYTHON=.venv-x86/bin/python \
 MOMO_PYINSTALLER=.venv-x86/bin/pyinstaller \
-./packaging/build.sh thin
+./packaging/build.sh full
 ```
 
 ```text
 产物（默认本地格式，按当前构建机架构）：
-  dist/<arch>/thin/桃歌.app
   dist/<arch>/full/桃歌.app
 
 MOMO_PACKAGE_FORMAT=zip 时才额外生成：
-  dist/<arch>/桃歌-<version>-thin-<arch>.zip
   dist/<arch>/桃歌-<version>-full-<arch>.zip
 
 MOMO_PACKAGE_FORMAT=dmg 时生成：
-  dist/<arch>/桃歌-<version>-thin-<arch>.dmg
   dist/<arch>/桃歌-<version>-full-<arch>.dmg
 ```
 
@@ -75,16 +70,18 @@ MOMO_PACKAGE_FORMAT=dmg make check-release   # GitHub DMG
 发布校验默认矩阵：
 
 ```text
-arm64: thin, full
-x86_64: thin, full
+arm64: full
+x86_64: full
 ```
 
 ```bash
 make check-release
 
 # 开发时只检查 arm64
-MOMO_RELEASE_MATRIX=arm64:thin,full make check-release
+MOMO_RELEASE_MATRIX=arm64:full make check-release
 ```
+
+当前本地 `dist/` 为 v1.7.0 两架构 full 构建（arm64 / x86_64 app + DMG + `VERSIONS.txt`），默认 `make check-release` 应通过；重新构建前先按当前版本运行 `make clean-dist`。
 
 x86_64 构建必须使用 x86_64 Python、PyInstaller 和 Swift helper；
 只改 `target_arch` 不会把 arm64 扩展模块变成 x86_64。
@@ -98,14 +95,15 @@ Apple Silicon 上交叉构建 x86_64 时，构建脚本自动把 `packaging/rose
 Apple Silicon + Rosetta 可以运行 x86 Python，但 Swift helper 还需要 x86 Swift 运行库和 SDK。
 只有 arm64 Command Line Tools 时，x86 helper 可能在链接阶段失败；此时使用真实 Intel Mac 或带 x86 SDK 的完整 Xcode。
 
-thin / full 都随包：
+full 包随包：
 
 ```text
 Contents/Helpers/momo-audio
 Contents/Helpers/momo-media
 ```
 
-thin / full 都不随包 FFmpeg；
+打包后会剔除 torchaudio 的 FFmpeg 动态扩展（`libtorchaudio_ffmpeg.so` / `_torchaudio_ffmpeg.so`），保留纯 Python 的 `torchaudio/utils/ffmpeg_utils.py` 兼容模块（torchaudio 2.0 导入链需要它，但缺少 FFmpeg 动态库时不会启用 FFmpeg 功能）；`check-release` 拒绝 ffmpeg/ffprobe/ffplay、libav*/libsw* 以及 torchaudio_ffmpeg 动态库。该清理从 v1.7.0 构建开始生效；v1.6.30 已发布 x86_64 full 为修复前构建，未重建、未直接核验；
+`check-release` 同时校验 arm64 full 内含 `demucs-*.dist-info`，避免冻结包启动预取因缺少分发元数据而静默失效。
 第三方说明见 `THIRD_PARTY_NOTICES.md`。
 
 原生音频 helper：
@@ -128,15 +126,16 @@ Contents/Helpers/momo-audio
 pyproject 不注册 console script，避免安装出一个不可用的 momo-uta 命令。
 ```
 
-### 两个版本
+### 当前版本
 
-| 版本 | 文件 | 内容 | 体积 |
-|---|---|---|---|
-| thin | `桃歌.app`（`<arch>/thin`） | 播放器 + 歌词 + LRC + 翻译 + 外部 demucs | ~231 MB |
-| full | `桃歌.app`（`<arch>/full`） | thin + demucs + torch；不捆绑 FFmpeg | ~860 MB |
+| 版本 | 文件 | 内容 |
+|---|---|---|
+| full | `桃歌.app`（`<arch>/full`） | 播放器 + 歌词 + LRC + 翻译 + Demucs + PyTorch；native-only |
+
+旧版本曾发布 thin 包；当前构建和发布矩阵不再生成 thin。
 
 ```text
-两者共享同一份用户数据：
+arm64 与 x86_64 full 共享同一份用户数据：
   ~/Library/Application Support/momo uta/data
 ```
 
@@ -151,15 +150,15 @@ full 里的 demucs 通过 app 的 --momo-demucs 子命令运行；
 
 ```text
 App：桃歌.app
-Zip：桃歌-<version>-thin.zip / 桃歌-<version>-full.zip
+Zip：桃歌-<version>-full.zip
 CFBundleName / CFBundleDisplayName：桃歌
 ```
 
 保持不变的内部名：
 
 ```text
-可执行文件：momo-uta-thin / momo-uta-full
-Bundle ID：local.momo.uta.thin / local.momo.uta.full
+可执行文件：momo-uta-full
+Bundle ID：local.momo.uta.full
 数据目录：~/Library/Application Support/momo uta
 helper：momo-audio
 ```
@@ -172,25 +171,27 @@ Bundle ID 影响系统身份
 可执行文件和脚本路径不需要给用户看
 ```
 
-thin 和 full 使用同一个 App 显示名，分别放在 `dist/<arch>/thin/`、`dist/<arch>/full/`。
+arm64 与 x86_64 full 使用同一 App 显示名，分别放在 `dist/<arch>/full/`。
 
 `make clean-dist` 按 `pyproject.toml` 的当前版本判断：
 
 ```text
-保留  dist/<arch>/<variant>/桃歌.app（当前版本）
+保留  dist/<arch>/full/桃歌.app（当前版本）
+删除  所有旧 thin app / ZIP / DMG
 保留  dist/native/
 保留  dist/build/（构建中间目录）
 删除  旧版本 .app、旧 ZIP / DMG、dist/test、dist/tools
 ```
-zip 文件名带版本、variant 和架构，避免下载时混淆。打包后用 `scripts/fix_zip_unicode.py` 标记 UTF-8 文件名，避免其他解压工具把 `桃歌.app` 显示成乱码。
+zip 文件名带版本和架构（当前仅 full），避免下载时混淆。打包后用 `scripts/fix_zip_unicode.py` 标记 UTF-8 文件名，避免其他解压工具把 `桃歌.app` 显示成乱码。
 
 ## 0.2 自动发版
 
 `.github/workflows/release.yml` 在推送 `v*` tag 时自动构建：
 
+> 当前候选版本为 **v1.7.0**（本地已构建，尚未发版）；`v1.6.30` 已发布资产作为历史版本保留，不重建、不移动 tag。发版前需完成本地提交与验证，再推送 tag。
+
 ```text
-arm64 单 job：thin → full（顺序，避免占用两个 arm64 runner）
-x86_64 thin / full（两个并行 job）
+arm64 full 与 x86_64 full（两个并行 job）
 ```
 
 矩阵：
@@ -203,6 +204,15 @@ x86_64 → macos-15-intel（Intel）
 每个 job 只生成 DMG，最后 release job 统一上传 DMG 和 checksums。
 GitHub 会去掉资产名中的中文，因此 release 资产名使用 `momo_uta-...`；
 App、窗口和文件名内部仍是「桃歌」。
+
+构建 job 在打包后还会执行：
+
+```text
+冻结包导入门禁：dist/<arch>/full/桃歌.app/Contents/MacOS/momo-uta-full --momo-demucs --help
+构建产物校验：MOMO_RELEASE_MATRIX=<arch>:full MOMO_PACKAGE_FORMAT=dmg make check-release
+```
+
+真实 Demucs 模型测试沿用 cache-hit 策略（冷缓存可联网下载模型，不作为阻塞项）；workflow 已关闭 `cancel-in-progress`，不要通过移动已发布 tag 触发重跑。
 
 Release 正文由 `scripts/release_notes.py` 从 `CHANGELOG.md` 提取当前版本段，
 不再使用 GitHub 自动生成的 commit 摘要。因此发版前必须补好对应版本条目。
@@ -284,7 +294,8 @@ torch
 
 ```text
 demucs / torch 是包体大头。
-full 不查找、不捆绑 FFmpeg。
+`copy_metadata("demucs")` 随包提供 demucs 分发元数据，供 arm64 full 在冻结包里判断 demucs 版本并启用启动预取；x86_64 full 的 demucs 4.0.1 静默跳过启动预取，首次分离时从 torch hub 下载。
+full 不查找、不随包 FFmpeg 可执行或 libav/libsw 动态库；x86_64 full 的 torchaudio 仅保留纯 Python `ffmpeg_utils.py` 兼容模块，不启用 FFmpeg。
 `MOMO_MEDIA_BACKEND=auto/ffmpeg` 和 `MOMO_FFMPEG` 均不受支持。
 ```
 
@@ -293,8 +304,7 @@ full 不查找、不捆绑 FFmpeg。
 当前实际产物：
 
 ```text
-thin.app    ~231 MB
-full.app    ~860 MB
+  full.app    ~860 MB
 ```
 
 ```text
@@ -308,6 +318,8 @@ ZIP / DMG 构建的 sha256 见：
 ```text
 dist/VERSIONS.txt
 ```
+
+`VERSIONS.txt` 只在下一次带 DMG 的构建时重写；`clean-dist` 会清理旧 thin app / ZIP / DMG，但不会回写旧 `VERSIONS.txt`。当前本地已重建两架构 full，生成 v1.7.0 的清单与哈希；每次重新构建后需核对 `VERSIONS.txt` 与本地 DMG 一致。
 
 主要占用：
 
@@ -437,7 +449,7 @@ entitlements 同时写入：
 ```bash
 MOMO_CODESIGN_IDENTITY="Developer ID Application: ..." \
 MOMO_NOTARY_PROFILE="momo-notary" \
-./packaging/build.sh thin
+./packaging/build.sh full
 ```
 
 ```text
@@ -486,10 +498,9 @@ Dock 重新显示
 ```text
 1. 没有签名 / 公证
 2. 没有自动更新
-3. thin 的外部 demucs 需要用户自己安装；媒体转换仍需要 native `momo-media`
-4. thin / full 共享同一份 Application Support 数据
-5. 尚未做 universal2
-6. 尚未做正式首启迁移
+3. 历史 thin 包仍可能保留在旧 release；当前不再构建或发布
+4. 尚未做 universal2
+5. 尚未做正式首启迁移
 ```
 
 ## 13. 相关

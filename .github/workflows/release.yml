@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref_name }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   test:
@@ -46,7 +46,7 @@ jobs:
           make test
 
   build:
-    name: build ${{ matrix.arch }} ${{ matrix.variant }}
+    name: build ${{ matrix.arch }} full
     needs: test
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -54,13 +54,9 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            variant: both
+            variant: full
             runner: macos-15       # Apple Silicon
             python: '3.13'
-          - arch: x86_64
-            variant: thin
-            runner: macos-15-intel # Intel
-            python: '3.11'
           - arch: x86_64
             variant: full
             runner: macos-15-intel
@@ -121,18 +117,29 @@ jobs:
           export MOMO_PYTHON="$PWD/.venv/bin/python"
           export MOMO_PYINSTALLER="$PWD/.venv/bin/pyinstaller"
           export MOMO_PACKAGE_FORMAT=dmg
-          if [ "${{ matrix.variant }}" = "both" ]; then
-            variants="thin full"
-          else
-            variants="${{ matrix.variant }}"
-          fi
-          # Build arm64 thin/full sequentially on the same arm64 runner. Two
-          # parallel arm64 jobs can exceed the hosted macOS queue window.
-          for variant in $variants; do
-            echo "::group::Build $variant"
-            ./packaging/build.sh "$variant"
-            echo "::endgroup::"
-          done
+          ./packaging/build.sh full
+
+      - name: Verify bundled Demucs import
+        # This is independent of the checkpoint cache gate below. It catches
+        # frozen-package import breakage (including torchaudio's __init__ chain)
+        # even when the real model smoke test is skipped on a cold cache.
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="dist/${{ matrix.arch }}/full/桃歌.app/Contents/MacOS/momo-uta-full"
+          test -x "$app"
+          "$app" --momo-demucs --help >/tmp/momo-demucs-help.txt
+          grep -q -- '--two-stems' /tmp/momo-demucs-help.txt
+
+      - name: Check built full DMG and app
+        shell: bash
+        env:
+          MOMO_RELEASE_MATRIX: ${{ matrix.arch }}:full
+          MOMO_PACKAGE_FORMAT: dmg
+        run: |
+          set -euo pipefail
+          . .venv/bin/activate
+          make check-release
 
       - name: Upload DMG
         uses: actions/upload-artifact@v4

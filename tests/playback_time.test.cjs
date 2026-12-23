@@ -73,10 +73,43 @@ test('source transition freezes lyric time until the final source position commi
   assert.equal(playback.currentSongTime(),4.5);
   audio.currentTime=5;
   audio.paused=false;
-  assert.equal(playback.endSourceTransition(7),true);
+  const endState=playback.endSourceTransition(7);
+  assert.equal(endState.userSeek,null);
+  assert.equal(endState.userPlaying,null);
+  assert.equal(endState.userVolume,null);
+  assert.equal(endState.userMuted,null);
   assert.equal(playback.currentSongTime(),5);
   assert.equal(playback.duration(),12);
   assert.equal(paints,1);
+});
+
+test('source transition inherits only pending intent and clears it after commit',async()=>{
+  const {playback}=await makePlayback();
+  playback.beginSourceTransition({current:4,duration:10,playing:true,ended:false,rate:1,key:0,loop:false},1);
+  playback.recordUserIntent({requestedSeek:9,rate:0.8,key:-2,loopEnabled:true});
+  const first=playback.sourceTransitionState(1);
+  assert.equal(first.userSeek,9);
+  assert.equal(first.rate,0.8);
+  assert.equal(first.key,-2);
+  assert.equal(first.loopEnabled,true);
+  assert.ok(first.revision>0);
+  playback.beginSourceTransition({current:4,duration:10,playing:true,ended:false,rate:1,key:0,loop:false},2);
+  const inherited=playback.sourceTransitionState(2);
+  assert.equal(inherited.userSeek,9);
+  assert.equal(inherited.rate,0.8);
+  playback.endSourceTransition(2);
+  playback.beginSourceTransition({current:4,duration:10,playing:true,ended:false,rate:1,key:0,loop:false},3);
+  const fresh=playback.sourceTransitionState(3);
+  assert.equal(fresh.userSeek,null);
+  assert.equal(fresh.rate,null);
+});
+
+test('effective playback context clamps a pending user seek to the known duration',async()=>{
+  const {playback}=await makePlayback();
+  playback.beginSourceTransition({current:4,duration:8,playing:true,ended:false,rate:1,key:0,loop:false},1);
+  playback.recordUserIntent({requestedSeek:39.2});
+  assert.equal(playback.playbackContext().time,8);
+  assert.equal(playback.playbackContext().duration,8);
 });
 
 test('playback seekSong seeks and preserves playing state', async () => {
@@ -169,7 +202,7 @@ test('playback owns toggle, volume, and mute', async () => {
   assert.equal(playback.toggleMuted(), false);
 });
 
-test('playback seek inside loop shifts the loop to the seek target', async () => {
+test('playback seek does not independently shift a native loop span', async () => {
   const {audio, playback} = await makePlayback({ports: {isLineLoopActive: () => true}});
   audio.loop = true;
   audio.loopStart = 2;
@@ -178,11 +211,11 @@ test('playback seek inside loop shifts the loop to the seek target', async () =>
   audio.setLoop = (a, b, f) => { loop = [a, b, f]; return Promise.resolve(true); };
   const ok = await playback.seekSong(3);
   assert.equal(ok, true);
-  assert.deepEqual(loop, [3, 5, 3]);
+  assert.equal(loop, null);
   assert.equal(audio.currentTime, 3);
 });
 
-test('playback closes a line loop when there is no room to shift it at the end', async () => {
+test('playback seek leaves sentence-loop decisions to the player owner', async () => {
   let closed = 0;
   const {audio, playback} = await makePlayback({ports: {
     isLineLoopActive: () => true,
@@ -190,7 +223,7 @@ test('playback closes a line loop when there is no room to shift it at the end',
   }});
   Object.assign(audio, {loop: true, loopStart: 2, loopEnd: 4});
   assert.equal(await playback.seekSong(10), true);
-  assert.equal(closed, 1);
+  assert.equal(closed, 0);
 });
 
 test('playback seek clamps target to duration', async () => {

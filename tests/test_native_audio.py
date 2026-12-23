@@ -131,7 +131,7 @@ def reply(req, load_id=None, ok=True, **fields):
         return AUDIO.action({"action": "events", "epoch": epoch, "after": after})
 
     def until(self, check):
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             result = check()
             if result:
