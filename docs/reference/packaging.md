@@ -86,7 +86,8 @@ MOMO_RELEASE_MATRIX=arm64:full make check-release
 x86_64 构建必须使用 x86_64 Python、PyInstaller 和 Swift helper；
 只改 `target_arch` 不会把 arm64 扩展模块变成 x86_64。
 
-Intel full 使用 Python 3.11 + torch 2.0.0 + torchaudio 2.0.1 + demucs 4.0.1；
+Intel full 使用 Python 3.11 + numpy 1.26.4 + torch 2.0.0 + torchaudio 2.0.1 + demucs 4.0.1；
+arm64 full 使用 Python 3.13 + numpy 2.5.5 + torch 2.15.0 + demucs 4.1.0（demucs 4.1.0 在 macOS arm64 不声明 numpy，需显式安装，否则冻结包 `--momo-demucs` 导入失败）；
 x86_64 full 与 arm64 full 均使用随包 native `momo-media`，不读取 `MOMO_FFMPEG`。
 
 Apple Silicon 上交叉构建 x86_64 时，构建脚本自动把 `packaging/rosetta-bin`
@@ -290,10 +291,11 @@ eval/              评测资产
 ```text
 demucs
 torch
+numpy
 ```
 
 ```text
-demucs / torch 是包体大头。
+demucs / torch 是包体大头；arm64 full 的 demucs 4.1.0 还需要显式安装 numpy。
 `copy_metadata("demucs")` 随包提供 demucs 分发元数据，供 arm64 full 在冻结包里判断 demucs 版本并启用启动预取；x86_64 full 的 demucs 4.0.1 静默跳过启动预取，首次分离时从 torch hub 下载。
 full 不查找、不随包 FFmpeg 可执行或 libav/libsw 动态库；x86_64 full 的 torchaudio 仅保留纯 Python `ffmpeg_utils.py` 兼容模块，不启用 FFmpeg。
 `MOMO_MEDIA_BACKEND=auto/ffmpeg` 和 `MOMO_FFMPEG` 均不受支持。
