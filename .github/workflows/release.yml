@@ -54,12 +54,8 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            variant: thin
+            variant: both
             runner: macos-15       # Apple Silicon
-            python: '3.13'
-          - arch: arm64
-            variant: full
-            runner: macos-15
             python: '3.13'
           - arch: x86_64
             variant: thin
@@ -86,7 +82,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e . pyinstaller
 
-          if [ "${{ matrix.variant }}" = "full" ]; then
+          if [ "${{ matrix.variant }}" != "thin" ]; then
             if [ "${{ matrix.arch }}" = "x86_64" ]; then
               pip install 'numpy==1.26.4' 'torch==2.0.0' 'torchaudio==2.0.1' 'demucs==4.0.1'
             else
@@ -96,7 +92,7 @@ jobs:
 
       - name: Cache Demucs checkpoint
         id: demucs-cache
-        if: matrix.variant == 'full'
+        if: matrix.variant != 'thin'
         uses: actions/cache@v4
         with:
           path: ~/.cache/torch/hub/checkpoints
@@ -105,7 +101,7 @@ jobs:
       - name: Verify full Demucs without FFmpeg
         # The model is not checked into the repository. A cold cache would
         # otherwise turn release into a Hugging Face availability test.
-        if: matrix.variant == 'full' && steps.demucs-cache.outputs.cache-hit == 'true'
+        if: matrix.variant != 'thin' && steps.demucs-cache.outputs.cache-hit == 'true'
         shell: bash
         env:
           MOMO_TEST_REAL_DEMUCS: '1'
@@ -125,7 +121,18 @@ jobs:
           export MOMO_PYTHON="$PWD/.venv/bin/python"
           export MOMO_PYINSTALLER="$PWD/.venv/bin/pyinstaller"
           export MOMO_PACKAGE_FORMAT=dmg
-          ./packaging/build.sh "${{ matrix.variant }}"
+          if [ "${{ matrix.variant }}" = "both" ]; then
+            variants="thin full"
+          else
+            variants="${{ matrix.variant }}"
+          fi
+          # Build arm64 thin/full sequentially on the same arm64 runner. Two
+          # parallel arm64 jobs can exceed the hosted macOS queue window.
+          for variant in $variants; do
+            echo "::group::Build $variant"
+            ./packaging/build.sh "$variant"
+            echo "::endgroup::"
+          done
 
       - name: Upload DMG
         uses: actions/upload-artifact@v4

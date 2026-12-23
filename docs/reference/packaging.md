@@ -189,8 +189,8 @@ zip 文件名带版本、variant 和架构，避免下载时混淆。打包后�
 `.github/workflows/release.yml` 在推送 `v*` tag 时自动构建：
 
 ```text
-arm64 thin / full
-x86_64 thin / full
+arm64 单 job：thin → full（顺序，避免占用两个 arm64 runner）
+x86_64 thin / full（两个并行 job）
 ```
 
 矩阵：
