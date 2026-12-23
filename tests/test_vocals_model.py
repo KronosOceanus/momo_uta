@@ -34,6 +34,21 @@ class TestVocalModelPrefetch(unittest.TestCase):
         self.assertEqual(result["state"], "unavailable")
         self.assertTrue(vocals._MODEL_EVENT.is_set())
 
+    def test_legacy_demucs_does_not_claim_hf_prefetch_support(self):
+        with patch.object(vocals, "package_version", return_value="4.0.1"), \
+             patch.object(vocals.importlib.util, "find_spec", return_value=object()):
+            self.assertFalse(vocals._model_prefetch_supported())
+
+    def test_demucs_41_with_huggingface_hub_supports_prefetch(self):
+        with patch.object(vocals, "package_version", return_value="4.1.0"), \
+             patch.object(vocals.importlib.util, "find_spec", return_value=object()):
+            self.assertTrue(vocals._model_prefetch_supported())
+
+    def test_demucs_41_without_huggingface_hub_skips_prefetch(self):
+        with patch.object(vocals, "package_version", return_value="4.1.0"), \
+             patch.object(vocals.importlib.util, "find_spec", return_value=None):
+            self.assertFalse(vocals._model_prefetch_supported())
+
     def test_cached_model_becomes_ready_without_download(self):
         with patch.object(vocals, "_model_prefetch_supported", return_value=True), \
              patch.object(vocals, "_model_cached", return_value=True), \

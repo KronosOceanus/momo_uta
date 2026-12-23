@@ -50,6 +50,20 @@ test('source switch returns confirmed final source and restores state in order',
   assert.equal(audio.src,'/audio/u?source=accompaniment');
 });
 
+test('source restore reports the actual clamped position and duration',async()=>{
+  const {audio,switcher}=await makeSwitcher();
+  audio.currentTime=29;
+  audio.duration=8;
+  let effective;
+  const result=await switcher.switchTo('/audio/u?source=accompaniment',{
+    onEffectivePosition:value=>{ effective=value; },
+  });
+  assert.equal(result.ok,true);
+  assert.equal(effective.loaded,true);
+  assert.equal(effective.position,8);
+  assert.equal(effective.duration,8);
+});
+
 test('failed accompaniment load rolls back to mix and reports both result fields',async()=>{
   const failed=deferred(), recovered=deferred();
   const {audio,switcher}=await makeSwitcher([failed,recovered]);

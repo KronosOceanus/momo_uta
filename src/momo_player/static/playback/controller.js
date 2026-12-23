@@ -2,8 +2,6 @@
 export function createPlaybackController({
   audio,
   getKey = () => 0,
-  isLineLoopActive = () => false,
-  closeLineLoop,
   reportClientError,
   showError,
   paintTransport,
@@ -20,6 +18,44 @@ const TICK_MS = 16;
 
 let pendingSeek=null;
 let sourceTransition=null;
+let effectivePosition={sourceToken:null,time:0,duration:0,ready:false};
+const clampTime=(time,duration)=>{
+  const value=Math.max(0,+time||0);
+  return duration>0?Math.min(value,duration):value;
+};
+function intentPatch(patch, {user=true}={}){
+  if(!sourceTransition) return;
+  Object.entries(patch||{}).forEach(([key,value])=>{
+    if(value!==undefined) sourceTransition.intent[key]=value;
+  });
+  if(user) sourceTransition.intent.revision++;
+}
+function setEffectivePosition(time,duration,token){
+  if(token!==undefined && (!sourceTransition || sourceTransition.token!==token)) return false;
+  const nextDuration=Math.max(0,+duration||0);
+  effectivePosition={sourceToken:token??effectivePosition.sourceToken,
+    time:clampTime(time,nextDuration),duration:nextDuration,ready:true};
+  if(sourceTransition && (token===undefined || sourceTransition.token===token)){
+    sourceTransition.effective={...effectivePosition};
+  }
+  return true;
+}
+function playbackContext(){
+  const duration=Math.max(0,+(
+    sourceTransition?.effective?.duration || audio?.duration || effectivePosition.duration || 0
+  )||0);
+  const requested=sourceTransition?.intent?.requestedSeek;
+  const actual=sourceTransition
+    ? (sourceTransition.effective?.ready
+      ? sourceTransition.effective.time
+      : (pendingSeek && pendingSeek.url===audio?.src ? pendingSeek.target
+        : sourceTransition.snapshot?.songTime ?? audio?.currentTime))
+    : (pendingSeek && pendingSeek.url===audio?.src ? pendingSeek.target : audio?.currentTime);
+  return {time:clampTime(requested!==null && requested!==undefined ? requested : actual,duration),
+    duration, transitioning:!!sourceTransition,
+    revision:sourceTransition?.intent?.revision||0,
+    sourceToken:sourceTransition?.token ?? effectivePosition.sourceToken};
+}
 function snapshot(){
   const actualTime=audio ? Math.max(0, +audio.currentTime || 0) : 0;
   const songTime=pendingSeek && pendingSeek.url===audio?.src ? pendingSeek.target : actualTime;
@@ -39,7 +75,17 @@ function snapshot(){
   };
 }
 function beginSourceTransition(snapshot, token){
-  sourceTransition={token,snapshot:{
+  const previous=sourceTransition?.intent;
+  sourceTransition={token,intent:{
+    revision:previous?.revision||0,
+    requestedSeek:previous?.requestedSeek ?? null,
+    userPlaying:previous?.userPlaying ?? null,
+    userVolume:previous?.userVolume ?? null,
+    userMuted:previous?.userMuted ?? null,
+    rate:previous?.rate ?? null,
+    key:previous?.key ?? null,
+    loopEnabled:previous?.loopEnabled ?? null,
+  },effective:{sourceToken:token,time:Math.max(0,+snapshot?.current||0),duration:Math.max(0,+snapshot?.duration||0),ready:false},snapshot:{
     songTime:Math.max(0,+snapshot?.current||0),
     duration:Math.max(0,+snapshot?.duration||0),
     playing:!!snapshot?.playing,
@@ -49,17 +95,26 @@ function beginSourceTransition(snapshot, token){
     loop:!!snapshot?.loop,
     error:audio?.lastError||'',
   }};
+  effectivePosition={...sourceTransition.effective};
 }
 function endSourceTransition(token){
   if(!sourceTransition || sourceTransition.token!==token) return false;
+  const state={...sourceTransition.intent,userSeek:sourceTransition.intent.requestedSeek,
+    effective:{...sourceTransition.effective},sourceToken:token};
+  effectivePosition={...sourceTransition.effective,sourceToken:token};
   sourceTransition=null;
   paintTransport?.();
   if(shouldDrawWaveFrame()) drawWaveFrame?.();
-  return true;
+  return state;
+}
+function sourceTransitionState(token){
+  if(!sourceTransition || (token!==undefined && sourceTransition.token!==token)) return null;
+  return {...sourceTransition.intent,userSeek:sourceTransition.intent.requestedSeek,
+    effective:{...sourceTransition.effective},sourceToken:sourceTransition.token};
 }
 function isSourceTransitioning(){ return !!sourceTransition; }
-function currentSongTime(){ return snapshot().songTime; }
-function currentDuration(){ return snapshot().duration; }
+function currentSongTime(){ return playbackContext().time; }
+function currentDuration(){ return playbackContext().duration; }
 let seekSeq=0;
 let desiredPlaying=false;
 let intentSeq=0;
@@ -85,9 +140,10 @@ function seekFailed(e, timeout){
   reportClientError?.('playback_seek', msg, '', {});
   showError?.(msg);
 }
-async function seekSong(t){
+async function seekSong(t, {reportFailure=true,recordIntent=true}={}){
   if(!audio) return false;
   let target=Math.max(0, +t || 0);
+  if(recordIntent) intentPatch({requestedSeek:target});
   const seq=++seekSeq;
   const url=audio.src;
   if(intentSeq===0 && seekDepth===0) desiredPlaying=!audio.paused;
@@ -106,40 +162,31 @@ async function seekSong(t){
     await audio.preload();
     if(!same()) return false;
     if(audio.readyState<1 && !await waitEvent('canplay',900)){
-      if(same()) seekFailed(null,true);
+       if(same() && reportFailure) seekFailed(null,true);
       return false;
     }
     if(!same()) return false;
     const duration=Math.max(0, +audio.duration || 0);
     if(duration > 0) target=Math.min(target, duration);
-    const loopWasActive=!!(isLineLoopActive() && audio.loop && audio.loopEnd > audio.loopStart);
-    const loopSpan=loopWasActive ? audio.loopEnd-audio.loopStart : 0;
+    if(sourceTransition) intentPatch({requestedSeek:target},{user:false});
     const seeked=waitEvent('seeked', 900);
     let seekPromise=null;
     if(typeof audio.seek==='function') seekPromise=audio.seek(target);
     else audio.currentTime=target;
     if(!await seeked){
       if(seekPromise) await seekPromise.catch(()=>{});
-      if(same()) seekFailed(null,true);
+       if(same() && reportFailure) seekFailed(null,true);
       return false;
     }
     if(seekPromise) await seekPromise;
     if(!same()) return false;
-    if(loopWasActive){
-      const end=Math.min(audio.duration || (target+loopSpan), target+loopSpan);
-      if(end > target + 0.05){
-        await setLoop(target,end,target);
-        if(!same()) return false;
-      }else{
-        closeLineLoop?.();
-      }
-    }
+    setEffectivePosition(Math.max(0,+audio.currentTime||target),Math.max(0,+audio.duration||0),sourceTransition?.token);
     if(wantPlaying && intentCurrent()) await audio.play();
     if(!same()) return false;
     paintTransport?.();
     return true;
   }catch(e){
-    if(same()) seekFailed(e,false);
+    if(same() && reportFailure) seekFailed(e,false);
     return false;
   }finally{
     if(pendingSeek?.seq===seq) pendingSeek=null;
@@ -151,32 +198,44 @@ async function seekSong(t){
     }
   }
 }
-function play(){
+function play({reportFailure=true,recordIntent=true}={}){
   desiredPlaying=true; intentSeq++;
+  if(recordIntent) intentPatch({userPlaying:true});
   const p=audio ? audio.play() : Promise.resolve();
   return Promise.resolve(p).catch(e=>{
     desiredPlaying=false; intentSeq++;
-    reportClientError?.('playback_play', e.message, '', {});
-    showError?.('播放失败：'+e.message);
+    if(reportFailure){
+      reportClientError?.('playback_play', e.message, '', {});
+      showError?.('播放失败：'+e.message);
+    }
     throw e;
   });
 }
-function pause(){ desiredPlaying=false; intentSeq++; if(audio) return audio.pause(); }
+function pause({recordIntent=true}={}){ desiredPlaying=false; intentSeq++; if(recordIntent) intentPatch({userPlaying:false}); if(audio) return audio.pause(); }
 function toggle(){
   if(!audio) return;
   if(audio.paused) return play();
   pause();
 }
-function setVolume(v){
+function setVolume(v,{recordIntent=true}={}){
   const n=Math.max(0, Math.min(1, +v || 0));
   if(audio) audio.volume=n;
+  if(recordIntent) intentPatch({userVolume:n});
   return n;
 }
 function getVolume(){ return audio ? audio.volume : 1; }
-function setMuted(m){
+function setMuted(m,{recordIntent=true}={}){
   const v=!!m;
   if(audio) audio.muted=v;
+  if(recordIntent) intentPatch({userMuted:v});
   return v;
+}
+function applyVolume(value, muted,{recordIntent=true}={}){
+  const n=Math.max(0,Math.min(1,+value||0)), m=!!muted;
+  if(recordIntent) intentPatch({userVolume:n,userMuted:m});
+  if(audio?.applyVolume) return audio.applyVolume(n,m);
+  if(audio){ audio.volume=n; audio.muted=m; }
+  return true;
 }
 function getMuted(){ return !!audio?.muted; }
 function toggleMuted(){ return setMuted(!getMuted()); }
@@ -212,11 +271,13 @@ if(audio){
   ['pause','ended','emptied'].forEach(ev=>audio.addEventListener(ev,stop));
 }
 
-return {snapshot, currentSongTime, duration:currentDuration,
-        seekSong, play, pause, toggle,
-        setVolume, getVolume, setMuted, getMuted, toggleMuted,
+ return {snapshot, currentSongTime, duration:currentDuration, playbackContext,
+         seekSong, play, pause, toggle,
+        setVolume, getVolume, setMuted, getMuted, toggleMuted, applyVolume,
         setLoop, clearLoop, setTransform, resync, kick, stop,
-        beginSourceTransition, endSourceTransition, isSourceTransitioning};
+         beginSourceTransition, endSourceTransition, sourceTransitionState, isSourceTransitioning,
+         recordUserIntent:patch=>intentPatch(patch), applyInternalIntent:patch=>intentPatch(patch,{user:false}),
+         setEffectivePosition, effectivePosition:()=>({...effectivePosition})};
 }
 
 /* DOM lifecycle binding is separate from the engine and transport owners. */

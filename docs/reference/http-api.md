@@ -181,7 +181,7 @@ state / error:
 ```text
 前端通过 available / reason 判断伴奏按钮是否“不可用”；
 模型预取状态只显示提示，不决定环境能力。
-thin 使用外部 demucs 时 available 可以为 true，同时 state 可能为 unavailable。
+开发环境配置外部 demucs 时 available 可以为 true，同时 state 可能为 unavailable；这不表示 macOS 仍发布 thin 包。
 ```
 
 ## 2. POST

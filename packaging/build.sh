@@ -2,10 +2,10 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-VARIANT="${1:-thin}"
+VARIANT="${1:-full}"
 case "$VARIANT" in
-  thin|full) ;;
-  *) echo "usage: $0 thin|full" >&2; exit 2 ;;
+  full) ;;
+  *) echo "usage: $0 [full]" >&2; exit 2 ;;
 esac
 
 ARCH="${MOMO_TARGET_ARCH:-$(uname -m)}"
@@ -80,6 +80,8 @@ BUILT_APP="$OUT/$NAME.app"
 APP="$OUT/桃歌.app"
 rm -rf "$APP"
 mv "$BUILT_APP" "$APP"
+# Remove the unused torchaudio FFmpeg integration before signing the app.
+"$PYTHON" scripts/strip_torchaudio_ffmpeg.py "$APP"
 # COLLECT leaves a raw onedir beside the .app; it is not part of the package.
 rm -rf "$OUT/$NAME"
 mkdir -p "$APP/Contents/Helpers"
@@ -127,7 +129,7 @@ else
     echo "date: $(date '+%Y-%m-%d %H:%M:%S')"
     echo
     for a in arm64 x86_64; do
-      for v in thin full; do
+      for v in full; do
         z="$DIST_ROOT/$a/桃歌-${VERSION}-${v}-${a}.zip"
         if [ -f "$z" ]; then
           sum=$(shasum -a 256 "$z" | awk '{print $1}')

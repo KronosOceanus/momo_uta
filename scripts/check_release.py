@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""检查已构建的 thin/full 包：版本、架构、helper、签名和选定格式。"""
+"""检查已构建的 full 包：版本、架构、helper、签名和选定格式。"""
 from __future__ import annotations
 
 import os
@@ -41,8 +41,9 @@ def ffmpeg_artifact(path: str | Path) -> bool:
     """Recognize FFmpeg executables and their commonly bundled shared libraries."""
     names = [part.lower() for part in Path(path).parts]
     executables = {"ffmpeg", "ffprobe", "ffplay"}
-    libraries = ("libavcodec", "libavformat", "libavutil", "libavfilter",
-                 "libswresample", "libswscale", "libpostproc")
+    libraries = ("libavcodec", "libavformat", "libavutil", "libavfilter", "libavdevice",
+                 "libswresample", "libswscale", "libpostproc", "libtorchaudio_ffmpeg",
+                 "_torchaudio_ffmpeg")
     return any(name in executables or name.startswith(libraries) for name in names)
 
 
@@ -118,6 +119,11 @@ def check(variant: str, arch: str, want: str) -> bool:
     if not exe.is_file():
         print(f"✗ {arch}/{variant}: 缺少可执行文件 {exe}")
         ok = False
+    if arch == "arm64":
+        resources = app / "Contents" / "Resources"
+        if not any(resources.glob("demucs-*.dist-info")):
+            print(f"✗ {arch}/{variant}: 缺少 demucs 分发元数据，冻结包启动预取会失效")
+            ok = False
     tools = [("app", exe), ("helper", helper), ("momo-media", media_helper)]
     for label, path in tools:
         got_archs = archs(path) if path.is_file() else set()
@@ -162,8 +168,8 @@ def check(variant: str, arch: str, want: str) -> bool:
 
 
 def matrix() -> list[tuple[str, list[str]]]:
-    """默认发布矩阵：arm64 与 x86_64 都提供 thin/full。"""
-    raw = os.environ.get("MOMO_RELEASE_MATRIX", "arm64:thin,full;x86_64:thin,full")
+    """默认发布矩阵：arm64 与 x86_64 都提供 full。"""
+    raw = os.environ.get("MOMO_RELEASE_MATRIX", "arm64:full;x86_64:full")
     out: list[tuple[str, list[str]]] = []
     for item in raw.split(";"):
         item = item.strip()
@@ -176,7 +182,7 @@ def matrix() -> list[tuple[str, list[str]]]:
         if arch not in ("arm64", "x86_64"):
             raise SystemExit(f"unsupported arch: {arch}")
         names = [v.strip() for v in variants.split(",") if v.strip()]
-        bad = [v for v in names if v not in ("thin", "full")]
+        bad = [v for v in names if v != "full"]
         if bad:
             raise SystemExit(f"unsupported variant: {', '.join(bad)}")
         out.append((arch, names))

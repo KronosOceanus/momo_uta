@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.7.0] - 2026-12-23
+
+### macOS 发行矩阵
+
+- macOS 移除 thin 变体，只保留 arm64 / x86_64 full 包；build、spec、release workflow、clean-dist、check-release、官网和文档同步。
+- 本地旧 thin app / DMG 由 `clean-dist` 清理；`v1.6.30` 历史 Release 中的 thin 资产保留不变。
+
+### 只播伴奏
+
+- 切源进行中 capability 变为不可用时，不再撤销已开始的切源事务，避免按钮“不可用”但实际播放伴奏。
+- 切源进行中允许用户 seek / 播放暂停 / 变速 / 升降 key / 单句循环 / 音量操作；切源完成时采用用户最新状态。
+- 所有 seek 入口统一 `player.seekPlayback`；±10s、波形步进、拖条、上一句/下一句与切源中相对定位统一使用 `playbackContext` 的最新有效位置/时长。
+- 单句循环区间始终由当前播放位置所在句派生；循环开启时 seek 按目标句重建区间，循环关闭时 seek 只定位；播放 A 查看 B 时关闭循环不切页/不跳回，开启才回到 A。
+- 播放歌曲时间线按 uid 缓存，查看其他歌曲时使用播放歌曲的行与 offset；离开播放歌曲视图前在 flush 后刷新。
+- 切源事务引入 `PlaybackIntent` revision 与 `EffectivePosition`：快速二次切源继承未完成事务的意图，旧事务按 token 丢弃；新旧源时长不同时按新源实际有效位置 clamp；loop 最终由 player 在有效位置与最新时间线上重建。
+- 补真实 transport 绑定测试与真实 controller+player 集成回归（快速二次切源、短源 clamp、applyLatest revision 收敛）。
+- 同歌重载/重新开始：保持伴奏、变调、变速，不保持单句循环；自动恢复速度/key 失败时 toast 一次，并把 UI/引擎回滚到默认状态。
+- pending intent 不再掩盖 capability `unavailable`；按钮严格按契约显示不可用，切源完成后已加载伴奏仍可关闭。
+- 音频预加载失败后“开始”不再继续 seek/play。
+
+### 发布与打包
+
+- x86_64 full 构建剔除 torchaudio 的 FFmpeg 动态扩展，保留纯 Python `ffmpeg_utils.py` 兼容模块；`check-release` 检测 libavdevice / torchaudio_ffmpeg 并允许兼容模块。
+- release workflow 增加冻结包 `--momo-demucs --help` 导入门禁和构建后 `check-release`；关闭 `cancel-in-progress`。
+- arm64 full 打包 `demucs` 分发元数据，启动 HF 预取在冻结包内可用；x86_64 full（demucs 4.0.1）静默跳过预取，首次分离时下载；模型预取失败保留提示。
+- Demucs 冷缓存可联网下载，沿用既有 cache-hit 策略；不作为阻塞项。
+- 测试基线更新为 739 Python（skipped=1）/ 290 Node。
+
+`v1.7.0` 尚未打 tag / 发布；`v1.6.30` 已发布资产作为历史版本保留，不重建、不移动 tag。
+
 ## [1.6.30] - 2026-12-23
 
 ### 只播伴奏

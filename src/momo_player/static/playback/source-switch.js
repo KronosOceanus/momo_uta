@@ -1,4 +1,4 @@
-/* Ordered, cancelable source change that preserves the live playback state. */
+/* Ordered, cancelable source change; sentence-loop state is rebuilt by player. */
 export function createSourceSwitcher({audio, metadataTimeoutMs=8000,
   scheduleTimeout=(fn,ms)=>setTimeout(fn,ms), cancelTimeout=id=>clearTimeout(id)}) {
   let sequence=0;
@@ -13,9 +13,6 @@ export function createSourceSwitcher({audio, metadataTimeoutMs=8000,
       ended:!!audio?.ended,
       rate:+audio?.playbackRate||1,
       key:+key||0,
-      loop:!!audio?.loop,
-      loopStart:Math.max(0,+audio?.loopStart||0),
-      loopEnd:Math.max(0,+audio?.loopEnd||0),
       volume:Math.max(0,Math.min(1,+audio?.volume||0)),
       muted:!!audio?.muted,
     };
@@ -68,17 +65,6 @@ export function createSourceSwitcher({audio, metadataTimeoutMs=8000,
       }else{
         audio.playbackRate=snapshot.rate;
       }
-      if(snapshot.loop && typeof audio.setLoop==='function'){
-        const start=duration>0?Math.min(snapshot.loopStart,duration):snapshot.loopStart;
-        const end=duration>0?Math.min(snapshot.loopEnd,duration):snapshot.loopEnd;
-        if(end>start){
-          const loopResult=await audio.setLoop(start,end,Math.max(start,Math.min(position,end)));
-          if(loopResult===null || !current(token,isCurrent)) throw new Error('loop 已失效');
-        }else if(typeof audio.clearLoop==='function'){
-          await audio.clearLoop();
-          if(!current(token,isCurrent)) throw new Error('loop 已失效');
-        }
-      }
       if(typeof audio.applyVolume==='function'){
         const volumeResult=await audio.applyVolume(snapshot.volume,snapshot.muted);
         if(volumeResult===null || !current(token,isCurrent)) throw new Error('volume 已失效');
@@ -90,7 +76,8 @@ export function createSourceSwitcher({audio, metadataTimeoutMs=8000,
         await audio.play();
         if(!current(token,isCurrent)) throw new Error('play 已失效');
       }
-      return {loaded:true};
+      return {loaded:true, position:Math.max(0,+audio.currentTime||position),
+        duration:Math.max(0,+audio.duration||duration)};
     }catch(error){
       error.sourceLoaded=loaded;
       throw error;
@@ -98,7 +85,7 @@ export function createSourceSwitcher({audio, metadataTimeoutMs=8000,
   }
 
   async function switchTo(source, {key=0, getCurrentTime, getDuration,
-    isCurrent=()=>true, onBegin=()=>{}, onFinish=()=>{}}={}){
+    isCurrent=()=>true, onBegin=()=>{}, onEffectivePosition=()=>{}, applyLatest=()=>{}, onFinish=()=>{}}={}){
     const token=++sequence;
     // A rapid second click inherits the original capture instead of sampling a
     // half-loaded source whose time has already reset to zero.
@@ -107,7 +94,7 @@ export function createSourceSwitcher({audio, metadataTimeoutMs=8000,
       snapshot.current=Math.max(0,+getCurrentTime()||0);
     if(!pending && typeof getDuration==='function')
       snapshot.duration=Math.max(0,+getDuration()||0);
-    pending={token,snapshot,onFinish};
+    pending={token,snapshot,onFinish,source};
     onBegin(snapshot,token);
     const staleResult=()=>{
       const result={ok:false,stale:true,rolledBack:false,finalSource:null};
@@ -121,7 +108,11 @@ export function createSourceSwitcher({audio, metadataTimeoutMs=8000,
       return result;
     };
     try{
-      await restore(snapshot,source,token,isCurrent);
+      const restored=await restore(snapshot,source,token,isCurrent);
+      if(!current(token,isCurrent)) return staleResult();
+      onEffectivePosition(restored,token);
+      const latest=await applyLatest(snapshot,token,restored);
+      if(latest===false) throw new Error('应用切源期间的最新播放状态失败');
       if(!current(token,isCurrent)) return staleResult();
       const result={ok:true,stale:false,rolledBack:false,finalSource:sourceKind(source)};
       pending=null;
@@ -133,9 +124,10 @@ export function createSourceSwitcher({audio, metadataTimeoutMs=8000,
       let finalSource=error.sourceLoaded?sourceKind(source):null;
       if(snapshot.src){
         try{
-          await restore(snapshot,snapshot.src,token,isCurrent);
+          const restored=await restore(snapshot,snapshot.src,token,isCurrent);
           rolledBack=true;
           finalSource=sourceKind(snapshot.src);
+          onEffectivePosition(restored,token);
         }catch(error2){
           rollbackError=error2;
           // The rollback wrote snapshot.src before awaiting preload. Once that
@@ -145,6 +137,17 @@ export function createSourceSwitcher({audio, metadataTimeoutMs=8000,
         }
       }
       if(!current(token,isCurrent)) return staleResult();
+      // User input remains allowed during rollback too. Once the original
+      // source is confirmed, apply the latest intent there without starting a
+      // second source rollback if that final application itself fails.
+      if(rolledBack){
+        try{
+           if(await applyLatest(snapshot,token)===false)
+            throw new Error('回滚音源后应用最新播放状态失败');
+        }catch(error2){
+          if(!rollbackError) rollbackError=error2;
+        }
+      }
       if(!finalSource){
         try{
           if(!current(token,isCurrent)) return staleResult();
@@ -170,5 +173,6 @@ export function createSourceSwitcher({audio, metadataTimeoutMs=8000,
     }
   }
   return {capture, switchTo, invalidate, isPending:()=>!!pending,
+    pendingSource:()=>pending?sourceKind(pending.source):null,
     get sequence(){return sequence;}};
 }

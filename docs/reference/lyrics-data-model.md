@@ -614,7 +614,7 @@ metadata/blank 统一
 
 ```text
 song_payload 从 rows 派生 playable
-单句循环使用 lid
+单句循环按当前播放位置所在 playable 行派生（不保存旧区间）
 ```
 
 ### 第 8 步：清理

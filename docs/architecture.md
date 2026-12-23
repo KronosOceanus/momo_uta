@@ -361,8 +361,8 @@ editor/
   session.js           保存、冲突、覆盖、flush
 playback/
   native-audio.js      Swift helper 协议适配
-  controller.js        音频时间 / seek / loop / 帧
-  player.js            播放状态与命令，不直接访问 DOM
+  controller.js        音频时间 / seek / EffectivePosition / 帧
+  player.js            播放状态、PlaybackIntent、loop 派生与命令，不直接访问 DOM
   source-switch.js     原曲/伴奏切源事务、回滚与最终音源确认
   player-view.js       播放条 / 刻度 / 控件 / 歌词高亮 / 交互几何
   player-values.js     播放视图与 owner 共用的纯格式化与取值规则
@@ -549,7 +549,8 @@ playing.uid() = A     当前播放
 切换播放源不等于切换查看页面。
 A = B：上一首/下一首跟随新 A。
 A ≠ B：只切音频，页面保持 B。
-句级操作会先回到 A。
+开启单句循环、上一句/下一句等需要播放歌曲上下文的句级操作会先回到 A；
+关闭播放歌曲的循环不因查看 B 而跳页。
 ```
 
 ### 6.2 关闭翻译列
@@ -571,8 +572,8 @@ lrcPayload() 仍然携带 trans
 | `lyrics/document.js` | song / lines / credits / current / mode / offset / noMatch | selector + `loadDocument` / 查找与编辑命令 |
 | `editor/view.js` | rows / selection / undo / dirty / conflict / baseVersion / generation | 编辑命令、`rowsForTimeline`、`isDirty` / `isLocked` |
 | `editor/session.js` | 保存队列 / 冲突 / 保存代次 | `saveLrc` / `flushLrc` / `resolveLrcConflict` |
-| `playback/player.js` | source uid / item / mode / shuffle / loop / rate / key / accompanimentIntent / activeSource | `loadSource` / 播放命令 / `setAccompanimentPort` / `toggleAccompaniment` / `syncAccompaniment` / `onAccompanimentStateChanged` / selector |
-| `playback/controller.js` | 当前音频时间 / seek / loop / 帧 / source transition 快照 | `currentSongTime` / `seekSong` / `play` / `pause` / `beginSourceTransition` / `endSourceTransition` / `isSourceTransitioning` |
+| `playback/player.js` | source uid / item / mode / shuffle / loop / rate / key / PlaybackIntent 派生 / accompanimentIntent / activeSource | `loadSource` / `playbackContext` / `seekBy` / `seekRatio` / 播放命令 / `setAccompanimentPort` / `toggleAccompaniment` / `syncAccompaniment` / `onAccompanimentStateChanged` / selector |
+| `playback/controller.js` | 当前音频时间 / seek / EffectivePosition / PlaybackIntent revision / 帧 / source transition 快照 | `currentSongTime` / `playbackContext` / `seekSong` / `recordUserIntent` / `setEffectivePosition` / `play` / `pause` / `beginSourceTransition` / `endSourceTransition` / `isSourceTransitioning` |
 | `library.js` | lists / items / selection / open / drag | `findSong` / `songOrderUids` / 列表命令 / summaries |
 | `waveform.js` | 波形数据 / 视口 / 缩放 / 标记 | `load` / `draw` / 定位 |
 | `vocals.js` | 人声任务 / 伴奏缓存状态 / capability / refresh 代次 | `showSong` / `hasAudio` / `startVocals` / `accompanimentState` / `refreshAccompanimentState` / `requestAccompaniment` / `setPlaybackHooks` / `retryModelProbe` |

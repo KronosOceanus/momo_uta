@@ -53,10 +53,20 @@ def clean(dist: Path = DIST, version: str | None = None) -> dict[str, list[str]]
             removed.append(str(target))
 
     for arch in ("arm64", "x86_64"):
-        for variant in ("thin", "full"):
-            app = dist / arch / variant / "桃歌.app"
-            if not app.is_dir():
-                continue
+        thin_dir = dist / arch / "thin"
+        thin_app = thin_dir / "桃歌.app"
+        if thin_app.is_dir():
+            shutil.rmtree(thin_app)
+            removed.append(str(thin_app))
+        if thin_dir.is_dir():
+            # Remove the whole retired variant directory, including Finder
+            # metadata left behind after deleting the app.
+            shutil.rmtree(thin_dir)
+            removed.append(str(thin_dir))
+            _prune_empty(thin_dir.parent, dist)
+
+        app = dist / arch / "full" / "桃歌.app"
+        if app.is_dir():
             if app_version(app) == version:
                 kept.append(str(app))
             else:
@@ -68,6 +78,10 @@ def clean(dist: Path = DIST, version: str | None = None) -> dict[str, list[str]]
         if arch_dir.is_dir():
             for artifact in sorted(arch_dir.iterdir()):
                 if not artifact.is_file() or artifact.suffix not in (".zip", ".dmg"):
+                    continue
+                if "-thin-" in artifact.name:
+                    artifact.unlink()
+                    removed.append(str(artifact))
                     continue
                 match = re.search(r"(\d+\.\d+\.\d+)", artifact.name)
                 if match and match.group(1) == version:

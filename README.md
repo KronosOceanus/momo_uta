@@ -5,7 +5,7 @@
 <h1 align="center">桃歌 · momo uta</h1>
 
 <p align="center">
-  <strong>v1.6.30</strong>
+  <strong>v1.7.0</strong>
   <br>
 
   日语歌练习神器
@@ -89,8 +89,8 @@
 
 - 进入 LRC 编辑模式或点击伴奏按钮时按需启动人声分离；任务串行执行，人声与伴奏结果缓存，上限 8GB
 - 只播伴奏：按钮或 `K` 切换原曲/伴奏，切歌自动回到原曲，切源时保持当前速度和升降 key
-- `thin` 与 `full` 都使用 macOS 原生媒体解码，不捆绑 FFmpeg；`full` 额外包含 Demucs / PyTorch
-- 人声分离需要 Demucs：`full` 提供应用内组件；`thin` 需用户自行安装并配置 Demucs
+- macOS 仅发布完整版，使用原生媒体解码并内置 Demucs / PyTorch；不提供 FFmpeg 后端
+- Windows 由独立项目维护，包型与发布节奏另行确定
 - 媒体后端彻底 native-only；`MOMO_MEDIA_BACKEND` 只接受 `native`
 - 原生不支持的格式返回 `unsupported_format`，不会启动 FFmpeg 回退
 
@@ -111,9 +111,9 @@ make app
 
 ## 安装包
 
-安装包的最低系统版本配置为 macOS 12；macOS 12 与 Intel 真机未验证，不作兼容声明。A7 本机候选已验证 Apple Silicon（arm64）与 Rosetta x86_64 的 `thin` / `full`；两种包型均不捆绑 FFmpeg，`thin` 不带 Demucs / PyTorch，`full` 带 Demucs / PyTorch。内置 Demucs 的烟测使用本机缓存模型；首次联网下载、Developer ID、公证及外部分发仍未验收。详见 [v1.6.19 发布审计](docs/audits/从1.6.12开始的更新审计-2026-12-11.md)。
+macOS 安装包最低系统版本配置为 macOS 12；macOS 12 与 Intel 真机兼容性仍须以 full 包实测为准。当前 macOS 发行矩阵只提供 Apple Silicon（arm64）与 Intel（x86_64）完整版。既往版本曾同时提供 thin/full；旧版验证情况见 [v1.6.19 发布审计](docs/audits/从1.6.12开始的更新审计-2026-12-11.md)、[v1.6.30 发布记录](docs/audits/桃歌1.6.30发布记录-2026-12-23.md) 与 [第四轮审计](docs/audits/只播伴奏第四轮审计-2026-12-23.md)。当前 v1.7.0 为本地候选（尚未发版）；v1.6.30 资产作为历史版本保留。首次联网下载、Developer ID、公证及外部分发仍未验收。
 
-Windows 版本单独维护在 [momo_uta_windows](https://github.com/KronosOceanus/momo_uta_windows)，提供 Windows 10/11 x64 的完整版和轻量版。
+Windows 版本单独维护在 [momo_uta_windows](https://github.com/KronosOceanus/momo_uta_windows)，其完整版和轻量版不属于本仓库 macOS 发行矩阵。
 
 ## 数据与隐私
 

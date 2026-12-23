@@ -15,11 +15,13 @@ def make_app(path: Path, version: str) -> None:
 
 
 class TestCleanDist(unittest.TestCase):
-    def test_keeps_current_apps_and_build_native_removes_stale_and_test_dirs(self):
+    def test_keeps_current_full_and_removes_thin_stale_and_test_dirs(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
-            current = root / "arm64" / "thin" / "桃歌.app"
+            removed_thin = root / "arm64" / "thin" / "桃歌.app"
+            current = root / "arm64" / "full" / "桃歌.app"
             old = root / "x86_64" / "full" / "桃歌.app"
+            make_app(removed_thin, "1.6.21")
             make_app(current, "1.6.21")
             make_app(old, "1.6.10")
             (root / "build").mkdir()
@@ -28,20 +30,24 @@ class TestCleanDist(unittest.TestCase):
             (root / "native" / "keep").write_text("x")
             (root / "test").mkdir()
             (root / "tools").mkdir()
-            current_zip = root / "arm64" / "桃歌-1.6.21-thin-arm64.zip"
-            old_zip = root / "arm64" / "桃歌-1.6.10-thin-arm64.zip"
+            thin_zip = root / "arm64" / "桃歌-1.6.21-thin-arm64.zip"
+            current_zip = root / "arm64" / "桃歌-1.6.21-full-arm64.zip"
+            old_zip = root / "arm64" / "桃歌-1.6.10-full-arm64.zip"
+            thin_zip.write_bytes(b"thin")
             current_zip.write_bytes(b"current")
             old_zip.write_bytes(b"old")
 
             result = clean_dist.clean(root, "1.6.21")
 
             self.assertTrue(current.is_dir())
+            self.assertFalse(removed_thin.exists())
             self.assertFalse(old.exists())
             self.assertTrue((root / "build" / "keep").is_file())
             self.assertTrue((root / "native" / "keep").is_file())
             self.assertFalse((root / "test").exists())
             self.assertFalse((root / "tools").exists())
             self.assertTrue(current_zip.is_file())
+            self.assertFalse(thin_zip.exists())
             self.assertFalse(old_zip.exists())
             self.assertIn(str(current), result["kept"])
             self.assertIn(str(current_zip), result["kept"])

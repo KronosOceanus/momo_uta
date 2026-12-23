@@ -1,5 +1,6 @@
 export function createViewWorkflows({
   session, viewMode, viewedSong, isReplacing, beforeLeave, finishLeave, selectedEditorLid, clearToast,
+  beforeViewChange,
   loadDocument, playingUid, loadSource, playFromStart, resetReaderScroll, syncReaderToPlayback,
   syncReaderToSelection,
   confirm, api, done, flash,
@@ -27,6 +28,7 @@ export function createViewWorkflows({
     try {
       if (editing && !await beforeLeave()) return false;
       if (!session.isCurrent('load', request)) return false;
+      if(current && String(current.uid)!==String(ref)) beforeViewChange?.(current, ref);
       const targetMode = explicitView && editing && nextMode === undefined ? 'normal' : nextMode;
       const returningFromEditor = editing && targetMode === 'normal' && !autoplay;
       const selectedLid = returningFromEditor ? selectedEditorLid() : undefined;

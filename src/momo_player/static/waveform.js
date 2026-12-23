@@ -13,7 +13,7 @@
  *   whose times include the offset. selectRow(i) selects in the active view.
  * @param {object} ports.playback isSelfPlaying() tests whether the viewed song is the
  *   current audio source, even when paused. currentSongTime(), duration(), and
- *   seekSong(seconds) use the source timeline.
+ *   seekPlayback(seconds) and seekBy(seconds) route source seeks through player-owned loop semantics.
  * @param {object} ports.offset canEdit() gates inline offset editing. set(seconds)
  *   updates the viewed offset synchronously, syncModes() refreshes the mode UI,
  *   highlightAt(seconds) updates the active row, and save(uid, seconds) persists it.
@@ -49,7 +49,7 @@ export function createWaveform({settings = {}, dom, view, playback, offset, requ
     const dur=self ? playback.duration() : (wave.data?.duration || view.songDuration() || 0);
     const t=Math.max(0, dur ? Math.min(dur, base+delta) : base+delta);
     wave.positions[uid]=t; wave.mark=t;
-    if(self) playback.seekSong(t);
+    if(self) playback.seekBy ? playback.seekBy(delta) : playback.seekPlayback(t);
     else { ui.paintTicks(); drawFrame(); }
   }
   function waveTime(){
@@ -262,7 +262,7 @@ export function createWaveform({settings = {}, dom, view, playback, offset, requ
       const v=viewStart();                             // 点击时以当前屏幕窗口为准
       const t=Math.round((v.start + ratio*v.span)*100)/100;
       setWaveMarker(t);
-      if(playback.isSelfPlaying()) playback.seekSong(t);
+       if(playback.isSelfPlaying()) playback.seekPlayback(t);
       draw();
     });
     dom.onResize(()=>{ measureCanvas(); draw(); });
