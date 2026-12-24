@@ -93,13 +93,42 @@ jobs:
         if: matrix.variant != 'thin'
         uses: actions/cache@v4
         with:
-          path: ~/.cache/torch/hub/checkpoints
-          key: demucs-htdemucs-${{ runner.os }}-${{ matrix.arch }}-v1
+          path: |
+            ~/.cache/huggingface/hub
+            ~/.cache/torch/hub/checkpoints
+          key: demucs-htdemucs-${{ runner.os }}-${{ matrix.arch }}-v2
+
+      - name: Seed Demucs checkpoint (best effort)
+        id: demucs-seed
+        if: matrix.variant != 'thin' && steps.demucs-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          . .venv/bin/activate
+          if [ "${{ matrix.arch }}" = "x86_64" ]; then
+            # Demucs 4.0.1 uses the legacy torch hub checkpoint.
+            python - <<'PY'
+          import torch
+          torch.hub.load_state_dict_from_url(
+              "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th",
+              map_location="cpu", check_hash=True)
+          PY
+          else
+            # Demucs 4.1 loads htdemucs from the Hugging Face cache.
+            python - <<'PY'
+          from huggingface_hub import hf_hub_download
+          for filename in ("htdemucs.yaml", "955717e8.safetensors"):
+              hf_hub_download("adefossez/HTDemucs", filename)
+          PY
+          fi
 
       - name: Verify full Demucs without FFmpeg
-        # The model is not checked into the repository. A cold cache would
-        # otherwise turn release into a Hugging Face availability test.
-        if: matrix.variant != 'thin' && steps.demucs-cache.outputs.cache-hit == 'true'
+        # A warm cache always runs the real separation. On a cold cache the
+        # best-effort seed above gives it one bounded chance; seed failure
+        # skips the model test instead of blocking the release on network.
+        if: matrix.variant != 'thin' && (steps.demucs-cache.outputs.cache-hit == 'true' || steps.demucs-seed.outcome == 'success')
         shell: bash
         env:
           MOMO_TEST_REAL_DEMUCS: '1'
@@ -169,6 +198,18 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Guard against overwriting an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "Release ${{ github.ref_name }} already exists; refusing to overwrite." >&2
+            echo "Use a new tag/version for a new workflow release, or finish a manual release deliberately." >&2
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       - uses: actions/download-artifact@v4
@@ -181,15 +222,29 @@ jobs:
           set -euo pipefail
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)
           mkdir -p release
-          find artifacts -type f -name '*.dmg' -print0 |
-            while IFS= read -r -d '' f; do
-              base=$(basename "$f")
-              # GitHub drops non-ASCII release asset names; keep the public
-              # filename ASCII while the app inside remains 桃歌.
-              name=$(printf '%s' "$base" | sed 's/^桃歌-/momo_uta-/')
-              cp "$f" "release/$name"
-            done
-          (cd release && sha256sum * > "momo_uta-${version}-checksums.txt")
+          for arch in arm64 x86_64; do
+            src=$(find artifacts -type f -name "桃歌-${version}-full-${arch}.dmg" -print -quit)
+            if [ -z "$src" ]; then
+              echo "missing build artifact: 桃歌-${version}-full-${arch}.dmg" >&2
+              exit 1
+            fi
+            # GitHub drops non-ASCII release asset names; keep the public
+            # filename ASCII while the app inside remains 桃歌.
+            cp "$src" "release/momo_uta-${version}-full-${arch}.dmg"
+          done
+          test "$(find release -maxdepth 1 -name '*.dmg' | wc -l | tr -d ' ')" = "2"
+          (cd release && sha256sum *.dmg > "momo_uta-${version}-checksums.txt")
+
+      - name: Verify release assets and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)
+          for arch in arm64 x86_64; do
+            test -s "release/momo_uta-${version}-full-${arch}.dmg"
+          done
+          test "$(wc -l < "release/momo_uta-${version}-checksums.txt")" = "2"
+          (cd release && sha256sum -c "momo_uta-${version}-checksums.txt")
 
       - name: Prepare release notes
         shell: bash

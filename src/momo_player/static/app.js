@@ -89,6 +89,8 @@ const lyrics = createLyricsDocument({
   showRematchCandidates: (...args) => reader.showRematchCandidates(...args),
   busy: ui.busy, done: ui.done, flash: ui.flash,
   viewedDuration: uid => String(player.playingUid()) === String(uid) ? controller.duration() : 0,
+  refreshPlayingTimeline: (...args) => player.refreshPlayingTimeline(...args),
+  vocalsStatusToken: uid => vocals.vocals.statusToken(uid),
   refreshLibrary: library.refresh,
 });
 const reader = createReader({
@@ -148,8 +150,10 @@ const editor = createEditorView({
   viewOffset: lyrics.offset, viewMatching: isMatching, session,
   undoSteps: () => settings.undo_steps, autosaveMs: () => settings.autosave_ms,
   api, done: ui.done, flash: ui.flash, busy: ui.busy, clearToast: ui.clearToast, uiConfirm: ui.uiConfirm,
+  refreshPlayingTimeline: (...args) => player.refreshPlayingTimeline(...args),
   clearMenus: reader.clearMenus, cancelRematch: lyrics.cancelRematch, rematchLocked: ui.isBusy,
   isLoadTransitioning: () => viewWorkflows.isLoadTransitioning(),
+  applyOffset: (...args) => waveform.applyOffset(...args),
   setMode: lyrics.setMode, setOffset: lyrics.setOffset,
   lineT: row => player.lineT(row), idxAt: time => player.idxAt(time), highlight: i => player.highlight(i),
   currentSongTime: controller.currentSongTime, isSelfPlaying: () => player.isSelfPlaying(),
@@ -185,7 +189,13 @@ player.setAccompanimentPort({
   request: vocals.requestAccompaniment,
   retryModelProbe: vocals.retryModelProbe,
 });
-vocals.setPlaybackHooks({stateChanged:player.onAccompanimentStateChanged, playingUid:player.playingUid});
+vocals.setPlaybackHooks({
+  stateChanged: uid => {
+    player.onAccompanimentStateChanged(uid);
+    if (lyrics.mode() === 'lrc') waveform.syncSource?.();
+  },
+  playingUid: player.playingUid,
+});
 const transport = createTransportEvents({
   audio, controller, player, viewedSong: lyrics.song, readerLines: lyrics.lines,
   viewMode: lyrics.mode, currentLine: lyrics.current, resetReaderScroll: reader.resetScroll,
@@ -195,7 +205,7 @@ const transport = createTransportEvents({
 const viewWorkflows = createViewWorkflows({
   session, viewMode: lyrics.mode, viewedSong: lyrics.song, isReplacing: editor.isReplacing,
   beforeLeave: editor.beforeLeave, finishLeave: editor.finishLeave, selectedEditorLid: editor.selectedLid,
-  beforeViewChange: () => player.refreshPlayingTimeline(),
+  beforeViewChange: () => player.refreshPlayingTimeline({reconcile:false}),
   clearToast: ui.clearToast, loadDocument: lyrics.loadDocument, playingUid: player.playingUid,
   loadSource: player.loadSource, playFromStart: player.playFromStart, resetReaderScroll: reader.resetScroll,
   syncReaderToPlayback: () => {

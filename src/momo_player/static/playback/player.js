@@ -84,16 +84,18 @@ function isSelfPlaying(){
 function currentTimeline(){
   return {rows:viewMode()==='lrc' ? editorRows() : readerLines(),offset:lyricOffset()};
 }
-function refreshPlayingTimeline(){
+function refreshPlayingTimeline(options={}){
+  if(options?.uid!=null && String(options.uid)!==String(playing.uid)) return false;
   if(!isSelfPlaying()) return false;
   const current=currentTimeline();
   playingTimelineRows=(current.rows||[]).map(row=>row&&typeof row==='object'?{...row}:row);
   playingTimelineOffset=current.offset;
   playingTimelineUid=String(playing.uid);
+  if(options?.reconcile!==false) reconcileLoop();
   return true;
 }
 function playingTimeline(){
-  if(refreshPlayingTimeline()) return {rows:playingTimelineRows,offset:playingTimelineOffset};
+  if(refreshPlayingTimeline({reconcile:false})) return {rows:playingTimelineRows,offset:playingTimelineOffset};
   if(playingTimelineUid===String(playing.uid))
     return {rows:playingTimelineRows,offset:playingTimelineOffset};
   return {rows:[],offset:0};
@@ -115,13 +117,57 @@ function loopRowAt(time){
 // 播放器 · 统一播放层与播放条
 function syncPlayControls(){ view.syncPlayControls?.(playing.uid != null); }
 function syncLoopBtn(){ view.syncLoopBtn?.(playing.loop); }
+function loopTimelineDuration(){
+  const context=controller.playbackContext?.();
+  return Math.max(0,+(context?.duration>0?context.duration:controller.duration?.()||audio.duration)||0);
+}
 function lineLoopBounds(){
   const items=playingItems();
   const at=items.findIndex(x=>x.i===playing.loopRow);
   if(at<0) return null;
   const start=items[at].t;
   const end=(at+1<items.length) ? items[at+1].t : start+8;
-  return {start,end:Math.min(end,audio.duration||end)};
+  const duration=loopTimelineDuration();
+  if(!(duration>start)) return null;
+  return {start,end:Math.min(end,duration)};
+}
+let loopReconcileSeq=0;
+async function reconcileLoop(){
+  const seq=++loopReconcileSeq;
+  const uid=playing.uid==null?null:String(playing.uid);
+  if(!playing.loop){
+    const ok=await syncNativeLoop();
+    return seq===loopReconcileSeq && ok;
+  }
+  const items=playingItems();
+  if(!items.length){
+    playing.loop=false;
+    playing.loopRow=-1;
+    controller.recordUserIntent?.({loopEnabled:false});
+    syncLoopBtn();
+    const cleared=await syncNativeLoop();
+    return seq===loopReconcileSeq && cleared;
+  }
+  const time=controller.playbackContext?.().time ?? controller.currentSongTime();
+  const row=loopRowAt(time);
+  const bounds=row<0?null:(playing.loopRow=row,lineLoopBounds());
+  if(!bounds && !(loopTimelineDuration()>0)){
+    // Unknown duration is not proof that the selected lyric row is invalid.
+    // Keep the user toggle and wait for metadata before creating a native loop.
+    playing.loopRow=row;
+    const cleared=await syncNativeLoop();
+    return seq===loopReconcileSeq && cleared;
+  }
+  if(!bounds){
+    playing.loop=false;
+    playing.loopRow=-1;
+    controller.recordUserIntent?.({loopEnabled:false});
+    syncLoopBtn();
+    await controller.clearLoop?.();
+    return seq===loopReconcileSeq;
+  }
+  const ok=await syncNativeLoop({from:time});
+  return seq===loopReconcileSeq && uid===(playing.uid==null?null:String(playing.uid)) && ok;
 }
 function syncNativeLoop({from}={}){
   if(!audio || !audio.isNative || !controller) return Promise.resolve(false);
@@ -130,7 +176,7 @@ function syncNativeLoop({from}={}){
     catch(_){return Promise.resolve(false);}
   }
   const range=lineLoopBounds();
-  if(!range) return Promise.resolve(false);
+  if(!range) return Promise.resolve(controller.clearLoop?.()).then(result=>result!==false && result!==null).catch(()=>false);
   const {start,end}=range;
   const loopFrom=from===undefined ? controller.currentSongTime() : Math.max(start,Math.min(end,+from||0));
   try{
@@ -162,7 +208,11 @@ async function seekPlayback(time,{reportFailure=true}={}){
   if(playing.loop){
     playing.loopRow=loopRowAt(effective);
     if(controller.isSourceTransitioning?.()) return true;
-    return !!await syncNativeLoop({from:effective});
+    if(playing.loopRow<0){
+      playing.loop=false; playing.loopRow=-1; syncLoopBtn(); await syncNativeLoop();
+      return true;
+    }
+    await syncNativeLoop({from:effective});
   }
   return true;
 }
@@ -272,25 +322,41 @@ function setAccompanimentPort(port){
   syncAccompaniment();
 }
 async function applyLatestPlaybackAfterSwitch(userSource,snapshot,sourceToken,isCurrent=()=>true){
-  const readUser=typeof userSource==='function' ? userSource : ()=>userSource;
-  const started=Date.now();
-  const maxRounds=6;
-  for(let round=0; round<maxRounds && Date.now()-started<800; round++){
-    if(!isCurrent()) return true;
+  const readUser=()=>{
+    const value=typeof userSource==='function' ? userSource() : userSource;
+    return value || {revision:0,seekRevision:0,requestedSeek:null,userSeek:null,
+      userPlaying:null,userVolume:null,userMuted:null,rate:null,key:null,loopEnabled:null,
+      appliedSeekRevision:-1};
+  };
+  while(isCurrent()){
+    if(!isCurrent()) return {stale:true};
     const user=readUser();
-    if(!user) return true;
+    if(!user) return {stale:true};
     const before=user.revision??0;
-    const requested=user.userSeek ?? user.requestedSeek;
-    if(requested!==null && requested!==undefined){
-      const duration=+controller.playbackContext?.().duration || +controller.duration?.() || 0;
-      const target=duration>0?Math.min(Math.max(0,+requested||0),duration):Math.max(0,+requested||0);
-      try{ if(!await controller.seekSong(target,{reportFailure:false,recordIntent:false})) return false; }
-      catch(_){ return false; }
+    const seekRevision=user.seekRevision??0;
+    const requested=user.requestedSeek ?? user.userSeek;
+    if(user.appliedSeekRevision!==seekRevision){
+      const duration=+controller.playbackContext?.().duration || 0;
+      const requestedTarget=requested!==null && requested!==undefined
+        ? requested : snapshot?.current ?? snapshot?.songTime ?? 0;
+      const target=duration>0?Math.min(Math.max(0,+requestedTarget||0),duration):Math.max(0,+requestedTarget||0);
+      let sought=false;
+      try{ sought=await controller.seekSong(target,{reportFailure:false,recordIntent:false}); }
+      catch(_){ sought=false; }
+      if(!isCurrent()) return {stale:true};
+      const afterSeek=readUser();
+      if(!afterSeek) return {stale:true};
+      if(!sought){
+        if((afterSeek.revision??0)!==before || (afterSeek.seekRevision??0)!==seekRevision) continue;
+        return false;
+      }
+      controller.markTransitionSeekApplied?.(sourceToken,seekRevision);
+      if((afterSeek.revision??0)!==before || (afterSeek.seekRevision??0)!==seekRevision) continue;
     }
     await waitForTransformIdle();
-    if(!isCurrent()) return true;
+    if(!isCurrent()) return {stale:true};
     const latest=readUser();
-    if(!latest) return true;
+    if(!latest) return {stale:true};
     if((latest.revision??0)!==before) continue;
     if(latest.rate!==null && latest.rate!==undefined) playing.rate=normalizeSpeed(latest.rate);
     if(latest.key!==null && latest.key!==undefined) playing.key=Math.max(KEY_MIN,Math.min(KEY_MAX,parseInt(latest.key,10)||0));
@@ -298,17 +364,24 @@ async function applyLatestPlaybackAfterSwitch(userSource,snapshot,sourceToken,is
       playing.loop=!!latest.loopEnabled;
       syncLoopBtn();
     }
-    const rate=normalizeSpeed(playing.rate ?? snapshot?.rate ?? 1);
-    const key=Math.max(KEY_MIN, Math.min(KEY_MAX, parseInt(playing.key ?? snapshot?.key ?? 0, 10) || 0));
-    const transformChanged=rate!==normalizeSpeed(snapshot?.rate ?? 1)
-      || key!==Math.max(KEY_MIN,Math.min(KEY_MAX,parseInt(snapshot?.key,10)||0));
+    const rate=normalizeSpeed(latest.rate ?? snapshot?.rate ?? playing.rate ?? 1);
+    const key=Math.max(KEY_MIN, Math.min(KEY_MAX, parseInt(latest.key ?? snapshot?.key ?? playing.key ?? 0, 10) || 0));
+    playing.rate=rate;
+    playing.key=key;
+    // Native src assignment resets the helper transform. Compare against the
+    // loaded target engine, not the pre-switch snapshot used as fallback.
+    const engineRate=normalizeSpeed(audio?.playbackRate ?? 1);
+    const engineKey=Math.max(KEY_MIN,Math.min(KEY_MAX,parseInt(audio?.key,10)||0));
+    const transformChanged=rate!==engineRate || key!==engineKey;
     if(transformChanged && typeof controller?.setTransform==='function'){
       try{
         const result=await controller.setTransform(rate,key);
         if(result===false || result===null) return false;
       }catch(_){ return false; }
+      if(!isCurrent()) return {stale:true};
+      if((readUser()?.revision??0)!==before) continue;
     }
-    if(!isCurrent()) return true;
+    if(!isCurrent()) return {stale:true};
     const effective=controller.playbackContext?.() || {
       time:controller.currentSongTime?.() ?? snapshot?.current ?? 0,
       duration:controller.duration?.() ?? snapshot?.duration ?? 0,
@@ -316,9 +389,17 @@ async function applyLatestPlaybackAfterSwitch(userSource,snapshot,sourceToken,is
     const target=Math.max(0,+effective.time||0);
     if(playing.loop){
       playing.loopRow=loopRowAt(target);
-      if(playing.loopRow<0) return false;
-      if(!await syncNativeLoop({from:target})) return false;
+      if(playing.loopRow<0){
+        playing.loop=false;
+        playing.loopRow=-1;
+        syncLoopBtn();
+        try{ await syncNativeLoop(); }catch(_){ }
+        if(!isCurrent()) return {stale:true};
+        if((readUser()?.revision??0)!==before) continue;
+      }else if(!await syncNativeLoop({from:target})) return false;
     }else if(!await syncNativeLoop()) return false;
+    if(!isCurrent()) return {stale:true};
+    if((readUser()?.revision??0)!==before) continue;
     if(latest.userVolume!==null && latest.userVolume!==undefined
         || latest.userMuted!==null && latest.userMuted!==undefined){
       const volume=latest.userVolume ?? controller.getVolume?.() ?? audio.volume;
@@ -329,57 +410,61 @@ async function applyLatestPlaybackAfterSwitch(userSource,snapshot,sourceToken,is
           : (controller.setVolume?.(volume,{recordIntent:false}), controller.setMuted?.(muted,{recordIntent:false}));
         if(result===false || result===null) return false;
       }catch(_){ return false; }
+      if(!isCurrent()) return {stale:true};
+      if((readUser()?.revision??0)!==before) continue;
     }
-    if(latest.userPlaying===true){
-      try{ await controller.play?.({reportFailure:false,recordIntent:false}); }catch(_){ return false; }
-    }else if(latest.userPlaying===false){
-      try{ await controller.pause?.({recordIntent:false}); }catch(_){ return false; }
+    const shouldPlay=latest.userPlaying===null || latest.userPlaying===undefined
+      ? !!snapshot?.playing : !!latest.userPlaying;
+    try{
+      if(shouldPlay) await controller.play?.({reportFailure:false,recordIntent:false});
+      else await controller.pause?.({recordIntent:false});
+    }catch(_){ return false; }
+    if(!isCurrent()) return {stale:true};
+    if((readUser()?.revision??0)!==before) continue;
+    const confirmed=readUser();
+    if(confirmed && (confirmed.revision??0)===before){
+      return {revision:before,seekRevision:confirmed.seekRevision??0,sourceToken};
     }
-    if(!isCurrent()) return true;
-    if((readUser()?.revision??0)===before) return true;
   }
-  // User interaction may remain active; do not turn intent churn into a source rollback.
-  return true;
+  return {stale:true};
 }
 async function sourceSwitchTarget(uid, enabled, transaction){
-  const current=()=>sourceTx===transaction && String(playing.uid)===uid
-    && playing.accompaniment===enabled;
+  const current=()=>sourceTx===transaction && String(playing.uid)===uid;
   const result=await sourceSwitcher.switchTo(sourceUrl(playing.item,enabled),{
     key:playing.key,
     getCurrentTime:()=>controller.currentSongTime?.(),
     getDuration:()=>controller.duration?.(),
+    getPlaying:()=>controller.isPlayingIntent?.() ?? !audio.paused,
     isCurrent:current,
     onBegin:(snapshot,token)=>controller.beginSourceTransition?.(snapshot,token),
-    onEffectivePosition:(position,token)=>controller.setEffectivePosition?.(
-      position?.position,position?.duration,token),
-    applyLatest:(snapshot,token)=>applyLatestPlaybackAfterSwitch(
+    onMetadata:(duration)=>controller.markSourceMetadata?.(playing.source,duration),
+    applyLatest:(snapshot,token,stillCurrent)=>applyLatestPlaybackAfterSwitch(
       ()=>controller.sourceTransitionState?.(token),snapshot,token,current),
-    onFinish:(_result,token)=>controller.endSourceTransition?.(token),
+    isAppliedCurrent:(applied)=>{
+      const state=controller.sourceTransitionState?.();
+      return !!applied && !applied.stale && current()
+        && (state?.revision===undefined || state.revision===applied.revision);
+    },
+    onCommit:result=>{
+      activeSource=result.ok ? result.finalSource : null;
+      playing.accompaniment=result.ok && activeSource==='accompaniment';
+    },
+    onFinish:(result,token)=>controller.endSourceTransition?.(token,{ok:result.ok}),
   });
   if(result.stale || !current()) return false;
-  activeSource=result.finalSource;
-  playing.accompaniment=activeSource==='accompaniment';
   if(!result.ok){
     accompanimentIntent++;
-    const {error,rollbackError,pauseError,rolledBack}=result;
-    const detail=error?.message || '音频读取失败';
-    reportClientError?.('accompaniment_switch',detail,error?.stack,{uid,enabled,rolledBack,
-      finalSource:activeSource,rollbackError:rollbackError?.message,pauseError:pauseError?.message});
-    // A failed load leaves the requested URL in the native facade. Discard it
-    // so Play can retry this song rather than resuming an unconfirmed source.
-    if(!activeSource) audio.src='';
-    const recovery=rolledBack ? `已恢复${playing.accompaniment?'伴奏':'原曲'}`
-      : activeSource ? `最终音源已确认：${playing.accompaniment?'伴奏':'原曲'}`
-        : pauseError ? '音源未知且未能暂停，请手动停止后重新播放'
-          : '音源未知且已暂停，请重新播放';
-    done?.(`音源切换失败，${recovery}：${detail}`);
-    // A failed switch may mean the previously-known cache disappeared. Re-read
-    // the song state so the next click can trigger a rebuild instead of
-    // repeating the same failed load forever.
+    const detail=result.error?.message || '音频读取失败';
+    reportClientError?.('accompaniment_switch',detail,result.error?.stack,{uid,enabled,finalSource:null});
+    done?.(`音源切换失败，已停止播放；请重新加载后重试：${detail}`);
     try{
       const refreshed=accompanimentPort.refreshState?.(uid,{force:true});
       refreshed?.catch?.(()=>{});
     }catch(_){}
+    syncAccompaniment();
+    syncPlayBtn();
+    paintTicks();
+    return false;
   }
   syncAccompaniment();
   syncPlayBtn();
@@ -494,9 +579,9 @@ function loadSource(song){
   const switched = prev !== null && prev !== undefined
     && String(prev) !== String(song.uid);
   const transitioning=!!sourceSwitcher.isPending?.();
+  if(sourceSwitcher.isPending?.()) sourceSwitcher.invalidate();
   if(switched) resetSpeedTo1();
   if(switched || transitioning){
-    sourceSwitcher.invalidate();
     sourceTx++;
     accompanimentIntent++;
     if(switched){
@@ -507,9 +592,10 @@ function loadSource(song){
     }
   }
   playing.uid = song.uid;
-  if(viewingTarget) refreshPlayingTimeline();
+  if(viewingTarget) refreshPlayingTimeline({reconcile:false});
   playing.item = {uid: song.uid, title: song.title, artist: song.artist, audio: song.audio};
   playing.source++;
+  controller.beginSourceGeneration?.(playing.source);
   markShufflePlayed(song.uid);
   setTransformBusy(txBusy);
   markLibraryPlaying();
@@ -517,12 +603,24 @@ function loadSource(song){
   audio.src = sourceUrl(song, activeSource==='accompaniment');
   const sourceToken=playing.source;
   let loading;
-  try{ loading=audio.preload(); }
+  try{
+    if(audio.failed && controller.retryCurrentSource){
+      loading=Promise.resolve(controller.retryCurrentSource()).then(ok=>{
+        if(!ok) throw new Error(audio.lastError||'原生音频重试失败');
+      });
+    }else loading=audio.preload();
+  }
   catch(error){ loading=Promise.reject(error); }
   // Keep rejection visible to playFromStart: failed preload must not be
   // followed by a second seek/play attempt.
   sourceLoadPromise=Promise.resolve(loading)
-    .then(()=>restoreLoadedPlayback(sourceToken));
+    .then(()=>{
+      if(playing.source===sourceToken){
+        controller.markSourceMetadata?.(sourceToken,audio.duration);
+        controller.setEffectivePosition?.(audio.currentTime,audio.duration);
+      }
+      return restoreLoadedPlayback(sourceToken);
+    });
   // A plain source commit may not be followed by playFromStart immediately;
   // consume the side-channel rejection while keeping the original promise for
   // callers that do want to start playback.
@@ -610,12 +708,13 @@ function highlight(i){
   const mode=viewMode();
   const line=mode==='lrc' ? null : readerLines()[i];
   setCurrentLine(i);
-  view.highlight?.(i, {editing:mode==='lrc', paused:audio.paused, metadata:!!isMetaLine(line)});
+  view.highlight?.(i, {editing:mode==='lrc', paused:!(controller.isPlayingIntent?.() ?? !audio.paused), metadata:!!isMetaLine(line)});
 }
 
 // ── 自绘播放条 ────────────────────────────────
 function paintTransport(){
-  view.paintTransport?.(controller.snapshot(), audio.paused, audio.muted || audio.volume===0);
+  const state=controller.snapshot();
+  view.paintTransport?.(state, !state.playing, audio.muted || audio.volume===0);
 }
 function paintTicks(){
   // 只有正在查看的歌就是正在播放的歌，竖线才有意义。
@@ -646,7 +745,7 @@ function togglePlayPause(){
   }
   controller.toggle();
 }
-function syncPlayBtn(){ view.syncPlayBtn?.(audio.paused); }
+function syncPlayBtn(){ view.syncPlayBtn?.(!(controller.isPlayingIntent?.() ?? !audio.paused)); }
 function playFromStart(song){
   song = song || viewedSong();
   if(!song) return;
@@ -737,6 +836,8 @@ async function applyTransform(speed, key, {quiet=false}={}){
     return true;
   }catch(e){
     if(token===txToken){
+      if(controller.isSourceTransitioning?.())
+        controller.recordUserIntent?.({rate:prevSpeed,key:prevKey});
       setSpeedUI(prevSpeed, false);
       setKeyUI(prevKey, false);
       reportClientError?.('native_transform', e.message, '', {speed, key});
@@ -806,10 +907,17 @@ async function toggleLineLoop(){
     const ok=await loadSong(playing.uid, false);
     if(!ok) return;
   }
+  if(willEnable && !playingItems().length) return false;
   playing.loop=willEnable;
   if(playing.loop){
     const target=controller.playbackContext?.().time ?? controller.currentSongTime();
     playing.loopRow=loopRowAt(target);
+    const duration=loopTimelineDuration();
+    if(duration>0 && !lineLoopBounds()){
+      playing.loop=false;playing.loopRow=-1;syncLoopBtn();
+      await syncNativeLoop();
+      return false;
+    }
   }else playing.loopRow=-1;
   controller.recordUserIntent?.({loopEnabled:playing.loop});
   syncLoopBtn();
@@ -836,7 +944,8 @@ function initPlaybackState(){
   playing.shuffleListKey = '';
 }
 
-return {
+  return {
+  sourceGeneration: () => playing.source,
   playingUid: () => playing.uid,
   playingItem: () => playing.item && {uid: playing.item.uid, title: playing.item.title,
     artist: playing.item.artist, audio: playing.item.audio},
@@ -849,7 +958,7 @@ return {
   initPlaybackState, bindPlayMode, bindAccompaniment,
   loadSource, commitAudio, playTarget, playFromStart, stepSong, togglePlayPause,
   toggleAccompaniment, setAccompanimentPort, syncAccompaniment, onAccompanimentStateChanged,
-  closeLineLoop, toggleLineLoop, syncNativeLoop, stepPlaying, seekPlayback, seekBy, seekRatio, refreshPlayingTimeline,
+  closeLineLoop, toggleLineLoop, syncNativeLoop, reconcileLoop, stepPlaying, seekPlayback, seekBy, seekRatio, refreshPlayingTimeline,
   setPlayMode, cyclePlayMode, syncPlayMode, takeShuffleUid, songOrderUids,
   syncPlayBtn, syncBackPlaying, paintTransport, paintTicks, seekToClientX,
   applySpeed, applyKey, setKeyUI, setSpeedUI, openKeyPicker, openSpeedPicker, closeValueMenu,

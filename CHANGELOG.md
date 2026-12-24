@@ -1,5 +1,25 @@
 # Changelog
 
+## [Unreleased]
+
+### 播放与切源收口（第六轮审计）
+
+- 播放/暂停以逻辑意图为唯一事实：内部 seek 暂停不改变意图；seek 失败按最新意图恢复原生播放；native `ended` / `error` 纠正意图与按钮状态。
+- 原曲/伴奏切源改为 token-owned latest-wins + fail-closed：失败时停止并清空 source，不再回滚旧 URL；持续用户意图由 coalesced reconcile 收敛，不再有静默超轮次上限；`activeSource` / `accompaniment` 在释放 pending 前同步提交。
+- 新 source 加载后，`applyLatest` 按新引擎状态显式恢复 rate/key；支持同 URL native retry；变速失败回退切源意图。
+- `EffectivePosition` / duration 绑定 source generation，新歌加载时失效旧值；播放歌曲 timeline、offset、metadata、文档替换统一触发 loop reconcile；未知时长保留 loop 意图、metadata 到达后重建。
+
+### Views 与发布收口
+
+- `#offchip` 重置 offset 统一走 waveform offset owner，补齐波形重绘、ticks、高亮与保存；查看 B / 播放 A 时不再用 A 的播放时间高亮 B。
+- waveform 在音频 source（mix / vocals）切换时自动重载，并支持 `syncSource` 处理在途加载。
+- `/api/song` 的 vocals 状态增加文档加载 token 校验，旧 payload 不再覆盖更新的任务/刷新结果；`ended` 回调校验 source generation 与 URL。
+- 修复 metadata/durationchange 监听器引用未定义 `player` 的问题，补齐 source generation、timeline refresh 与 loop reconcile 的绑定测试。
+- `check-release` 校验 DMG 挂载内容、ZIP 内容、包内 Info.plist / helpers / 架构 / arm64 demucs 元数据及 `VERSIONS.txt`；拒绝空矩阵。
+- release workflow：真实 Demucs 检查在缓存命中或冷缓存 best-effort seed 成功后运行；发布前拒绝覆盖已有 Release，并强制校验两个架构 DMG 与 checksums。
+- 补充 `v1.7.0` 发布记录；发布说明、README、TODO 与打包文档同步已发布状态与验证边界。
+- 测试基线更新为 745 Python（skipped=1）/ 307 Node。
+
 ## [1.7.0] - 2026-12-23
 
 ### macOS 发行矩阵
@@ -28,7 +48,7 @@
 - Demucs 冷缓存可联网下载，沿用既有 cache-hit 策略；不作为阻塞项。
 - 测试基线更新为 739 Python（skipped=1）/ 290 Node。
 
-`v1.7.0` 尚未打 tag / 发布；`v1.6.30` 已发布资产作为历史版本保留，不重建、不移动 tag。
+`v1.7.0` 已发布（arm64 本地构建 + x86_64 CI 产物）；`v1.6.30` 已发布资产作为历史版本保留，不重建、不移动 tag。发布资产、哈希与验证边界见[桃歌 v1.7.0 发布记录](docs/audits/桃歌1.7.0发布记录-2026-12-24.md)。
 
 ## [1.6.30] - 2026-12-23
 

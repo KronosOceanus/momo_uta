@@ -24,18 +24,31 @@ async function makePlayer(withView = false, {transitionState = false, transformW
          if(seekGate) await seekGate;
          audio.currentTime=time; return true;
        },
-    setLoop: async (...args) => { loopCommands.push([audio.src, ...args]); },
-    clearLoop: async () => { loopCommands.push([audio.src]); },
+     setLoop: async (...args) => { loopCommands.push([audio.src, ...args]); },
+     clearLoop: async () => { loopCommands.push([audio.src]); },
+     recordUserIntent() {}, applyInternalIntent() {},
   };
   if(transitionState){
     let userSeek=null, userPlaying=null, userVolume=null, userMuted=null;
+    let rate=null,key=null,loopEnabled=null,revision=0,seekRevision=0,appliedSeekRevision=-1;
     let transitioning=false;
     const baseSeek=controller.seekSong;
     Object.assign(controller, {
-      beginSourceTransition(){ transitioning=true; userSeek=null; userPlaying=null; userVolume=null; userMuted=null; },
-      sourceTransitionState(){ return {userSeek,userPlaying,userVolume,userMuted}; },
+      beginSourceTransition(){ transitioning=true; userSeek=null; userPlaying=null; userVolume=null; userMuted=null;rate=null;key=null;loopEnabled=null;revision=0;seekRevision=0;appliedSeekRevision=-1; },
+      sourceTransitionState(){ return {userSeek,requestedSeek:userSeek,userPlaying,userVolume,userMuted,rate,key,loopEnabled,revision,seekRevision,appliedSeekRevision}; },
+      markTransitionSeekApplied(_token,value){appliedSeekRevision=value;},
       endSourceTransition(){ transitioning=false; return {userSeek, userPlaying, userVolume, userMuted}; },
       isSourceTransitioning(){ return transitioning; },
+      recordUserIntent(patch){
+        if(Object.hasOwn(patch,'requestedSeek')){userSeek=patch.requestedSeek;seekRevision++;}
+        if(Object.hasOwn(patch,'userPlaying')) userPlaying=patch.userPlaying;
+        if(Object.hasOwn(patch,'userVolume')) userVolume=patch.userVolume;
+        if(Object.hasOwn(patch,'userMuted')) userMuted=patch.userMuted;
+        if(Object.hasOwn(patch,'rate')) rate=patch.rate;
+        if(Object.hasOwn(patch,'key')) key=patch.key;
+        if(Object.hasOwn(patch,'loopEnabled')) loopEnabled=patch.loopEnabled;
+        revision++;
+      },
       seekSong: async (time, options) => { userSeek=time; return baseSeek(time, options); },
       play: async () => { userPlaying=true; audio.paused=false; },
       pause: async () => { userPlaying=false; audio.paused=true; },
@@ -139,11 +152,12 @@ function state(cache, capability='available', known=true){
 }
 
 test('accompaniment button switches sources transactionally and resets on song change',async()=>{
-  const {player,audio,el,browseOther,loopCommands}=await makePlayer(true,{transitionState:true});
+  const {player,audio,el,browseOther,loopCommands,messages,logs,seeks,transforms}=await makePlayer(true,{transitionState:true});
   const commands=[];
   Object.assign(audio,{currentTime:6,duration:20,paused:false,ended:false,playbackRate:0.9,volume:0.4,
+    key:0,
     loop:true,loopStart:4,loopEnd:13,muted:true,
-    preload:async()=>{commands.push('load');},
+    preload:async()=>{commands.push('load');audio.playbackRate=1;audio.key=0;},
     seek:async value=>{commands.push(['seek',value]);audio.currentTime=value;return {};},
     setTransform:async(...args)=>{commands.push(['transform',...args]);return {};},
     setLoop:async(...args)=>{commands.push(['loop',...args]);return {};},
@@ -153,14 +167,19 @@ test('accompaniment button switches sources transactionally and resets on song c
   player.setAccompanimentPort({getState:()=>state('ready')});
   player.commitAudio();
   await new Promise(resolve=>setImmediate(resolve));
+  await player.applySpeed(0.9);
+  await player.applyKey(-2);
+  audio.playbackRate=0.9;audio.key=-2;
+  transforms.length=0;
   await player.toggleLineLoop();
   commands.length=0;
   assert.equal(el('accompaniment').disabled,false);
   assert.equal(await player.toggleAccompaniment(),true);
   assert.equal(audio.src,'/audio/a?source=accompaniment');
-  assert.deepEqual(commands.slice(-6),[
-    'load',['seek',6],['transform',0.9,0],['volume',0.4,true],'play',
-  ]);
+  assert.deepEqual(commands,['load']);
+  assert.deepEqual(transforms,[[0.9,-2]]);
+  assert.deepEqual(seeks,[6]);
+  assert.equal(player.rate(),0.9);
   assert.deepEqual(loopCommands.at(-1),['/audio/a?source=accompaniment',5,20,6]);
   browseOther();
   player.commitAudio();
@@ -412,6 +431,18 @@ test('failed source preload stops play-from-start before seek or play',async()=>
   assert.deepEqual(seeks,[]);
 });
 
+test('explicit same-song reload uses native retry after a fatal source error',async()=>{
+  const {player,audio,controller}=await makePlayer();
+  player.commitAudio();
+  let retries=0;
+  audio.failed=true;
+  controller.retryCurrentSource=async()=>{retries++;audio.failed=false;return true;};
+  player.commitAudio();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(retries,1);
+  assert.equal(audio.src,'/audio/a');
+});
+
 test('user seek, speed, loop and play during a source switch are applied after it completes',async()=>{
   const {player,audio,controller,transforms,seeks,loopCommands}=await makePlayer(true,{transitionState:true});
   player.setAccompanimentPort({getState:()=>state('ready')});
@@ -657,7 +688,7 @@ test('sentence selection follows idxAt across metadata, blank lines, edges and s
   assert.deepEqual(loopCommands.at(-1),['/audio/a',40,43,43]);
 });
 
-test('failed latest-state application rolls back once and reapplies latest state on original source',async()=>{
+test('failed latest-state application stops without loading the original source',async()=>{
   const rows=[{t:2,text:'first'},{t:5,text:'second'},{t:40,text:'last'}];
   const {player,audio,controller,el,messages,logs,seeks,loopCommands}=await makePlayer(true,{transitionState:true,rows});
   player.setAccompanimentPort({getState:()=>state('ready')});
@@ -669,7 +700,8 @@ test('failed latest-state application rolls back once and reapplies latest state
   const seekSong=controller.seekSong;
   let release;
   const loading=new Promise(resolve=>{release=resolve;});
-  audio.preload=()=>loading;
+  const loaded=[];
+  audio.preload=()=>{loaded.push(audio.src);return loading;};
   const switching=player.toggleAccompaniment();
   await Promise.resolve();
   player.seekToClientX(40);
@@ -683,9 +715,9 @@ test('failed latest-state application rolls back once and reapplies latest state
   };
   release();
   assert.equal(await switching,false);
-  assert.equal(audio.src,'/audio/a');
+  assert.equal(audio.src,'');
   assert.equal(seeks.at(-1),2);
-  assert.deepEqual(loopCommands.at(-1),['/audio/a',2,5,2]);
+  assert.deepEqual(loaded,['/audio/a?source=accompaniment']);
   assert.equal(el('accompaniment').textContent,'伴奏：关');
   assert.equal(messages.length,1);
   assert.equal(logs.filter(([kind])=>kind==='accompaniment_switch').length,1);
@@ -709,40 +741,71 @@ for(const action of ['close','change song']){
   });
 }
 
-for(const initial of ['mix','accompaniment']){
-  test(`failed switch restores ${initial} exactly once and reports one error`,async()=>{
-    const {player,audio,el,logs,messages}=await makePlayer(true);
-    player.setAccompanimentPort({getState:()=>state('ready')});
-    player.commitAudio();
-    if(initial==='accompaniment') await player.toggleAccompaniment();
-    const original=audio.src,loads=[];
-    audio.preload=async()=>{loads.push(audio.src);if(audio.src!==original) throw new Error('load failed');};
-    assert.equal(await player.toggleAccompaniment(),false);
-    assert.equal(audio.src,original);
-    assert.equal(loads.length,2);
-    assert.equal(el('accompaniment').textContent,initial==='mix'?'伴奏：关':'伴奏：开');
-    assert.equal(logs[0][0],'accompaniment_switch');
-    assert.equal(logs[0][3].finalSource,initial);
-    assert.equal(messages.length,1);
-    assert.match(messages[0],initial==='mix'?/已恢复原曲/:/已恢复伴奏/);
-  });
-}
-
-test('a failed state restore keeps the confirmed final source reflected by the button',async()=>{
-  const {player,audio,el,logs,messages}=await makePlayer(true);
+test('failed source switch stops without loading or restoring the previous source',async()=>{
+  const {player,audio,controller,el,logs,messages}=await makePlayer(true);
   player.setAccompanimentPort({getState:()=>state('ready')});
   player.commitAudio();
-  audio.setTransform=async()=>{throw new Error('transform failed');};
+  const loads=[];
+  audio.preload=async()=>{loads.push(audio.src);throw new Error('load failed');};
   assert.equal(await player.toggleAccompaniment(),false);
-  assert.equal(audio.src,'/audio/a');
+  assert.equal(audio.src,'');
+  assert.deepEqual(loads,['/audio/a?source=accompaniment']);
   assert.equal(el('accompaniment').textContent,'伴奏：关');
-  assert.equal(logs[0][3].finalSource,'mix');
-  assert.equal(logs[0][3].rollbackError,'transform failed');
+  assert.equal(logs[0][0],'accompaniment_switch');
+  assert.equal(logs.find(([kind])=>kind==='accompaniment_switch')?.[3].finalSource,null);
   assert.equal(messages.length,1);
-  assert.match(messages[0],/最终音源已确认：原曲/);
+  assert.match(messages[0],/已停止播放/);
 });
 
-test('unconfirmed rollback stops playback, reports both failures and permits reloading',async()=>{
+test('a failed target transform stops playback without restoring the previous source',async()=>{
+  const {player,audio,controller,el,logs,messages}=await makePlayer(true,{transitionState:true});
+  player.setAccompanimentPort({getState:()=>state('ready')});
+  player.commitAudio();
+  controller.setTransform=async()=>{throw new Error('transform failed');};
+  let release;
+  audio.preload=()=>new Promise(resolve=>{release=resolve;});
+  const switching=player.toggleAccompaniment();
+  await Promise.resolve();
+  controller.recordUserIntent({rate:0.8});
+  release();
+  assert.equal(await switching,false);
+  assert.equal(audio.src,'');
+  assert.equal(el('accompaniment').textContent,'伴奏：关');
+  assert.equal(logs.find(([kind])=>kind==='accompaniment_switch')?.[3].finalSource,null);
+  assert.equal(messages.length,1);
+  assert.match(messages[0],/已停止播放/);
+});
+
+test('a failed user transform restores the transition intent to the last confirmed values',async()=>{
+  const {player,controller}=await makePlayer(true,{transitionState:true});
+  player.commitAudio();
+  controller.beginSourceTransition({playing:false},'target-token');
+  controller.setTransform=async()=>{throw new Error('transform unavailable');};
+  assert.equal(await player.applySpeed(0.8),false);
+  assert.equal(controller.sourceTransitionState('target-token').rate,1);
+  assert.equal(controller.sourceTransitionState('target-token').key,0);
+});
+
+test('timeline refresh keeps a loop intent while duration is unknown and metadata rebuilds it',async()=>{
+  const {player,controller,loopCommands}=await makePlayer(false,{duration:0,
+    rows:[{t:2,text:'first'},{t:5,text:'second'}]});
+  let duration=0;
+  controller.playbackContext=()=>({time:3,duration});
+  controller.duration=()=>duration;
+  player.commitAudio();
+  assert.equal(await player.toggleLineLoop(),undefined);
+  assert.equal(player.loopEnabled(),true);
+  player.refreshPlayingTimeline();
+  assert.equal(player.loopEnabled(),true);
+  assert.equal(player.loopRow(),0);
+  duration=20;
+  player.refreshPlayingTimeline();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(player.loopEnabled(),true);
+  assert.ok(loopCommands.some(([,start,end])=>start===2&&end===5));
+});
+
+test('failed target stops once and leaves explicit reload available',async()=>{
   const {player,audio,el,logs,messages}=await makePlayer(true);
   const refreshed=[];
   player.setAccompanimentPort({getState:()=>state('ready'),
@@ -754,13 +817,12 @@ test('unconfirmed rollback stops playback, reports both failures and permits rel
   audio.pause=()=>{pauses++;};
   assert.equal(await player.toggleAccompaniment(),false);
   assert.equal(pauses,1);
-  assert.equal(loads,2);
+  assert.equal(loads,1);
   assert.equal(audio.src,'');
   assert.equal(el('accompaniment').textContent,'伴奏：关');
   assert.equal(logs[0][3].finalSource,null);
-  assert.equal(logs[0][3].rollbackError,'fail 2');
   assert.equal(messages.length,1);
-  assert.match(messages[0],/音源未知且已暂停/);
+  assert.match(messages[0],/已停止播放/);
   assert.equal(refreshed.length,1);
   assert.equal(refreshed[0][0],'a');
   assert.equal(refreshed[0][1].force,true);
@@ -769,27 +831,28 @@ test('unconfirmed rollback stops playback, reports both failures and permits rel
   assert.equal(audio.src,'/audio/a');
 });
 
-test('pause failure is reported as not paused instead of claiming a safe stop',async()=>{
+test('failed pause is not claimed as rollback recovery',async()=>{
   const {player,audio,messages}=await makePlayer(true);
   player.setAccompanimentPort({getState:()=>state('ready')});
   player.commitAudio();
   await player.toggleAccompaniment();
-  audio.preload=async()=>{throw new Error('rollback load failed');};
+  audio.preload=async()=>{throw new Error('target load failed');};
   audio.pause=async()=>{throw new Error('pause failed');};
   assert.equal(await player.toggleAccompaniment(),false);
-  assert.match(messages[0],/音源未知且未能暂停，请手动停止后重新播放/);
+  assert.match(messages[0],/已停止播放/);
 });
 
-test('failed rollback preload after target load clears source and turns accompaniment off',async()=>{
-  const {player,audio,el,logs,messages}=await makePlayer(true);
+test('failed target seek clears source and turns accompaniment off without rollback',async()=>{
+  const {player,audio,controller,el,logs,messages}=await makePlayer(true);
   player.setAccompanimentPort({getState:()=>state('ready')});
   player.commitAudio();
-  audio.seek=async()=>{
+  const seek=controller.seekSong;
+  controller.seekSong=async(...args)=>{
     if(audio.src.includes('source=accompaniment')) throw new Error('target seek failed');
-    return {};
+    return seek(...args);
   };
   audio.preload=async()=>{
-    if(audio.src==='/audio/a') throw new Error('rollback preload failed');
+    if(audio.src==='/audio/a') throw new Error('old source must not be loaded');
   };
   let pauses=0;
   audio.pause=()=>{pauses++;audio.paused=true;};
@@ -798,9 +861,9 @@ test('failed rollback preload after target load clears source and turns accompan
   assert.equal(audio.src,'');
   assert.equal(el('accompaniment').textContent,'伴奏：关');
   assert.equal(logs[0][3].finalSource,null);
-  assert.equal(logs[0][3].rollbackError,'rollback preload failed');
+  assert.equal(logs[0][3].finalSource,null);
   assert.equal(messages.length,1);
-  assert.match(messages[0],/音源未知且已暂停，请重新播放/);
+  assert.match(messages[0],/已停止播放/);
 });
 
 test('canceling vocals retries once; a later failure returns the button to off',async()=>{

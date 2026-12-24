@@ -56,7 +56,7 @@ test('playback snapshot is the single time source', async () => {
   assert.equal(playback.snapshot().error, 'helper error');
 });
 
-test('source transition freezes lyric time until the final source position commits', async()=>{
+test('source transition uses target-source metadata and commits its effective position', async()=>{
   let paints=0;
   const {audio,playback}=await makePlayback({ports:{paintTransport:()=>{paints++;}}});
   audio.currentTime=4.5;
@@ -67,15 +67,17 @@ test('source transition freezes lyric time until the final source position commi
   audio.duration=12;
   audio.paused=true;
   assert.equal(playback.currentSongTime(),4.5);
-  assert.equal(playback.duration(),10);
+  assert.equal(playback.duration(),0);
   assert.equal(playback.snapshot().playing,true);
   assert.equal(playback.endSourceTransition(6),false);
   assert.equal(playback.currentSongTime(),4.5);
   audio.currentTime=5;
   audio.paused=false;
+  playback.markSourceMetadata(0,12);
+  playback.setEffectivePosition(5,12,7);
   const endState=playback.endSourceTransition(7);
   assert.equal(endState.userSeek,null);
-  assert.equal(endState.userPlaying,null);
+  assert.equal(endState.userPlaying,true);
   assert.equal(endState.userVolume,null);
   assert.equal(endState.userMuted,null);
   assert.equal(playback.currentSongTime(),5);
@@ -104,12 +106,12 @@ test('source transition inherits only pending intent and clears it after commit'
   assert.equal(fresh.rate,null);
 });
 
-test('effective playback context clamps a pending user seek to the known duration',async()=>{
+test('effective playback context does not borrow duration from the previous source',async()=>{
   const {playback}=await makePlayback();
   playback.beginSourceTransition({current:4,duration:8,playing:true,ended:false,rate:1,key:0,loop:false},1);
   playback.recordUserIntent({requestedSeek:39.2});
-  assert.equal(playback.playbackContext().time,8);
-  assert.equal(playback.playbackContext().duration,8);
+  assert.equal(playback.playbackContext().time,39.2);
+  assert.equal(playback.playbackContext().duration,0);
 });
 
 test('playback seekSong seeks and preserves playing state', async () => {
@@ -118,6 +120,25 @@ test('playback seekSong seeks and preserves playing state', async () => {
   assert.equal(ok, true);
   assert.equal(audio.currentTime, 3.5);
   assert.equal(audio.paused, false);
+});
+
+test('toggle during seek internal pause follows logical play intent',async()=>{
+  let finishSeek;
+  let plays=0;
+  const {audio,playback}=await makePlayback();
+  const play=audio.play.bind(audio);
+  audio.play=()=>{plays++;return play();};
+  audio.seek=()=>new Promise(resolve=>{finishSeek=resolve;});
+  const seeking=playback.seekSong(4);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(audio.paused,true);
+  assert.equal(playback.isPlayingIntent(),true);
+  playback.toggle();
+  assert.equal(playback.isPlayingIntent(),false);
+  finishSeek(true);
+  assert.equal(await seeking,true);
+  assert.equal(audio.paused,true);
+  assert.equal(plays,0);
 });
 
 test('playback keeps lyric and waveform time at the seek target until helper confirmation', async () => {

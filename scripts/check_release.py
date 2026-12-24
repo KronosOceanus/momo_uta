@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""检查已构建的 full 包：版本、架构、helper、签名和选定格式。"""
+"""检查已构建的 full 包：版本、架构、helper、签名、包内内容与 VERSIONS 清单。"""
 from __future__ import annotations
 
+import hashlib
 import os
 import plistlib
 import re
@@ -55,10 +56,80 @@ def check_no_ffmpeg_paths(paths: list[str | Path], label: str) -> bool:
     return True
 
 
-def check_dmg_no_ffmpeg(dmg: Path, label: str) -> bool:
-    """Mount a DMG read-only and inspect its contents, then always detach it."""
+def _plist_checks(info: dict, want: str, label: str) -> bool:
+    ok = True
+    got = info.get("CFBundleShortVersionString")
+    if got != want:
+        print(f"✗ {label}: plist 版本 {got} != {want}")
+        ok = False
+    if info.get("CFBundleDisplayName") != "桃歌" or info.get("CFBundleName") != "桃歌":
+        print(f"✗ {label}: Info.plist 显示名不是桃歌")
+        ok = False
+    return ok
+
+
+def _demucs_metadata_present(names: list[str] | None, app: Path | None) -> bool:
+    if names is not None:
+        return any(re.search(r"demucs-[^/]+\.dist-info/METADATA$", name) for name in names)
+    if app is None:
+        return False
+    return any(path.is_file() for path in app.glob("Contents/**/demucs-*.dist-info/METADATA"))
+
+
+def inspect_app(app: Path, arch: str, variant: str, want: str, label: str, *,
+                verify_codesign: bool = True) -> bool:
+    """Validate an unpacked (or mounted) macOS app bundle."""
+    if not app.is_dir():
+        print(f"✗ {label}: 缺少 {app}")
+        return False
+    ok = check_no_ffmpeg_paths(list(app.rglob("*")), label)
+    helper = app / "Contents" / "Helpers" / "momo-audio"
+    media_helper = app / "Contents" / "Helpers" / "momo-media"
+    exe = app / "Contents" / "MacOS" / f"momo-uta-{variant}"
+    plist = app / "Contents" / "Info.plist"
+    try:
+        with plist.open("rb") as fh:
+            info = plistlib.load(fh)
+    except (OSError, plistlib.InvalidFileException, ValueError) as exc:
+        print(f"✗ {label}: 无法读取 Info.plist: {exc}")
+        return False
+    if not _plist_checks(info, want, label):
+        ok = False
+    if not helper.is_file() or not helper.stat().st_mode & 0o111:
+        print(f"✗ {label}: helper 不存在或不可执行")
+        ok = False
+    if not media_helper.is_file() or not media_helper.stat().st_mode & 0o111:
+        print(f"✗ {label}: momo-media 不存在或不可执行")
+        ok = False
+    if not exe.is_file():
+        print(f"✗ {label}: 缺少可执行文件 {exe}")
+        ok = False
+    if arch == "arm64" and not _demucs_metadata_present(None, app):
+        print(f"✗ {label}: 缺少 demucs 分发元数据，冻结包启动预取会失效")
+        ok = False
+    tools = [("app", exe), ("helper", helper), ("momo-media", media_helper)]
+    for tool_label, path in tools:
+        got_archs = archs(path) if path.is_file() else set()
+        if arch not in got_archs:
+            print(f"✗ {label}: {tool_label} 架构 {sorted(got_archs) or '未知'} != {arch}")
+            ok = False
+    if verify_codesign and shutil.which("codesign"):
+        r = subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)],
+                           capture_output=True, text=True)
+        if r.returncode:
+            print(f"✗ {label}: codesign 失败\n{r.stderr.strip()}")
+            ok = False
+    return ok
+
+
+def inspect_dmg(dmg: Path, arch: str, variant: str, want: str, label: str) -> bool:
+    """Verify, mount and inspect a DMG; always detach it."""
     if not shutil.which("hdiutil"):
-        print(f"✗ {label}: 无法检查 DMG 内 FFmpeg（缺少 hdiutil）")
+        print(f"✗ {label}: 无法检查 DMG（缺少 hdiutil）")
+        return False
+    verify = subprocess.run(["hdiutil", "verify", str(dmg)], capture_output=True, text=True)
+    if verify.returncode:
+        print(f"✗ {label}: DMG 校验失败")
         return False
     with tempfile.TemporaryDirectory(prefix="momo-release-check-") as tmp:
         mountpoint = Path(tmp) / "mount"
@@ -69,16 +140,111 @@ def check_dmg_no_ffmpeg(dmg: Path, label: str) -> bool:
         if attach.returncode:
             print(f"✗ {label}: 无法挂载 DMG 检查内容\n{attach.stderr.strip()}")
             return False
-        result = False
+        ok = False
         try:
-            result = check_no_ffmpeg_paths(list(mountpoint.rglob("*")), label)
+            ok = check_no_ffmpeg_paths(list(mountpoint.rglob("*")), label)
+            ok = inspect_app(mountpoint / "桃歌.app", arch, variant, want,
+                             f"{label} app", verify_codesign=True) and ok
         finally:
             detach = subprocess.run(["hdiutil", "detach", "-quiet", str(mountpoint)],
                                     capture_output=True, text=True)
             if detach.returncode:
                 print(f"✗ {label}: 无法卸载检查用 DMG\n{detach.stderr.strip()}")
-                result = False
-        return result
+                ok = False
+        return ok
+
+
+def inspect_zip(zip_path: Path, arch: str, variant: str, want: str, label: str) -> bool:
+    """Inspect packed metadata, helpers and binary architectures without a full extract."""
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            bad = zf.testzip()
+            if bad:
+                print(f"✗ {label}: zip 损坏 {bad}")
+                return False
+            names = zf.namelist()
+            if not check_no_ffmpeg_paths(names, label):
+                return False
+            plist_names = [n for n in names if n.endswith("Contents/Info.plist")]
+            if len(plist_names) != 1:
+                print(f"✗ {label}: zip 内应有且只有一个 Contents/Info.plist")
+                return False
+            plist_name = plist_names[0]
+            app_prefix = plist_name[:-len("Contents/Info.plist")]
+            if not app_prefix.endswith("桃歌.app/"):
+                print(f"✗ {label}: zip 内应用目录不是 桃歌.app ({app_prefix})")
+                return False
+            info = plistlib.loads(zf.read(plist_name))
+            ok = _plist_checks(info, want, label)
+            if arch == "arm64" and not _demucs_metadata_present(names, None):
+                print(f"✗ {label}: 缺少 demucs 分发元数据，冻结包启动预取会失效")
+                ok = False
+            required = {
+                "app": f"{app_prefix}Contents/MacOS/momo-uta-{variant}",
+                "helper": f"{app_prefix}Contents/Helpers/momo-audio",
+                "momo-media": f"{app_prefix}Contents/Helpers/momo-media",
+            }
+            for tool_label, entry in required.items():
+                if entry not in names:
+                    print(f"✗ {label}: zip 内没有 {tool_label}")
+                    ok = False
+            with tempfile.TemporaryDirectory(prefix="momo-release-zip-") as tmp:
+                for tool_label, entry in required.items():
+                    if entry not in names:
+                        continue
+                    target = Path(tmp) / tool_label
+                    with zf.open(entry) as src, target.open("wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    target.chmod(0o755)
+                    got_archs = archs(target)
+                    if arch not in got_archs:
+                        print(f"✗ {label}: zip 内 {tool_label} 架构 {sorted(got_archs) or '未知'} != {arch}")
+                        ok = False
+            return ok
+    except (OSError, zipfile.BadZipFile, plistlib.InvalidFileException, ValueError) as exc:
+        print(f"✗ {label}: 无法检查 zip: {exc}")
+        return False
+
+
+def version_entries(manifest: Path) -> list[tuple[str, str, str, str]]:
+    """Return (arch, variant, path, sha256) entries from a VERSIONS.txt manifest."""
+    entries: list[tuple[str, str, str, str]] = []
+    if not manifest.is_file():
+        return entries
+    for line in manifest.read_text("utf-8", errors="replace").splitlines():
+        m = re.match(r"^(arm64|x86_64)/(full)\s+(.+?)\s+sha256=([0-9a-f]{64})$", line.strip())
+        if m:
+            entries.append((m.group(1), m.group(2), m.group(3), m.group(4)))
+    return entries
+
+
+def verify_version_manifest(manifest: Path, arch: str, variant: str, artifact: Path) -> bool:
+    """Ensure the matching manifest entry exists and its sha256 equals the artifact."""
+    if not artifact.is_file():
+        print(f"✗ {arch}/{variant}: 缺少待校验产物 {artifact}")
+        return False
+    if not manifest.is_file():
+        print(f"✗ {arch}/{variant}: 缺少版本清单 {manifest}")
+        return False
+    entries = version_entries(manifest)
+    candidates = [entry for entry in entries
+                  if entry[0] == arch and entry[1] == variant
+                  and Path(entry[2]).name == artifact.name]
+    if not candidates:
+        print(f"✗ {arch}/{variant}: 版本清单缺少 {artifact.name}")
+        return False
+    digest = hashlib.sha256()
+    with artifact.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    actual = digest.hexdigest()
+    expected = {entry[3] for entry in candidates}
+    if expected != {actual}:
+        print(f"✗ {arch}/{variant}: {artifact.name} sha256 与版本清单不一致")
+        print(f"  manifest={', '.join(sorted(expected))}")
+        print(f"  actual={actual}")
+        return False
+    return True
 
 
 def check(variant: str, arch: str, want: str) -> bool:
@@ -88,80 +254,21 @@ def check(variant: str, arch: str, want: str) -> bool:
     fmt = package_format()
     want_zip = fmt in ("zip", "both")
     want_dmg = fmt in ("dmg", "both")
-    helper = app / "Contents" / "Helpers" / "momo-audio"
-    media_helper = app / "Contents" / "Helpers" / "momo-media"
-    exe = app / "Contents" / "MacOS" / f"momo-uta-{variant}"
-    if not app.is_dir():
-        print(f"✗ {arch}/{variant}: 缺少 {app}")
-        return False
-    ok = check_no_ffmpeg_paths(list(app.rglob("*")), f"{arch}/{variant} app")
-    if want_zip and not z.is_file():
-        print(f"✗ {arch}/{variant}: 缺少 {z}")
-        return False
-    if want_dmg and not dmg.is_file():
-        print(f"✗ {arch}/{variant}: 缺少 {dmg}")
-        return False
-    with (app / "Contents" / "Info.plist").open("rb") as fh:
-        info = plistlib.load(fh)
-    got = info.get("CFBundleShortVersionString")
-    if got != want:
-        print(f"✗ {arch}/{variant}: plist 版本 {got} != {want}")
-        ok = False
-    if info.get("CFBundleDisplayName") != "桃歌" or info.get("CFBundleName") != "桃歌":
-        print(f"✗ {arch}/{variant}: Info.plist 显示名不是桃歌")
-        ok = False
-    if not helper.is_file() or not helper.stat().st_mode & 0o111:
-        print(f"✗ {arch}/{variant}: helper 不存在或不可执行")
-        ok = False
-    if not media_helper.is_file() or not media_helper.stat().st_mode & 0o111:
-        print(f"✗ {arch}/{variant}: momo-media 不存在或不可执行")
-        ok = False
-    if not exe.is_file():
-        print(f"✗ {arch}/{variant}: 缺少可执行文件 {exe}")
-        ok = False
-    if arch == "arm64":
-        resources = app / "Contents" / "Resources"
-        if not any(resources.glob("demucs-*.dist-info")):
-            print(f"✗ {arch}/{variant}: 缺少 demucs 分发元数据，冻结包启动预取会失效")
-            ok = False
-    tools = [("app", exe), ("helper", helper), ("momo-media", media_helper)]
-    for label, path in tools:
-        got_archs = archs(path) if path.is_file() else set()
-        if arch not in got_archs:
-            print(f"✗ {arch}/{variant}: {label} 架构 {sorted(got_archs) or '未知'} != {arch}")
-            ok = False
-    if shutil.which("codesign"):
-        r = subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)],
-                           capture_output=True, text=True)
-        if r.returncode:
-            print(f"✗ {arch}/{variant}: codesign 失败\n{r.stderr.strip()}")
-            ok = False
+    ok = inspect_app(app, arch, variant, want, f"{arch}/{variant} app")
     if want_dmg:
-        if shutil.which("hdiutil"):
-            r = subprocess.run(["hdiutil", "verify", str(dmg)], capture_output=True, text=True)
-            if r.returncode:
-                print(f"✗ {arch}/{variant}: DMG 校验失败")
-                ok = False
-        if not check_dmg_no_ffmpeg(dmg, f"{arch}/{variant} dmg"):
+        if not dmg.is_file():
+            print(f"✗ {arch}/{variant}: 缺少 {dmg}")
             ok = False
+        else:
+            ok = inspect_dmg(dmg, arch, variant, want, f"{arch}/{variant} dmg") and ok
+            ok = verify_version_manifest(DIST / "VERSIONS.txt", arch, variant, dmg) and ok
     if want_zip:
-        with zipfile.ZipFile(z) as zf:
-            bad = zf.testzip()
-            if bad:
-                print(f"✗ {arch}/{variant}: zip 损坏 {bad}")
-                ok = False
-            names = set(zf.namelist())
-            if not check_no_ffmpeg_paths(list(names), f"{arch}/{variant} zip"):
-                ok = False
-            if not any(n.endswith("Contents/Helpers/momo-audio") for n in names):
-                print(f"✗ {arch}/{variant}: zip 内没有 Helpers/momo-audio")
-                ok = False
-            if not any(n.endswith("Contents/Helpers/momo-media") for n in names):
-                print(f"✗ {arch}/{variant}: zip 内没有 Helpers/momo-media")
-                ok = False
-            if not any(n.endswith(f"Contents/MacOS/momo-uta-{variant}") for n in names):
-                print(f"✗ {arch}/{variant}: zip 内没有可执行文件")
-                ok = False
+        if not z.is_file():
+            print(f"✗ {arch}/{variant}: 缺少 {z}")
+            ok = False
+        else:
+            ok = inspect_zip(z, arch, variant, want, f"{arch}/{variant} zip") and ok
+            ok = verify_version_manifest(DIST / "VERSIONS.txt", arch, variant, z) and ok
     if ok:
         print(f"✓ {arch}/{variant}: {want} / {arch} / helper / codesign / {fmt}")
     return ok
@@ -185,7 +292,11 @@ def matrix() -> list[tuple[str, list[str]]]:
         bad = [v for v in names if v != "full"]
         if bad:
             raise SystemExit(f"unsupported variant: {', '.join(bad)}")
+        if not names:
+            raise SystemExit(f"empty variants for arch: {arch}")
         out.append((arch, names))
+    if not out:
+        raise SystemExit("release matrix is empty")
     return out
 
 

@@ -363,7 +363,7 @@ playback/
   native-audio.js      Swift helper 协议适配
   controller.js        音频时间 / seek / EffectivePosition / 帧
   player.js            播放状态、PlaybackIntent、loop 派生与命令，不直接访问 DOM
-  source-switch.js     原曲/伴奏切源事务、回滚与最终音源确认
+  source-switch.js     token-owned latest-wins 切源事务与 fail-closed 提交
   player-view.js       播放条 / 刻度 / 控件 / 歌词高亮 / 交互几何
   player-values.js     播放视图与 owner 共用的纯格式化与取值规则
   transport-events.js  传输栏与音频事件
