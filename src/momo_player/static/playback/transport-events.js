@@ -4,8 +4,8 @@ import {speedLabel} from './player.js';
 export function createTransportEvents({
   audio, controller,
   player: {
-    playingUid, playingItem, rate, playMode, idxAt, highlight, commitAudio, playFromStart,
-     togglePlayPause, syncPlayBtn, paintTransport, paintTicks, seekToClientX, seekPlayback, seekBy, closeValueMenu,
+    playingUid, sourceGeneration, playingItem, rate, playMode, idxAt, highlight, commitAudio, playFromStart,
+     togglePlayPause, syncPlayBtn, paintTransport, paintTicks, refreshPlayingTimeline, reconcileLoop, seekToClientX, seekPlayback, seekBy, closeValueMenu,
     applySpeed, openKeyPicker, openSpeedPicker, setKeyUI, setSpeedUI, stepPlaying, stepSong, toggleLineLoop,
   },
   viewedSong, readerLines, viewMode, currentLine, resetReaderScroll, waveformHasData, drawWave, done,
@@ -29,8 +29,16 @@ function bindTransport(){
     relativeSeek(10); };
   document.getElementById('volume').oninput=e=>{ const v=controller.setVolume(e.target.value); controller.setMuted(v===0); paintTransport(); };
   document.getElementById('mute').onclick=()=>{ controller.toggleMuted(); paintTransport(); };
-  ['timeupdate','loadedmetadata','durationchange','play','pause','volumechange'].forEach(ev=>
-    audio.addEventListener(ev, ()=>{ paintTransport(); if(ev==='loadedmetadata') paintTicks(); }));
+   ['timeupdate','loadedmetadata','durationchange','play','pause','volumechange'].forEach(ev=>
+     audio.addEventListener(ev, ()=>{
+       paintTransport();
+       if(ev==='loadedmetadata' || ev==='durationchange'){
+         controller.markSourceMetadata?.(sourceGeneration?.(),audio.duration);
+         refreshPlayingTimeline?.({uid:playingUid(),reason:ev});
+         reconcileLoop?.();
+         paintTicks();
+       }
+     }));
 }
 function initRate(){
   const el=document.getElementById('rate');
@@ -44,6 +52,9 @@ function initRate(){
 
 function bindAudioState(){
   audio.onloadedmetadata=()=>{
+    controller.markSourceMetadata?.(sourceGeneration?.(),audio.duration);
+    refreshPlayingTimeline?.({uid:playingUid(),reason:'loadedmetadata'});
+    reconcileLoop?.();
     if(controller.isSourceTransitioning?.()) return;
     const song=viewedSong();
     if(!song || String(playingUid())!==String(song.uid)) return;
@@ -84,8 +95,9 @@ function bindMainControls(){
   });
   ['play','pause','emptied','loadstart','ended','waiting'].forEach(ev=>audio.addEventListener(ev, syncPlayBtn));
   audio.addEventListener('error', ()=>{
+    controller.syncNativePlaybackIntent?.('error');
     // A failed native command can emit error and reject its promise. The
-    // switch owner reports the single final outcome after rollback.
+    // current source-switch owner reports the single final outcome.
     if(controller.isSourceTransitioning?.()) return;
     const song=playingItem();
     if(!song || playingUid()==null) return;
@@ -143,10 +155,15 @@ function bindSongModes(){
 
 function bindEnded(){
   audio.addEventListener('ended', () => {
+    controller.syncNativePlaybackIntent?.('ended');
     const endedUid = playingUid();
     if(endedUid == null) return;
+    const endedGeneration = sourceGeneration?.();
+    const endedSource = audio.src;
     schedule(async () => {
-      if(String(playingUid()) !== String(endedUid)) return;
+      if(String(playingUid()) !== String(endedUid)
+          || sourceGeneration?.() !== endedGeneration
+          || audio.src !== endedSource) return;
       if(playMode() === 'one'){
         seek(0).then(()=>controller.play()).catch(()=>{});
         return;

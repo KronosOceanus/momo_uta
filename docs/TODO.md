@@ -36,7 +36,7 @@
 
 ### 只播伴奏补充测试与发布验证
 
-- 状态：🚧 v1.7.0 已本地构建与提交，待 push / tag / 发版（v1.6.30 已发布，作为历史版本不再处理）
+- 状态：🚧 v1.7.0 已发布（2026-12-24，手动补齐 arm64 本地 + x86_64 CI 产物）；第六轮切源/意图/loop/Views 收口已实现待提交与下一版发布；手动验证与 CI runner 恢复仍待完成（v1.6.30 已发布，作为历史版本不再处理）
 - 本轮已完成（决定与实现详见[第四轮审计](audits/只播伴奏第四轮审计-2026-12-23.md) §6、[第五轮审计](audits/只播伴奏第五轮审计-2026-12-23.md) §11/§12）：
   - ✅ x86_64 旧版 Demucs 不做不匹配的 HF 启动预取；首次真实分离自行下载；
   - ✅ arm64 full 打包 demucs 分发元数据，冻结包启动预取可用；模型预取失败保留提示并写入契约；
@@ -51,12 +51,13 @@
   - ✅ `PlaybackIntent.revision` 与 `EffectivePosition` / `playbackContext` 收口；`applyLatest` 内部应用不递增 revision；新源时长差异按有效位置 clamp。
   - ✅ 播放 A 查看 B：关闭循环不切页/不跳回，开启才回 A；播放歌曲时间线按 uid 刷新并校验。
   - ✅ 真实 controller + player 集成回归（快速二次切源、短源 clamp、applyLatest revision 收敛）。
-- 当前状态：v1.7.0 本地 arm64/x86_64 full app + DMG 已构建，`VERSIONS.txt` 已生成；app/DMG `check-release` 与冻结构建 `--momo-demucs --help` 导入门禁通过；本地提交完成，未 push / tag / 发版。
-- 待完成：push v1.7.0 提交并打 tag，核对 Actions 门禁、资产与 checksums；发布前手动验证见下；不重发或移动 v1.6.30。
-- 本地状态：`dist/arm64/full` 与 `dist/x86_64/full` 为 v1.7.0 构建；`dist/arm64/桃歌-1.7.0-full-arm64.dmg`、`dist/x86_64/桃歌-1.7.0-full-x86_64.dmg` 和 `dist/VERSIONS.txt` 已生成。
+  - ✅ 第六轮收口（见[第六轮审计](audits/只播伴奏第六轮审计-2026-12-24.md)）：逻辑播放意图与失败/ended/error 纠错；latest-wins + fail-closed 切源、无上限 coalesced reconcile、原子提交；source generation 隔离 EffectivePosition；切源 rate/key 恢复、native retry；loop/timeline 统一 reconcile 与未知时长处理；Views offset/waveform/旧 payload/ended token 收口；`check-release` 内容/清单校验与 workflow 门禁。
+- 发布状态：**v1.7.0 已发布**（2026-12-24 02:23 北京时间），资产为本地 arm64 DMG、CI run `51390297650` 的 x86_64 artifact 与 checksums；tag `v1.7.0` 指向 `b4697c4`，作为已发布版本不再移动。详见[桃歌 v1.7.0 发布记录](audits/桃歌1.7.0发布记录-2026-12-24.md)。
+- 待完成：发布包内真实 Demucs 冷/热缓存、macOS 12、Intel 真机/Rosetta、本机安装/Gatekeeper 与 Windows 冒烟；修复 arm64 hosted runner 分配问题后，用下一次 tag 验证新版 workflow（真实 Demucs seed/cache 与 release 守卫）；不重发或移动 `v1.6.30`、`v1.7.0`。
+- 本地状态：`dist/arm64/full` 与 `dist/x86_64/full` 为 v1.7.0 本地构建；本地 `dist/VERSIONS.txt` 只描述本地 DMG（x86_64 本地哈希与 Release 的 CI x86_64 不同）；Release 资产以发布记录为准。
 - 补测：`no_vocals.wav` 缺失/损坏、`meta.files` 负例、HTTP/native 伴奏 404/HEAD、legacy meta、publish 第二文件替换失败、960×600 布局自动化断言。
 - 手动验证：本机安装/Gatekeeper、发布包内真实 Demucs / `momo-audio`、Intel 真机或 Rosetta、Windows 冒烟。
-- 记录：[只播伴奏架构审计](audits/只播伴奏架构审计-2026-12-23.md) §9 · [第三轮审计](audits/只播伴奏第三轮审计-2026-12-23.md) · [第四轮审计](audits/只播伴奏第四轮审计-2026-12-23.md) · [第五轮审计](audits/只播伴奏第五轮审计-2026-12-23.md)（本轮收口实现与文档同步见 §11/§12）。
+- 记录：[只播伴奏架构审计](audits/只播伴奏架构审计-2026-12-23.md) §9 · [第三轮审计](audits/只播伴奏第三轮审计-2026-12-23.md) · [第四轮审计](audits/只播伴奏第四轮审计-2026-12-23.md) · [第五轮审计](audits/只播伴奏第五轮审计-2026-12-23.md) · [第六轮审计](audits/只播伴奏第六轮审计-2026-12-24.md) · [v1.7.0 发布记录](audits/桃歌1.7.0发布记录-2026-12-24.md)。
 
 ## 功能待办
 

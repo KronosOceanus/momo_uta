@@ -55,8 +55,8 @@ make test
 当前基线：
 
 ```text
-739 Python（1 skipped）
-290 Node
+745 Python（1 skipped）
+307 Node
 WKWebView smoke：页面、歌单、歌词、shutdown_ready
 ```
 
@@ -284,7 +284,7 @@ make clean-dist 清旧版本包，保留当前版本 app、dist/native 和 dist/
 1. 原生 ESM，无 bundler；新增模块要改 app.js 装配。
 2. check_js 只做静态检查。
 3. 测试共享 `LibraryState`，需要通过 `reset_library_state()` 布置和恢复。
-4. macOS 发行包内置 demucs；冷缓存时发布 workflow 仍跳过真实模型烟测。
+4. macOS 发行包内置 demucs；发布 workflow 在缓存命中或冷缓存 best-effort seed 成功后运行真实模型烟测，seed 失败时跳过且不阻塞普通构建。
 5. 打包尚未纳入 Makefile 默认测试链。
 6. 整页热重载和重复应用挂载不支持。
 ```

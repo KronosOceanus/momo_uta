@@ -19,22 +19,26 @@ async function fixture({source='mix', fetches, job, afterJob, self=false}={}) {
   };
   const dom = {getElementById:element, querySelectorAll:selector=>selector==='#wavebar [data-seek]'?seekButtons:[],
     createCanvas:()=>({width:0,height:0,getContext:()=>cx}), onResize:noop};
-  let uid='u1', generation=0;
-  const view = {songUid:()=>uid, songDuration:()=>12, offset:()=>0, activeRowTime:()=>0,
-    rowTimes:()=>[], navItems:()=>[], selectRow:noop, waveSource:()=>source};
+  let uid='u1', generation=0, currentSource=source, currentOffset=0;
+  const syncs=[], paints=[], highlights=[], saves=[];
+  const view = {songUid:()=>uid, songDuration:()=>12, offset:()=>currentOffset, activeRowTime:()=>0,
+    rowTimes:()=>[], navItems:()=>[], selectRow:noop, waveSource:()=>currentSource};
   const requests = {begin:()=>++generation, isCurrent:seq=>seq===generation};
   const got=[];
   const seeks=[];
   const waveform = module.createWaveform({dom, view, playback:{isSelfPlaying:()=>self,
-      currentSongTime:()=>5,duration:()=>12,seekPlayback:time=>seeks.push(time)}, offset:{canEdit:()=>false},
+      currentSongTime:()=>5,duration:()=>12,seekPlayback:time=>seeks.push(time)},
+    offset:{canEdit:()=>true, set:value=>{currentOffset=value;}, syncModes:()=>syncs.push(1),
+      highlightAt:time=>highlights.push(time), save:async (id, offset)=>{saves.push([id,offset]); return {ok:true};}},
     requests, settings:{timeout_s:1, poll_ms:1},
     fetchWave:async (id, src, key)=>{got.push(['get',id,src,key]); return fetches.shift();},
     createWaveJob:async (id, src)=>{got.push(['create',id,src]); const result=await job; afterJob?.(); return result;},
     getWaveJob:async id=>{got.push(['poll',id]); return {id,state:'done',result:{uid:'u1',key:'k1',source:'vocals'}};},
-    ui:{fmt:x=>String(x), themeColor:()=>'', inlineEdit:noop, paintTicks:noop, done:noop},
+    ui:{fmt:x=>String(x), themeColor:()=>'', inlineEdit:noop, paintTicks:()=>paints.push(1), done:noop},
   });
   waveform.init();
-  return {waveform, got, elements, canvasEvents, seekButtons, seeks, setUid:v=>{uid=v;}};
+  return {waveform, got, elements, canvasEvents, seekButtons, seeks, syncs, paints, highlights, saves,
+    getOffset:()=>currentOffset, setUid:v=>{uid=v;}, setSource:v=>{currentSource=v;}};
 }
 
 test('wave miss creates a job and rereads with returned key and actual source', async()=>{
@@ -68,4 +72,52 @@ test('waveform click and step forward self-playing seeks through player.seekPlay
   f.canvasEvents.click({button:0,clientX:250});
   f.seekButtons[0].onclick();
   assert.deepEqual(f.seeks,[5,12]);
+});
+
+test('waveform reloads when the audio source changes without a force flag',async()=>{
+  const mix={duration:12,step:.02,peaks:[],source:'mix'};
+  const vocals={duration:12,step:.02,peaks:[],source:'vocals'};
+  const f=await fixture({source:'mix', fetches:[mix,vocals]});
+  await f.waveform.load();
+  assert.deepEqual(f.got.at(-1), ['get','u1','mix',undefined]);
+  f.setSource('vocals');
+  await f.waveform.load();
+  assert.deepEqual(f.got.at(-1), ['get','u1','vocals',undefined]);
+  assert.equal(f.waveform.hasData(), true);
+});
+
+test('waveform syncSource supersedes an in-flight mix load when source flips',async()=>{
+  let resolveMix;
+  const mixPromise=new Promise(resolve=>{resolveMix=resolve;});
+  const vocals={duration:12,step:.02,peaks:[],source:'vocals'};
+  const f=await fixture({source:'mix', fetches:[mixPromise,vocals]});
+  const loading=f.waveform.load();
+  await new Promise(resolve=>setImmediate(resolve));
+  f.setSource('vocals');
+  const syncing=f.waveform.syncSource();
+  resolveMix({duration:12,step:.02,peaks:[],source:'mix'});
+  await Promise.all([loading,syncing]);
+  assert.equal(f.waveform.hasData(), true);
+  assert.equal(f.got.filter(([kind])=>kind==='get').at(-1)[2], 'vocals');
+});
+
+test('waveform applyOffset updates offset, draws, ticks, highlight and saves',async()=>{
+  const f=await fixture({self:true, fetches:[{duration:12,step:.02,peaks:[],source:'mix'}]});
+  await f.waveform.load();
+  const before=f.paints.length;
+  await f.waveform.applyOffset(1.25);
+  assert.equal(f.getOffset(), 1.25);
+  assert.equal(f.elements.get('offval').textContent, '1.25s');
+  assert.equal(f.syncs.length, 1);
+  assert.ok(f.paints.length > before);
+  assert.deepEqual(f.highlights, [5]);
+  assert.deepEqual(f.saves, [['u1', 1.25]]);
+});
+
+test('waveform applyOffset does not highlight the viewed song with another song playback time',async()=>{
+  const f=await fixture({self:false, fetches:[{duration:12,step:.02,peaks:[],source:'mix'}]});
+  await f.waveform.load();
+  await f.waveform.applyOffset(0.5);
+  assert.deepEqual(f.highlights, []);
+  assert.deepEqual(f.saves, [['u1', 0.5]]);
 });

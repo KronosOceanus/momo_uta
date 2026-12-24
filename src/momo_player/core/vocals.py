@@ -528,6 +528,8 @@ def _demucs_cmd() -> list[str]:
     found = TOOLS.find_tool("demucs", "MOMO_DEMUCS")
     if found:
         return [found]
+    if getattr(sys, "frozen", False):
+        raise RuntimeError("冻结包未找到可用的 Demucs 入口")
     return [sys.executable, "-m", "demucs"]
 
 

@@ -8,11 +8,15 @@ export function createEditorView({
   draft = {}, currentSong, viewMode, currentReaderLine, viewOffset, viewMatching, session,
   undoSteps, autosaveMs, api, done, flash, busy, clearToast, uiConfirm,
   clearMenus, cancelRematch, rematchLocked, isLoadTransitioning = () => false,
+  refreshPlayingTimeline = () => {},
+  applyOffset = null,
   setMode, setOffset, lineT, idxAt, highlight, currentSongTime, isSelfPlaying, seekIdx, playLine,
   waveform, paintTicks, measureCanvas, syncWaveLabels, syncFollow, loadWave, drawWave, startVocals,
   load, doEdit, saveLrc, flushLrc, resolveLrcConflict,
 }) {
 const {lrcFmt, lrcParse, retokenizeRow, newLid, newRowId, rowKind, splitRow, mergeRows, editorRowIndex} = rows;
+const enqueueMicrotask = typeof queueMicrotask === 'function'
+  ? queueMicrotask : fn => Promise.resolve().then(fn);
 const timeFitsRow = (i, time) => rows.timeFitsRow(draft.rows, i, time);
 const timeFitsInsert = (i, inserted) => rows.timeFitsInsert(draft.rows, i, inserted);
 const lrcText = () => rows.lrcText(draft.rows);
@@ -33,6 +37,7 @@ function rowHtml(r,i){
 
 // ── LRC 编辑表格 ────────────────────────────────
 function initEditorState(){
+  draft.ownerUid = null;
   draft.generation = 0;
   draft.baseVersion = null;
   draft.rows = []; draft.selected = -1; draft.selection = new Set(); draft.dirty = false; draft.undo = []; draft.redo = [];
@@ -119,6 +124,11 @@ function markDirty(){
   if(!draft.conflict)
     draft.saveTimer=setTimeout(()=>saveLrc?.(true), autosaveMs()||5000); // 冲突时暂停自动保存
   paintTicks?.();
+  const uid=draft.ownerUid;
+  if(uid!=null) enqueueMicrotask(()=>{
+    if(String(draft.ownerUid)===String(uid) && String(currentSong()?.uid)===String(uid) && viewMode()==='lrc')
+      refreshPlayingTimeline({uid});
+  });
 }
 function beginTextEdit(i){
   if(draft.textEditRow!==i){
@@ -177,6 +187,7 @@ async function openLrcEditor(entering=false, opts={}){
   }
   // 编辑器保留文件顺序及未打点的行，播放视图只展示有时间戳的行。
   draft.generation++;
+  draft.ownerUid=song.uid;
   draft.baseVersion=d.version||null;
   draft.rows=(d.rows||[]).map(x=>{
     const row={id:x.id||newRowId(), kind:x.kind||rowKind(x.text), t:x.t,
@@ -199,6 +210,7 @@ async function openLrcEditor(entering=false, opts={}){
     row?.scrollIntoView({block:'center'});
   }
   paintTicks?.();
+  refreshPlayingTimeline({uid:song.uid});
   if(entering){ measureCanvas(); syncWaveLabels(); syncFollow(); if(!waveform.hasData()) loadWave(); }
   if(entering) startVocals?.(song.uid);
   return true;
@@ -630,6 +642,10 @@ document.getElementById('lrcedit').onclick=async e=>{
 };
 
 document.getElementById('offchip').onclick=async()=>{
+  if(typeof applyOffset==='function'){
+    await applyOffset(0);
+    return;
+  }
   setOffset(0);
   document.getElementById('offval').textContent='0.00s';
   syncModes();

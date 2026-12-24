@@ -151,7 +151,7 @@ full 里的 demucs 通过 app 的 --momo-demucs 子命令运行；
 
 ```text
 App：桃歌.app
-Zip：桃歌-<version>-full.zip
+Zip：桃歌-<version>-full-<arch>.zip
 CFBundleName / CFBundleDisplayName：桃歌
 ```
 
@@ -189,7 +189,7 @@ zip 文件名带版本和架构（当前仅 full），避免下载时混淆。�
 
 `.github/workflows/release.yml` 在推送 `v*` tag 时自动构建：
 
-> 当前候选版本为 **v1.7.0**（本地已构建，尚未发版）；`v1.6.30` 已发布资产作为历史版本保留，不重建、不移动 tag。发版前需完成本地提交与验证，再推送 tag。
+> **v1.7.0 已发布**（2026-12-24 北京时间；arm64 本地构建 + x86_64 CI artifact 手动补齐）；`v1.6.30` 已发布资产作为历史版本保留，不重建、不移动 tag。资产哈希、来源与验证边界见[桃歌 v1.7.0 发布记录](../audits/桃歌1.7.0发布记录-2026-12-24.md)。
 
 ```text
 arm64 full 与 x86_64 full（两个并行 job）
@@ -213,7 +213,19 @@ App、窗口和文件名内部仍是「桃歌」。
 构建产物校验：MOMO_RELEASE_MATRIX=<arch>:full MOMO_PACKAGE_FORMAT=dmg make check-release
 ```
 
-真实 Demucs 模型测试沿用 cache-hit 策略（冷缓存可联网下载模型，不作为阻塞项）；workflow 已关闭 `cancel-in-progress`，不要通过移动已发布 tag 触发重跑。
+`check-release` 除了 app 检查，还会挂载 DMG 核对包内 Info.plist / helper / 架构 / arm64 demucs 元数据 / codesign，校验 DMG 与 ZIP 内容，并核对 `VERSIONS.txt` 中对应产物的 sha256。
+
+真实 Demucs 模型测试不再永远跳过：
+
+```text
+缓存命中 → 直接运行真实分离测试
+冷缓存   → best-effort seed（x86_64 下载 torch hub .th；arm64 下载 HF htdemucs）后运行
+seed 失败 → 跳过真实模型测试，但不阻塞普通构建/发布
+```
+
+缓存同时覆盖 `~/.cache/torch/hub/checkpoints` 与 `~/.cache/huggingface/hub`。网络不可用时仍不会把发布变成模型下载可用性测试；但缓存/seed 成功时门禁可达。
+
+workflow 已关闭 `cancel-in-progress`；发布前会拒绝覆盖同名已有 Release，并强制校验两个架构的 DMG 与 checksums。不要通过移动已发布 tag 触发重跑；发布失败时优先修复并仅补发缺失产物（手动兜底流程见下）。
 
 Release 正文由 `scripts/release_notes.py` 从 `CHANGELOG.md` 提取当前版本段，
 不再使用 GitHub 自动生成的 commit 摘要。因此发版前必须补好对应版本条目。
@@ -225,6 +237,21 @@ git push origin <version>
 
 只有 tag 会触发，普通 `push main` 不会。
 当前仍是 ad-hoc 签名，未做 Developer ID / 公证。
+
+### 0.2.1 手动补发（hosted runner 失败兜底）
+
+当两个架构的自动构建/发布无法完成时，允许按以下顺序手动补齐，并在 `docs/audits/` 写发布记录：
+
+```text
+1. 本地构建 arm64 full app + DMG，执行 check-release / hdiutil verify / 冻结包导入门禁；
+2. 从成功的 CI build artifact 下载另一架构 DMG，核对来源 run 与 hdiutil verify；
+3. 将两个 DMG 重命名为 GitHub 可接受的 ASCII 资产名，生成 checksums.txt；
+4. 先核对 tag 指向的 commit，再创建/补传资产；不要移动已发布 tag；
+5. 用 scripts/release_notes.py 生成正文，补齐发布记录；
+6. 记录本地 VERSIONS 与 Release 资产不同的哈希，以及真实 Demucs / macOS 12 / Intel 等未验收项。
+```
+
+手动补发只是兜底；下一次 tag 发布仍应优先走 workflow，并在发布前确认两个架构资产与 checksums 都实际存在。
 
 ## 1. 运行结构
 
@@ -306,7 +333,7 @@ full 不查找、不随包 FFmpeg 可执行或 libav/libsw 动态库；x86_64 fu
 当前实际产物：
 
 ```text
-  full.app    ~860 MB
+  full.app    ~790–800 MB
 ```
 
 ```text
@@ -321,7 +348,9 @@ ZIP / DMG 构建的 sha256 见：
 dist/VERSIONS.txt
 ```
 
-`VERSIONS.txt` 只在下一次带 DMG 的构建时重写；`clean-dist` 会清理旧 thin app / ZIP / DMG，但不会回写旧 `VERSIONS.txt`。当前本地已重建两架构 full，生成 v1.7.0 的清单与哈希；每次重新构建后需核对 `VERSIONS.txt` 与本地 DMG 一致。
+`VERSIONS.txt` 只在下一次带 DMG 的构建时重写；`clean-dist` 会清理旧 thin app / ZIP / DMG，但不会回写旧 `VERSIONS.txt`。每次重新构建后需核对 `VERSIONS.txt` 与本地 DMG 一致（`make check-release` 在 DMG/ZIP 模式会校验对应条目）。
+
+注意：`VERSIONS.txt` 只描述本机 `dist/` 产物。v1.7.0 Release 的 x86_64 DMG 来自 CI artifact，其哈希与本地 x86_64 构建不同；Release 资产以 GitHub Release 与[发布记录](../audits/桃歌1.7.0发布记录-2026-12-24.md)为准。
 
 主要占用：
 

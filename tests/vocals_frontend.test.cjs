@@ -100,6 +100,45 @@ test('showSong preserves terminal job state for failed and canceled songs',async
   assert.equal(f.service.accompanimentState('u9').job,'canceled');
 });
 
+test('stale document payload cannot overwrite a newer job result',async()=>{
+  const refreshed={uid:'u1',vocals:{state:'done',has_vocals:true}};
+  const f=await fixture({result:refreshed.vocals,refreshed});
+  const loadToken=f.service.vocals.statusToken('u1');
+  await f.service.startVocals('u1');
+  assert.equal(f.service.vocals.hasAudio('u1'),true);
+  assert.equal(f.chip.textContent,'有人声');
+  assert.notEqual(f.service.vocals.statusToken('u1').epoch,loadToken.epoch);
+  f.service.vocals.showSong({uid:'u1',vocals:{state:'none'}},loadToken);
+  assert.equal(f.service.vocals.hasAudio('u1'),true);
+  assert.equal(f.chip.textContent,'有人声');
+});
+
+test('matching document token applies payload and authoritative updates advance the token',async()=>{
+  const refreshed={uid:'u1',vocals:{state:'done',has_vocals:false}};
+  const f=await fixture({refreshed});
+  const token=f.service.vocals.statusToken('u1');
+  f.service.vocals.showSong({uid:'u1',vocals:{state:'done',has_vocals:true}},token);
+  assert.equal(f.service.vocals.hasAudio('u1'),true);
+  const beforeRefresh=f.service.vocals.statusToken('u1');
+  await f.service.refreshAccompanimentState('u1',{force:true});
+  assert.equal(f.service.vocals.hasAudio('u1'),false);
+  assert.notEqual(f.service.vocals.statusToken('u1').epoch,beforeRefresh.epoch);
+});
+
+test('a refresh started after document load wins when the older document payload arrives first',async()=>{
+  let resolveRefresh;
+  const pendingRefresh=new Promise(resolve=>{resolveRefresh=resolve;});
+  const f=await fixture({refreshSong:()=>pendingRefresh});
+  const loadToken=f.service.vocals.statusToken('u1');
+  const refreshing=f.service.refreshAccompanimentState('u1',{force:true});
+  f.service.vocals.showSong({uid:'u1',vocals:{state:'none'}},loadToken);
+  assert.equal(f.service.vocals.hasAudio('u1'),false);
+  resolveRefresh({uid:'u1',vocals:{state:'done',has_vocals:true}});
+  await refreshing;
+  assert.equal(f.service.vocals.hasAudio('u1'),true);
+  assert.equal(f.chip.textContent,'有人声');
+});
+
 test('forced accompaniment refresh re-probes a previously known stale cache',async()=>{
   const refreshed={uid:'u1',vocals:{state:'done',has_vocals:true}};
   const f=await fixture({refreshed});

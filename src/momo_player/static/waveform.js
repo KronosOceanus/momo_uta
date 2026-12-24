@@ -25,7 +25,7 @@
  *   value, options), paintTicks(), and done(message) provide view utilities.
  */
 export function createWaveform({settings = {}, dom, view, playback, offset, requests, fetchWave, createWaveJob, getWaveJob, ui}) {
-  const wave = {mark:null, positions:Object.create(null), data:null};
+  const wave = {mark:null, positions:Object.create(null), data:null, loading:null};
   const height = settings.height || 120;
   const spanMin = settings.minSpan || 2;
   const spanMax = settings.maxSpan || 10;
@@ -215,18 +215,21 @@ export function createWaveform({settings = {}, dom, view, playback, offset, requ
     drawFrame();
   }
 
-  async function applyOffset(el, seconds){
+  async function applyOffsetValues(seconds){
     offset.set(Math.round(seconds*100)/100);
-    el.textContent=view.offset().toFixed(2)+'s';
+    const el=dom.getElementById('offval');
+    if(el) el.textContent=view.offset().toFixed(2)+'s';
     offset.syncModes();
     draw();
     ui.paintTicks();
-    offset.highlightAt(playback.currentSongTime());
+    if(playback.isSelfPlaying()) offset.highlightAt(playback.currentSongTime());
     const uid=view.songUid();
-    if(uid==null) return;
+    if(uid==null) return null;
     const r=await offset.save(uid, view.offset());
     if(r && r.ok===false) ui.done(r.error||'歌曲已不可用');
+    return r;
   }
+  async function applyOffset(_el, seconds){ return applyOffsetValues(seconds); }
 
   function bindControls(){
     dom.getElementById('wavefollow').onclick=()=>{
@@ -303,20 +306,34 @@ export function createWaveform({settings = {}, dom, view, playback, offset, requ
     }
   }
   function getWaveSource(uid){ return String(view.waveSource?.(uid) || 'mix'); }
+  function syncSource(){
+    const uid=view.songUid();
+    if(uid==null) return;
+    const source=getWaveSource(uid);
+    if(wave.data && String(wave.data.uid)===String(uid)
+        && String(wave.data.source ?? 'mix')===source) return;
+    if(wave.loading && wave.loading.uid===String(uid) && wave.loading.source===source) return;
+    return load(true);
+  }
   async function load(force){
     const uid=view.songUid();
-    if(uid==null || (!force && wave.data && String(wave.data.uid)===String(uid))) return;
-    const seq=requests.begin();
+    if(uid==null) return;
     const source=getWaveSource(uid);
+    if(!force && wave.data && String(wave.data.uid)===String(uid)
+        && String(wave.data.source ?? 'mix')===source) return;
+    if(wave.loading && wave.loading.uid===String(uid) && wave.loading.source===source) return;
+    const seq=requests.begin();
+    const loading={uid:String(uid),source,seq};
+    wave.loading=loading;
     const current=()=>requests.isCurrent(seq) && view.songUid()!=null &&
       String(view.songUid())===String(uid) && getWaveSource(uid)===source;
-    wave.data=null;
-    WAVE_RANGE=null;
     const hint=dom.getElementById('wavehint');
-    if(hint) hint.textContent='正在加载波形…';
-    const deadline=Date.now()+waveTimeoutMs;
-    let jobId=null;
     try{
+      wave.data=null;
+      WAVE_RANGE=null;
+      if(hint) hint.textContent='正在加载波形…';
+      const deadline=Date.now()+waveTimeoutMs;
+      let jobId=null;
       let d=await fetchWave(uid, source);
       if(!current()) return;
       if(d.pending){
@@ -348,11 +365,13 @@ export function createWaveform({settings = {}, dom, view, playback, offset, requ
     }catch(e){
       if(!current()) return;
       if(hint) hint.textContent=e.code==='timeout' || e.message==='timeout' ? '波形生成超时' : '波形加载失败';
+    }finally{
+      if(wave.loading===loading) wave.loading=null;
     }
   }
 
   return Object.freeze({
-    clear(){ wave.data = null; WAVE_RANGE = null; },
+    clear(){ wave.data = null; wave.loading = null; WAVE_RANGE = null; },
     hasData: () => !!wave.data,
     mark: () => wave.mark,
     clearMark(){ wave.mark = null; },
@@ -364,6 +383,6 @@ export function createWaveform({settings = {}, dom, view, playback, offset, requ
       bindControls();
     },
     invalidateTheme(){ WAVE_COLORS = null; WAVE_STATIC = null; },
-    load, measureCanvas, syncWaveLabels, syncFollow, draw, drawFrame,
+    load, syncSource, applyOffset: applyOffsetValues, measureCanvas, syncWaveLabels, syncFollow, draw, drawFrame,
   });
 }

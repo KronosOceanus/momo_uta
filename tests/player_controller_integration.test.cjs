@@ -21,11 +21,13 @@ async function makeIntegrated({accompanimentDuration=20, firstSwitchGate=false, 
   let accompanimentLoads=0;
   let transformCalls=0;
   const transforms=[], loops=[];
+  const accompanimentViews=[];
+  let source='';
   const song={uid:'a',title:'A',artist:'',audio:'/audio/a'};
   const rows=[{t:2,text:'first'},{t:5,text:'second'},{t:40,text:'last'}];
   const audio={
     isNative:true,
-    src:'',currentTime:0,duration:20,paused:true,ended:false,playbackRate:1,
+    currentTime:0,duration:20,paused:true,ended:false,playbackRate:1,key:0,
     volume:1,muted:false,loop:false,loopStart:0,loopEnd:0,
     addEventListener(type,fn){(events.get(type)||events.set(type,[]).get(type)).push(fn);},
     removeEventListener(type,fn){events.set(type,(events.get(type)||[]).filter(x=>x!==fn));},
@@ -42,6 +44,7 @@ async function makeIntegrated({accompanimentDuration=20, firstSwitchGate=false, 
       transforms.push([rate,key]);
       if(deferApplyTransform && transformCalls===2) await applyGate.promise;
       this.playbackRate=rate;
+      this.key=key;
     },
     applyVolume:async function(volume,muted){this.volume=volume;this.muted=muted;return {};},
     setLoop:async function(start,end,from){this.loop=true;this.loopStart=start;this.loopEnd=end;loops.push([this.src,start,end,from]);return {};},
@@ -49,13 +52,18 @@ async function makeIntegrated({accompanimentDuration=20, firstSwitchGate=false, 
     play:async function(){this.paused=false;emit('play');},
     pause:async function(){this.paused=true;emit('pause');},
   };
+  Object.defineProperty(audio,'src',{enumerable:true,get(){return source;},set(value){
+    value=String(value||'');
+    if(value!==source){source=value;this.playbackRate=1;this.key=0;this.loop=false;}
+  }});
   let key=0;
   const controller=createPlaybackController({audio,getKey:()=>key});
   let viewed=song;
   const player=createPlayer({
     audio,controller,session:{begin(){},isCurrent:()=>true},viewedSong:()=>viewed,
     readerLines:()=>rows,editorRows:()=>rows,viewMode:()=>'normal',lyricOffset:()=>0,
-    setCurrentLine(){},selectEditorRow(){},setWavePosition(){},view:{},
+    setCurrentLine(){},selectEditorRow(){},setWavePosition(){},
+    view:{syncAccompaniment:state=>accompanimentViews.push(state)},
     songOrder:()=>['a'],findSong:()=>song,markLibraryPlaying(){},
     loadSong:async uid=>{viewed=String(uid)==='a'?song:{uid:String(uid)};return true;},
     api:async()=>({ok:true}),done(){},flash(){},reportClientError(){},now:()=>1000,
@@ -67,7 +75,7 @@ async function makeIntegrated({accompanimentDuration=20, firstSwitchGate=false, 
   });
   player.commitAudio();
   await tick();
-  return {audio,controller,player,firstGate,applyGate,transforms,loops};
+  return {audio,controller,player,firstGate,applyGate,transforms,loops,accompanimentViews};
 }
 
 test('real controller and player preserve intent across a rapid second source switch',async()=>{
@@ -110,4 +118,76 @@ test('real controller applyLatest reruns after intent revision changes mid-apply
   applyGate.resolve();
   assert.equal(await switching,true);
   assert.ok(transforms.some(([rate,key])=>rate===0.8 && key===1));
+});
+
+test('real native-style source reset reapplies the saved rate and key',async()=>{
+  const {audio,player,transforms}=await makeIntegrated();
+  await player.applySpeed(0.8);
+  await player.applyKey(-2);
+  transforms.length=0;
+  assert.equal(audio.playbackRate,0.8);
+  assert.equal(audio.key,-2);
+  assert.equal(await player.toggleAccompaniment(),true);
+  assert.equal(audio.playbackRate,0.8);
+  assert.equal(audio.key,-2);
+  assert.ok(transforms.some(([rate,key])=>rate===0.8&&key===-2));
+});
+
+test('failed seek reconciles the internal pause to the latest play intent',async()=>{
+  const {audio,controller}=await makeIntegrated();
+  await controller.play();
+  audio.seek=async()=>{throw new Error('seek failed');};
+  assert.equal(await controller.seekSong(7),false);
+  assert.equal(controller.isPlayingIntent(),true);
+  assert.equal(audio.paused,false);
+});
+
+test('native ended and error states correct the logical playback intent',async()=>{
+  const {audio,controller}=await makeIntegrated();
+  await controller.play();
+  audio.ended=true;audio.paused=true;
+  controller.syncNativePlaybackIntent('ended');
+  assert.equal(controller.isPlayingIntent(),false);
+  await controller.play();
+  audio.ended=false;audio.paused=true;
+  controller.syncNativePlaybackIntent('error');
+  assert.equal(controller.isPlayingIntent(),false);
+});
+
+test('continuous intent churn beyond 32 updates coalesces to the last stable state',async()=>{
+  const {audio,controller,player,transforms}=await makeIntegrated();
+  await player.applySpeed(0.8);
+  transforms.length=0;
+  let churn=40;
+  controller.setTransform=async(rate,key)=>{
+    transforms.push([rate,key]);
+    audio.playbackRate=rate;audio.key=key;
+    if(churn>0){
+      churn--;
+      controller.recordUserIntent({rate:rate===0.8?1:0.8,key});
+    }
+    return {};
+  };
+  assert.equal(await player.toggleAccompaniment(),true);
+  assert.equal(churn,0);
+  assert.ok(transforms.length>32);
+  assert.equal(audio.playbackRate,player.rate());
+  assert.equal(audio.playbackRate,0.8);
+});
+
+test('availability update during transition finish sees the atomically committed source',async()=>{
+  const {audio,controller,player,accompanimentViews}=await makeIntegrated();
+  const end=controller.endSourceTransition.bind(controller);
+  controller.endSourceTransition=(...args)=>{
+    const result=end(...args);
+    player.setAccompanimentPort({getState:()=>({cache:'ready',known:true,
+      capability:{state:'unavailable'},job:'none'})});
+    return result;
+  };
+  assert.equal(await player.toggleAccompaniment(),true);
+  assert.equal(audio.src,'/audio/a?source=accompaniment');
+  const latest=accompanimentViews.at(-1);
+  assert.equal(latest.intent,true);
+  assert.equal(latest.active,true);
+  assert.equal(latest.available,false);
 });

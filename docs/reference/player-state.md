@@ -7,7 +7,7 @@
 
 ### 伴奏切源的确认边界
 
-播放器只接收 `getState / refreshState / request / retryModelProbe` 窄端口；`refreshState(uid, {force?})` 带请求代次，切源失败时强制重读缓存。切源和回滚在写 `src` 前检查令牌，只有最新事务能够提交；`src` 是请求地址，不是加载确认。失败时只回滚一次，按确认音源同步按钮，音源不明则停止并允许重新加载。按钮状态区分用户意图与实际加载源；后台任务完成 pure/unavailable 时，未实际加载伴奏的待开意图立即撤销。切源期间冻结歌词时间，事务结束时解除；预检失败只记日志，音频错误复用播放错误通道。
+播放器只接收 `getState / refreshState / request / retryModelProbe` 窄端口；`refreshState(uid, {force?})` 带请求代次，切源失败时强制重读缓存。切源是 token-owned latest-wins 事务；`src` 是请求地址，不是加载确认。失败时不恢复旧 URL，而是暂停并清空当前 source；activeSource / 按钮状态在释放 pending 前同步提交。按钮状态区分用户意图与实际加载源；后台任务完成 pure/unavailable 时，未实际加载伴奏的待开意图立即撤销。切源期间歌词/播放时间跟随当前事务的有效位置与用户最新 seek，不冻结为旧源快照；预检失败只记日志，音频错误复用播放错误通道。
 
 ## 0. 一句话
 
@@ -199,10 +199,13 @@ commitAudio() 会把 PLAYING_UID 切到 S.uid。
   jobId 标识后端任务；intentSeq 标识伴奏请求意图；
   cache_generation 标识磁盘缓存
   切歌 / 再次点击 / 新事务 → 旧事务令牌失效，旧回调不得写入新状态
-  load 超时或 seek / transform / loop / play 失败 → 只回滚一次，按确认最终音源决定按钮；双失败且音源未知则停止并允许重新加载
-  restore 写 src 前和异步 preload 前后都校验 transactionToken；未知 source URL 不能当作已确认加载
+  load 或 seek / transform / loop / play 实际失败 → 不恢复旧 URL；暂停并清空当前 source，撤销伴奏 intent
+  token owner 在 pending/transition 释放前同步提交 activeSource 与按钮状态；未知 source URL 不能当作已确认加载
+  用户 intent 仍在变化 → coalesced reconcile 继续到稳定或被更新 token 取代，不把 churn 当成 native failure
   切源失败复用播放错误通道，每个事务最多一次反馈；缓存预检错误只记日志
-  restore/seek/rollback 写回 native 实际 currentTime/duration；按新源时长 clamp seek 与 loop end；natural-ended 不强制开始播放
+  seek 写回 native 实际 currentTime/duration；按新源时长 clamp seek 与 loop end；natural-ended 在显式重播动作前不保留 playing intent
+  source URL 更新会重置 native rate/key；切源事务按目标与新引擎状态比较并重应用 transform
+  duration 未知时保留已有 loop intent、不发送 native range；metadata 到达后再构建有效 range
   应用内 K 调用伴奏开关；不作为系统级或全局媒体快捷键，输入/按钮/对话框焦点遵循 shortcuts.js 规则
   单键字母忽略未列出的修饰键组合；切换类动作忽略自动重复，方向键 / seek 允许重复
   原生音频失败按契约 §8 处理

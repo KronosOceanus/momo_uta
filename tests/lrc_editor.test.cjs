@@ -1898,3 +1898,31 @@ test('native loop button passes current position as lead-in', async () => {
   p.run("audio.setLoop=(a,b,c)=>{window.__loop=[a,b,c]; return Promise.resolve(true);}; syncNativeLoop();");
   assert.equal(p.run('JSON.stringify(window.__loop)'), '[2,4,2.5]');
 });
+
+test('document load captures the vocals status token before awaiting the song payload', async () => {
+  const {createLyricsDocument} = await loadModule(vm.createContext({}), 'lyrics/document.js');
+  const calls = [];
+  const pending = deferred();
+  let token = 0;
+  const doc = createLyricsDocument({
+    api: async path => {
+      if (path === '/api/song/u0') return pending.promise;
+      throw new Error('unexpected request ' + path);
+    },
+    jobs: {}, dispatch() {}, isLoadCurrent: () => true, switchViewedSong: async () => true,
+    invalidateWaveRequest() {},
+    syncLyricMark() {}, syncModes() {}, clearWaveform() {}, markViewing() {},
+    showVocals: (song, statusToken) => calls.push([song.uid, statusToken]),
+    vocalsStatusToken: () => ++token,
+    syncBackPlaying() {}, paintTicks() {}, renderLrcTable() {}, render() {},
+    showPendingSong() {}, clearLyrics() {}, showOffset() {}, clearMenus() {},
+    lockRematch() {}, showRematchCandidates() {}, busy() {}, done() {}, flash() {},
+    viewedDuration: () => 0, refreshLibrary() {},
+  }, {});
+  const loading = doc.loadDocument('u0', undefined, 1, () => {});
+  await new Promise(resolve => setImmediate(resolve));
+  token = 99; // a status update lands while the song payload is still in flight
+  pending.resolve({uid: 'u0', lines: [{t: 0, text: 'x'}], version: 'v'});
+  await loading;
+  assert.deepEqual(calls.at(-1), ['u0', 1]);
+});

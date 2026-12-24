@@ -90,8 +90,9 @@ HTTP 层由 http/routes.py 分发；
 
 额外字段：
   credits  歌词页顶部制作信息（metadata 中的制作信息，不含标签行）
-  vocals   人声状态（none / queued / running / done / failed）
-          新格式 done 时包含 schema、cache_generation、has_vocals、has_accompaniment 等字段；
+  vocals   人声状态（none / queued / running / canceling / done / failed / canceled）
+          新格式 done 时包含 schema、cache_generation、has_vocals、has_accompaniment、files 等字段；
+          cache_state:"invalid" 表示旧缓存或文件清单失效；
           旧格式缓存不作为 done 返回
 
 pending：
@@ -162,6 +163,7 @@ GET 只探测已完成的缓存。它不创建 job、不等待生成，也不启
   "state": "idle|checking|downloading|ready|failed|unavailable",
   "error": null,
   "updated": 0,
+  "modelState": "idle|checking|downloading|ready|failed|unavailable",
   "available": true,
   "reason": null
 }

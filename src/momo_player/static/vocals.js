@@ -17,6 +17,7 @@ const state = {
   runners: new Map(),
   accompanimentListeners: new Map(),
   refreshSeqs: new Map(),
+  statusEpochs: new Map(),
   playbackHooks: null,
 };
 let mounted = false;
@@ -38,10 +39,21 @@ function bumpRefreshSeq(uid){
   state.refreshSeqs.set(uid,next);
   return next;
 }
-function setSongStatus(uid,status,{paint=true,known,job,refresh=false}={}){
+function bumpStatusEpoch(uid){
+  const next=(state.statusEpochs.get(uid)||0)+1;
+  state.statusEpochs.set(uid,next);
+  return next;
+}
+function statusEpoch(uid){ return state.statusEpochs.get(String(uid))||0; }
+function statusToken(uid){
+  uid=String(uid);
+  return {epoch:statusEpoch(uid),refreshSeq:state.refreshSeqs.get(uid)||0};
+}
+function setSongStatus(uid,status,{paint=true,known,job,refresh=false,epoch=true}={}){
   uid=String(uid);
   status=status||{state:'none'};
   if(!refresh) bumpRefreshSeq(uid);
+  if(epoch) bumpStatusEpoch(uid);
   const prev=state.songStatuses.get(uid);
   const terminal=JOB_STATES.has(status.state);
   const record={status, cache:cacheFor(status),
@@ -59,12 +71,30 @@ function setSongStatus(uid,status,{paint=true,known,job,refresh=false}={}){
 function emitAccompanimentStateChanged(uid){
   state.playbackHooks?.stateChanged?.(uid == null ? null : String(uid));
 }
-function showSong(song){
+function showSong(song, token){
+  const uid=String(song.uid);
+  const prev=state.songStatuses.get(uid);
+  const epoch=token && typeof token==='object' ? token.epoch : token;
+  const loadRefresh=token && typeof token==='object' ? token.refreshSeq : undefined;
+  if(token!==undefined && epoch!==statusEpoch(uid) && prev){
+    // The document payload predates a newer job/refresh result. Keep the
+    // authoritative record and only resync the visible song.
+    if(shouldDisplayUid(uid)){
+      state.status=prev.status;
+      state.uid=uid;
+      paintVStatus();
+    }
+    return;
+  }
   const status=song.vocals||{state:'none'};
   const job=['done','failed','canceled'].includes(status.state)?status.state:'none';
-  setSongStatus(song.uid,status,{paint:false,known:true,job});
+  // If a refresh started after this document load, let its newer response
+  // commit later; otherwise bump refreshSeq to invalidate an older refresh.
+  const refreshInFlight=loadRefresh!==undefined
+    && loadRefresh!==(state.refreshSeqs.get(uid)||0);
+  setSongStatus(uid,status,{paint:false,known:true,job,epoch:false,refresh:refreshInFlight});
   state.status = status;
-  state.uid = String(song.uid);
+  state.uid = uid;
   paintVStatus();
 }
 function accompanimentState(uid){
@@ -473,7 +503,7 @@ function mount(){
 
   return {
   mount,
-  vocals: {hasAudio, showSong},
+  vocals: {hasAudio, showSong, statusToken},
   accompanimentState, refreshAccompanimentState, requestAccompaniment, setPlaybackHooks,
   retryModelProbe,
   startVocals, paintVStatus, paintVCancel, renderVTasks,
