@@ -118,9 +118,9 @@ window.__MOMO_DEMO_API__ 只能由 platform/demo-api.js 定义
 ### `check_release.py`
 
 ```text
-app 模式：版本 / helper / 架构 / codesign / arm64 demucs 元数据 / FFmpeg 排除
-DMG 模式：上述 app 检查 + hdiutil verify + 挂载后包内 Info.plist / helper / 架构 / codesign / demucs 元数据 + VERSIONS 对应 sha256
-ZIP 模式：zip 完整性 + FFmpeg 排除 + plist / helper 架构 / arm64 demucs 元数据 + VERSIONS 对应 sha256
+app 模式：版本 / helper / 架构 / codesign / arm64 demucs 元数据 / demo_driver.js / FFmpeg 排除
+DMG 模式：上述 app 检查 + hdiutil verify + 挂载后包内 Info.plist / helper / 架构 / codesign / demucs 元数据 / demo_driver.js + VERSIONS 对应 sha256
+ZIP 模式：zip 完整性 + FFmpeg 排除 + plist / helper 架构 / arm64 demucs 元数据 / demo_driver.js + VERSIONS 对应 sha256
 不验证真实 Demucs 分离、系统版本兼容或公证
 ```
 
@@ -303,7 +303,7 @@ make clean-dist 清旧版本包，保留当前版本 app、dist/native 和 dist/
 4. macOS 发行包内置 demucs；发布 workflow 在缓存命中或冷缓存 best-effort seed 成功后运行真实模型烟测，seed 失败时跳过且不阻塞普通构建。
 5. 打包尚未纳入 Makefile 默认测试链。
 6. 整页热重载和重复应用挂载不支持。
-7. 真实 Demucs 热缓存/seed、macOS 12、Intel 真机、Gatekeeper 与公证仍需真实环境验收；下一版 tag 再验证新版 release workflow。
+7. v1.7.1 已验证 CI 两架构真实 Demucs seed/分离、本地打包应用热/冷缓存、app/DMG/ZIP 启动与 `--demo-auto`；macOS 12、Intel 真机、Gatekeeper/公证与 Windows 仍需真实环境验收。
 ```
 
 ## 12. 相关

@@ -5,7 +5,7 @@
 <h1 align="center">桃歌 · momo uta</h1>
 
 <p align="center">
-  <strong>v1.7.0</strong>
+  <strong>v1.7.1</strong>
   <br>
 
   日语歌练习神器
@@ -111,7 +111,7 @@ make app
 
 ## 安装包
 
-macOS 安装包最低系统版本配置为 macOS 12；macOS 12 与 Intel 真机兼容性仍须以 full 包实测为准。当前 macOS 发行矩阵只提供 Apple Silicon（arm64）与 Intel（x86_64）完整版。既往版本曾同时提供 thin/full；旧版验证情况见 [v1.6.19 发布审计](docs/audits/从1.6.12开始的更新审计-2026-12-11.md)、[v1.6.30 发布记录](docs/audits/桃歌1.6.30发布记录-2026-12-23.md) 与 [第四轮审计](docs/audits/只播伴奏第四轮审计-2026-12-23.md)。**v1.7.0 已发布**（arm64 本地构建 + x86_64 CI 产物，手动补齐），资产哈希、来源与验证边界见[桃歌 v1.7.0 发布记录](docs/audits/桃歌1.7.0发布记录-2026-12-24.md)；v1.6.30 资产作为历史版本保留。发布包内真实 Demucs 冷/热缓存、macOS 12、Intel 真机、Developer ID、公证及外部分发仍未验收。
+macOS 安装包最低系统版本配置为 macOS 12；macOS 12 与 Intel 真机兼容性仍须以 full 包实测为准。当前 macOS 发行矩阵只提供 Apple Silicon（arm64）与 Intel（x86_64）完整版。既往版本曾同时提供 thin/full；旧版验证情况见 [v1.6.19 发布审计](docs/audits/从1.6.12开始的更新审计-2026-12-11.md)、[v1.6.30 发布记录](docs/audits/桃歌1.6.30发布记录-2026-12-23.md) 与 [第四轮审计](docs/audits/只播伴奏第四轮审计-2026-12-23.md)。**v1.7.1 已发布**（2026-12-24，release workflow 全自动构建 arm64 + x86_64），资产哈希、来源与验证边界见[桃歌 v1.7.1 发布记录](docs/audits/桃歌1.7.1发布记录-2026-12-24.md)；v1.7.0 与 v1.6.30 资产作为历史版本保留。macOS 12、Intel 真机、Gatekeeper、Developer ID、公证及外部分发仍未验收；发布包内真实 Demucs 热/冷缓存与 CI 真实模型门禁已在 v1.7.1 验证。
 
 Windows 版本单独维护在 [momo_uta_windows](https://github.com/KronosOceanus/momo_uta_windows)，其完整版和轻量版不属于本仓库 macOS 发行矩阵。
 
@@ -137,6 +137,7 @@ docs/reference/library.md        曲库、歌单、导入
 docs/reference/packaging.md      打包与自动发布
 docs/reference/development.md    开发、测试与检查器
 docs/文档索引.md                 文档入口与发布/审计记录
+docs/audits/桃歌1.7.1发布记录-2026-12-24.md  v1.7.1 发布资产、CI 与验证边界
 docs/audits/桃歌1.7.0发布记录-2026-12-24.md  v1.7.0 发布资产与验证边界
 docs/audits/只播伴奏第七轮审计-2026-12-24.md 最新一轮收口审计
 CHANGELOG.md                    版本记录
