@@ -83,7 +83,7 @@ make check-release
 MOMO_RELEASE_MATRIX=arm64:full make check-release
 ```
 
-当前本地 `dist/` 为 v1.7.0 两架构 full 构建（arm64 / x86_64 app + DMG + `VERSIONS.txt`），默认 `make check-release` 应通过；重新构建前先按当前版本运行 `make clean-dist`。
+当前本地 `dist/` 为 v1.7.1 arm64 full 构建（app + ZIP + DMG + `VERSIONS.txt`）；x86_64 本地旧构建已清理。检查本地 arm64 用 `MOMO_RELEASE_MATRIX=arm64:full make check-release`（并按需设置 `MOMO_PACKAGE_FORMAT=zip|dmg`）；重新构建前先按当前版本运行 `make clean-dist`。Release 两架构资产均为 CI 构建。
 
 x86_64 构建必须使用 x86_64 Python、PyInstaller 和 Swift helper；
 只改 `target_arch` 不会把 arm64 扩展模块变成 x86_64。
@@ -191,7 +191,7 @@ zip 文件名带版本和架构（当前仅 full），避免下载时混淆。�
 
 `.github/workflows/release.yml` 在推送 `v*` tag 时自动构建：
 
-> **v1.7.0 已发布**（2026-12-24 北京时间；arm64 本地构建 + x86_64 CI artifact 手动补齐）；`v1.6.30` 已发布资产作为历史版本保留，不重建、不移动 tag。资产哈希、来源与验证边界见[桃歌 v1.7.0 发布记录](../audits/桃歌1.7.0发布记录-2026-12-24.md)。
+> **v1.7.1 已发布**（2026-12-24 15:28 北京时间；release workflow 全自动构建 arm64 + x86_64）；`v1.7.0` 与 `v1.6.30` 已发布资产作为历史版本保留，不重建、不移动 tag。资产哈希、CI 过程与验证边界见[桃歌 v1.7.1 发布记录](../audits/桃歌1.7.1发布记录-2026-12-24.md)。
 
 ```text
 arm64 full 与 x86_64 full（两个并行 job）
@@ -220,7 +220,7 @@ App、窗口和文件名内部仍是「桃歌」。
 构建产物校验：MOMO_RELEASE_MATRIX=<arch>:full MOMO_PACKAGE_FORMAT=dmg make check-release
 ```
 
-`check-release` 除了 app 检查，还会挂载 DMG 核对包内 Info.plist / helper / 架构 / arm64 demucs 元数据 / codesign，校验 DMG 与 ZIP 内容，并核对 `VERSIONS.txt` 中对应产物的 sha256。
+`check-release` 除了 app 检查，还会挂载 DMG 核对包内 Info.plist / helper / 架构 / arm64 demucs 元数据 / codesign / `demo_driver.js`，校验 DMG 与 ZIP 内容，并核对 `VERSIONS.txt` 中对应产物的 sha256。
 
 真实 Demucs 模型测试不再永远跳过：
 
@@ -231,6 +231,8 @@ seed 失败 → 跳过真实模型测试，但不阻塞普通构建/发布
 ```
 
 缓存同时覆盖 `~/.cache/torch` 与 `~/.cache/huggingface`，key 包含 Demucs 版本与架构（矩阵 `demucs` 字段同时驱动安装和缓存键）。网络不可用时仍不会把发布变成模型下载可用性测试；但缓存/seed 成功时门禁可达。
+
+v1.7.1 的 run `51533906384` 首次验证了这条完整链路：arm64 与 x86_64 均成功 seed 并运行真实 Demucs（分别 14.43s / 48.22s），两架构 `check-release` 通过，release job 通过 checksums 校验后自动发布。
 
 workflow 已关闭 `cancel-in-progress`；发布前会拒绝覆盖同名已有 Release，并强制校验两个架构的 DMG 与 checksums。不要通过移动已发布 tag 触发重跑；发布失败时优先修复并仅补发缺失产物（手动兜底流程见下）。
 
@@ -357,7 +359,7 @@ dist/VERSIONS.txt
 
 `VERSIONS.txt` 只在下一次非 app 格式（ZIP / DMG）构建时重写；`clean-dist` 会清理旧 thin app / ZIP / DMG，但不会回写旧 `VERSIONS.txt`。每次重新构建后需核对 `VERSIONS.txt` 与本地产物一致（`make check-release` 在 DMG/ZIP 模式会校验对应条目）。
 
-注意：`VERSIONS.txt` 只描述本机 `dist/` 产物。v1.7.0 Release 的 x86_64 DMG 来自 CI artifact，其哈希与本地 x86_64 构建不同；Release 资产以 GitHub Release 与[发布记录](../audits/桃歌1.7.0发布记录-2026-12-24.md)为准。
+注意：`VERSIONS.txt` 只描述本机 `dist/` 产物。v1.7.1 Release 的 arm64 / x86_64 DMG 均来自 CI 构建，哈希与本地 arm64 构建不同；Release 资产以 GitHub Release 与[发布记录](../audits/桃歌1.7.1发布记录-2026-12-24.md)为准。`v1.7.0` 时本地 x86_64 与 Release 也不同的历史说明见 [v1.7.0 发布记录](../audits/桃歌1.7.0发布记录-2026-12-24.md)。
 
 主要占用：
 
@@ -518,6 +520,7 @@ __CFG 由服务端注入
 
 ```text
 启动
+--demo / --demo-auto（确认 demo_driver.js 随包可用）
 打开窗口
 扫描曲库
 播放音频
@@ -539,7 +542,7 @@ Dock 重新显示
 3. 历史 thin 包仍可能保留在旧 release；当前不再构建或发布
 4. 尚未做 universal2
 5. 尚未做正式首启迁移
-6. v1.7.0 发布包内真实 Demucs 热缓存、macOS 12、Intel 真机/Rosetta、Gatekeeper 与公证待验收；新版 workflow 的 seed/cache/release 守卫需下一次 tag 验证
+6. v1.7.1 已验证两架构 CI 真实 Demucs seed/cache、本地打包应用热/冷缓存、app/DMG/ZIP 启动与 `--demo-auto`；仍待验收 macOS 12、Intel 真机/Rosetta、Gatekeeper、Developer ID/公证与 Windows
 ```
 
 ## 13. 相关
