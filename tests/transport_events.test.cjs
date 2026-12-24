@@ -55,23 +55,24 @@ async function endedFixture(){
     setGeneration:value=>{generation=value;}};
 }
 
-test('metadata events pass the source generation and reconcile the playing timeline', async()=>{
+test('native metadata emits are handled once with source generation and timeline reconcile', async()=>{
   const f=await endedFixture();
-  f.handlers.loadedmetadata.forEach(fn=>fn());
+  const emit=type=>{
+    (f.handlers[type]||[]).forEach(fn=>fn());
+    const handler=f.audio['on'+type];
+    if(typeof handler==='function') handler();
+  };
+  emit('loadedmetadata');
   assert.deepEqual(f.metadata,[[1,10]]);
   assert.equal(f.refreshes.length,1);
   assert.equal(f.refreshes[0].uid,'a');
   assert.equal(f.refreshes[0].reason,'loadedmetadata');
   assert.equal(f.reconciles.length,1);
-  f.handlers.durationchange.forEach(fn=>fn());
-  assert.deepEqual(f.metadata.at(-1),[1,10]);
+  emit('durationchange');
+  assert.deepEqual(f.metadata,[[1,10],[1,10]]);
+  assert.equal(f.refreshes.length,2);
   assert.equal(f.refreshes.at(-1).reason,'durationchange');
   assert.equal(f.reconciles.length,2);
-  f.audio.onloadedmetadata();
-  assert.deepEqual(f.metadata.at(-1),[1,10]);
-  assert.equal(f.refreshes.at(-1).uid,'a');
-  assert.equal(f.refreshes.at(-1).reason,'loadedmetadata');
-  assert.equal(f.reconciles.length,3);
 });
 
 test('ended callback is ignored after the playing source or generation changes', async()=>{

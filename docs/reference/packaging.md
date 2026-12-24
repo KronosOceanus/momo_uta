@@ -223,7 +223,7 @@ App、窗口和文件名内部仍是「桃歌」。
 seed 失败 → 跳过真实模型测试，但不阻塞普通构建/发布
 ```
 
-缓存同时覆盖 `~/.cache/torch/hub/checkpoints` 与 `~/.cache/huggingface/hub`。网络不可用时仍不会把发布变成模型下载可用性测试；但缓存/seed 成功时门禁可达。
+缓存同时覆盖 `~/.cache/torch` 与 `~/.cache/huggingface`。网络不可用时仍不会把发布变成模型下载可用性测试；但缓存/seed 成功时门禁可达。
 
 workflow 已关闭 `cancel-in-progress`；发布前会拒绝覆盖同名已有 Release，并强制校验两个架构的 DMG 与 checksums。不要通过移动已发布 tag 触发重跑；发布失败时优先修复并仅补发缺失产物（手动兜底流程见下）。
 
