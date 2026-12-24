@@ -19,6 +19,7 @@
 - `check-release` 校验 DMG 挂载内容、ZIP 内容、包内 Info.plist / helpers / 架构 / arm64 demucs 元数据及 `VERSIONS.txt`；拒绝空矩阵。
 - release workflow：真实 Demucs 检查在缓存命中或冷缓存 best-effort seed 成功后运行；发布前拒绝覆盖已有 Release，并强制校验两个架构 DMG 与 checksums。
 - 补充 `v1.7.0` 发布记录；发布说明、README、TODO 与打包文档同步已发布状态与验证边界。
+- 权威文档收口：`契约.md` §7–§15、`architecture.md` 的模块/token/owner 表、`reference/` 的 player-state、audio、vocals-jobs、lrc-editor、cache、development、packaging 与 http-api 同步到第七轮实现。
 - 测试基线更新为 745 Python（skipped=1）/ 307 Node。
 
 ## [1.7.0] - 2026-12-23

@@ -51,9 +51,11 @@ MOMO_PYINSTALLER=.venv-x86/bin/pyinstaller \
 
 MOMO_PACKAGE_FORMAT=zip 时才额外生成：
   dist/<arch>/桃歌-<version>-full-<arch>.zip
+  VERSIONS.txt（列出 zip / dmg 的 sha256）
 
 MOMO_PACKAGE_FORMAT=dmg 时生成：
   dist/<arch>/桃歌-<version>-full-<arch>.dmg
+  VERSIONS.txt
 ```
 
 `MOMO_TARGET_ARCH` 默认取 `uname -m`，`amd64` 会归一为 `x86_64`。
@@ -202,6 +204,11 @@ arm64  → macos-15（Apple Silicon）
 x86_64 → macos-15-intel（Intel）
 ```
 
+```text
+arm64:  Python 3.13 + numpy 2.5.5 + torch 2.15.0 + demucs 4.1.0
+x86_64: Python 3.11 + numpy 1.26.4 + torch 2.0.0 + torchaudio 2.0.1 + demucs 4.0.1
+```
+
 每个 job 只生成 DMG，最后 release job 统一上传 DMG 和 checksums。
 GitHub 会去掉资产名中的中文，因此 release 资产名使用 `momo_uta-...`；
 App、窗口和文件名内部仍是「桃歌」。
@@ -223,7 +230,7 @@ App、窗口和文件名内部仍是「桃歌」。
 seed 失败 → 跳过真实模型测试，但不阻塞普通构建/发布
 ```
 
-缓存同时覆盖 `~/.cache/torch` 与 `~/.cache/huggingface`。网络不可用时仍不会把发布变成模型下载可用性测试；但缓存/seed 成功时门禁可达。
+缓存同时覆盖 `~/.cache/torch` 与 `~/.cache/huggingface`，key 包含 Demucs 版本与架构（矩阵 `demucs` 字段同时驱动安装和缓存键）。网络不可用时仍不会把发布变成模型下载可用性测试；但缓存/seed 成功时门禁可达。
 
 workflow 已关闭 `cancel-in-progress`；发布前会拒绝覆盖同名已有 Release，并强制校验两个架构的 DMG 与 checksums。不要通过移动已发布 tag 触发重跑；发布失败时优先修复并仅补发缺失产物（手动兜底流程见下）。
 
@@ -348,7 +355,7 @@ ZIP / DMG 构建的 sha256 见：
 dist/VERSIONS.txt
 ```
 
-`VERSIONS.txt` 只在下一次带 DMG 的构建时重写；`clean-dist` 会清理旧 thin app / ZIP / DMG，但不会回写旧 `VERSIONS.txt`。每次重新构建后需核对 `VERSIONS.txt` 与本地 DMG 一致（`make check-release` 在 DMG/ZIP 模式会校验对应条目）。
+`VERSIONS.txt` 只在下一次非 app 格式（ZIP / DMG）构建时重写；`clean-dist` 会清理旧 thin app / ZIP / DMG，但不会回写旧 `VERSIONS.txt`。每次重新构建后需核对 `VERSIONS.txt` 与本地产物一致（`make check-release` 在 DMG/ZIP 模式会校验对应条目）。
 
 注意：`VERSIONS.txt` 只描述本机 `dist/` 产物。v1.7.0 Release 的 x86_64 DMG 来自 CI artifact，其哈希与本地 x86_64 构建不同；Release 资产以 GitHub Release 与[发布记录](../audits/桃歌1.7.0发布记录-2026-12-24.md)为准。
 
@@ -532,6 +539,7 @@ Dock 重新显示
 3. 历史 thin 包仍可能保留在旧 release；当前不再构建或发布
 4. 尚未做 universal2
 5. 尚未做正式首启迁移
+6. v1.7.0 发布包内真实 Demucs 热缓存、macOS 12、Intel 真机/Rosetta、Gatekeeper 与公证待验收；新版 workflow 的 seed/cache/release 守卫需下一次 tag 验证
 ```
 
 ## 13. 相关

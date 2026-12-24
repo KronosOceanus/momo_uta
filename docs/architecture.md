@@ -348,8 +348,8 @@ shortcuts.js           应用内快捷键；返回 destroy()
 ui.js                  toast / dialog / lock / 格式化
 library.js             曲库状态 owner（无 DOM）
 library-view.js        曲库列表视图；mount 幂等
-waveform.js            波形、视口、绘制、标记
-vocals.js              人声任务与状态
+waveform.js            波形、视口、绘制、标记、音频源重载、offset owner
+vocals.js              人声任务与状态、status epoch / 文档快照 token
 lyrics/
   view-state.js        查看阶段 reducer + session token
   document.js          查看文档 owner
@@ -361,12 +361,12 @@ editor/
   session.js           保存、冲突、覆盖、flush
 playback/
   native-audio.js      Swift helper 协议适配
-  controller.js        音频时间 / seek / EffectivePosition / 帧
-  player.js            播放状态、PlaybackIntent、loop 派生与命令，不直接访问 DOM
-  source-switch.js     token-owned latest-wins 切源事务与 fail-closed 提交
+  controller.js        音频时间 / seek / PlaybackIntent / EffectivePosition / source generation / 帧
+  player.js            播放状态、loop 派生与命令、timeline refresh/reconcile、不直接访问 DOM
+  source-switch.js     token-owned latest-wins 切源事务、原子终态提交与 fail-closed
   player-view.js       播放条 / 刻度 / 控件 / 歌词高亮 / 交互几何
   player-values.js     播放视图与 owner 共用的纯格式化与取值规则
-  transport-events.js  传输栏与音频事件
+  transport-events.js  传输栏与音频事件、metadata 单次接入、error/ended 意图纠错
 platform/
   http.js              fetch / 认证 / 诊断
   desktop.js           pywebview API
@@ -442,7 +442,11 @@ trans 不进入正文，只进入 nhlrc 尾部。
 ### 4.5 offset / 本机配置
 
 ```text
-ui_offset
+offset 调整 / #offchip 重置
+  → waveform offset owner（显示、重绘、ticks、高亮、保存）
+  → document.setOffset
+  → refreshPlayingTimeline（只有播放当前歌曲时才更新 loop 目标）
+  → ui_offset
   → service.playlist
   → song_meta.put(uid, offset)
 
@@ -464,7 +468,9 @@ POST /api/play_mode
 
 `core.jobs` 管理生命周期与活动名额，`service.jobs` 接入 VOC 队列、歌词自动匹配、曲库重建和波形执行器。人声 job 已 `running` 时，VOC 仍可能 `queued`。共享任务的多个调用方可持有同一个 ID。同步 `/api/pl` 的 `match`/`library_rebuild` 在进入提交后等待到期会返回 `pending:true`、`job_id` 和 `stage`。 [任务 runtime](reference/jobs.md)
 
-波形 GET 只探测缓存。未命中时页面创建 `waveform` job，等待完成后按结果中的音源和键重读缓存。 [波形接口](reference/http-api.md#15-apiwaveuid)
+波形 GET 只探测缓存。未命中时页面创建 `waveform` job，等待完成后按结果中的音源和键重读缓存；页面按当前音频 source（`mix` / `vocals`）加载波形，source 变化、缓存就绪或 LRC 进入时由 waveform owner 重载，旧请求按 wave 代次丢弃。 [波形接口](reference/http-api.md#15-apiwaveuid)
+
+`/api/song` 的 `vocals` 是请求时快照。文档加载在发请求前捕获 `statusToken`（status epoch + refresh seq）；任务完成、取消、缓存刷新等权威更新推进 epoch 后，旧文档快照不得覆盖更新状态；文档加载后启动的 refresh 允许后写。该约束在 `lyrics/document.js` 与 `vocals.js` 之间以不透明 token 传递，不把整个 vocals service 注入 document。
 
 ### 4.7 原生变速 / 变调 / 循环
 
@@ -490,6 +496,9 @@ loop(start, end) / clear_loop
 TimePitch 不改变源文件帧位置
 进度、波形、歌词、seek 仍使用 songTime
 单句循环由 scheduleBuffer(.loops) 完成
+loop 区间由当前播放 UID 的 timeline/offset 派生；未知时长保留 loop 意图并清 native range，metadata 到达后重建
+metadata/durationchange 统一通知 controller.markSourceMetadata、player.refreshPlayingTimeline 与 reconcileLoop
+NativeAudioEngine._emit 同时调用 addEventListener 回调与 on* 属性；同一事件只能有一个状态 owner，metadata 写入只在 onloadedmetadata（及独立 durationchange 监听器）执行
 ```
 
 SoundTouch 后端、缓存接口和打包依赖已删除。
@@ -512,6 +521,10 @@ SoundTouch 后端、缓存接口和打包依赖已删除。
 | `jobId` | 旧 vocals 任务终态不能驱动新任务/新意图 |
 | `intentSeq` | 旧用户开关意图不能提交新状态 |
 | `transactionToken` / `sourceTx` | 旧切源事务不能写新源、按钮或播放配置 |
+| `source generation` | 旧源 EffectivePosition / duration 不能泄漏到新歌或新切源 |
+| `PlaybackIntent.revision` | 切源期间持续用户意图按 revision 收敛，旧应用轮次不得覆盖新意图 |
+| `statusEpoch` + 文档加载 token | 旧 `/api/song` vocals 快照不能覆盖更新的任务/刷新结果 |
+| wave request seq + loading source | 旧音源波形响应不能写当前画布，source 切换后在途加载可被取代 |
 | `accompanimentPort.refreshState` 请求代次 | 旧缓存探测响应不能覆盖新缓存状态 |
 
 必须区分：
@@ -533,9 +546,9 @@ NativeAudioEngine._srcSeq 保留实例内序号，不提升为全局。
 ```text
 查看文档：song / lines / credits / current / mode / offset / phase
 播放：source uid / item / mode / shuffle / loop / rate / key /
-      accompanimentIntent / activeSource
+      accompanimentIntent / activeSource / PlaybackIntent / EffectivePosition / source generation
 编辑草稿：rows / selection / dirty / conflict / baseVersion / generation
-页面：主题、快捷键、toast、波形视口
+页面：主题、快捷键、toast、波形视口 / 加载 source
 ```
 
 查看 B、播放 A 是合法组合：
@@ -572,11 +585,13 @@ lrcPayload() 仍然携带 trans
 | `lyrics/document.js` | song / lines / credits / current / mode / offset / noMatch | selector + `loadDocument` / 查找与编辑命令 |
 | `editor/view.js` | rows / selection / undo / dirty / conflict / baseVersion / generation | 编辑命令、`rowsForTimeline`、`isDirty` / `isLocked` |
 | `editor/session.js` | 保存队列 / 冲突 / 保存代次 | `saveLrc` / `flushLrc` / `resolveLrcConflict` |
-| `playback/player.js` | source uid / item / mode / shuffle / loop / rate / key / PlaybackIntent 派生 / accompanimentIntent / activeSource | `loadSource` / `playbackContext` / `seekBy` / `seekRatio` / 播放命令 / `setAccompanimentPort` / `toggleAccompaniment` / `syncAccompaniment` / `onAccompanimentStateChanged` / selector |
-| `playback/controller.js` | 当前音频时间 / seek / EffectivePosition / PlaybackIntent revision / 帧 / source transition 快照 | `currentSongTime` / `playbackContext` / `seekSong` / `recordUserIntent` / `setEffectivePosition` / `play` / `pause` / `beginSourceTransition` / `endSourceTransition` / `isSourceTransitioning` |
+| `playback/player.js` | source uid / item / mode / shuffle / loop / rate / key / 播放歌曲 timeline 缓存 / accompanimentIntent / activeSource | `loadSource` / `playbackContext` / `refreshPlayingTimeline` / `reconcileLoop` / `seekBy` / `seekRatio` / 播放命令 / `setAccompanimentPort` / `toggleAccompaniment` / `syncAccompaniment` / `onAccompanimentStateChanged` / selector |
+| `playback/controller.js` | 当前音频时间 / seek / PlaybackIntent revision / EffectivePosition + source generation / 帧 / source transition 快照 | `currentSongTime` / `playbackContext` / `seekSong` / `recordUserIntent` / `setEffectivePosition` / `play` / `pause` / `beginSourceTransition` / `endSourceTransition` / `isSourceTransitioning` / `syncNativePlaybackIntent` |
+| `playback/source-switch.js` | transaction token / pending / 起始 snapshot / applyLatest 收敛 / 终态提交 | `switchTo` / `invalidate` / `isPending` / `pendingSource` |
+| `playback/transport-events.js` | DOM 与 audio 事件绑定、metadata/ended/error 接入、传输栏命令 | `bindTransport` / `bindEvents` / `initRate` |
 | `library.js` | lists / items / selection / open / drag | `findSong` / `songOrderUids` / 列表命令 / summaries |
-| `waveform.js` | 波形数据 / 视口 / 缩放 / 标记 | `load` / `draw` / 定位 |
-| `vocals.js` | 人声任务 / 伴奏缓存状态 / capability / refresh 代次 | `showSong` / `hasAudio` / `startVocals` / `accompanimentState` / `refreshAccompanimentState` / `requestAccompaniment` / `setPlaybackHooks` / `retryModelProbe` |
+| `waveform.js` | 波形数据 / 视口 / 缩放 / 标记 / 当前 loading source | `load` / `syncSource` / `applyOffset` / `draw` / 定位 |
+| `vocals.js` | 人声任务 / 伴奏缓存状态 / capability / refresh 代次 / status epoch | `showSong` / `statusToken` / `hasAudio` / `startVocals` / `accompanimentState` / `refreshAccompanimentState` / `requestAccompaniment` / `setPlaybackHooks` / `retryModelProbe` |
 
 规则：
 
@@ -624,6 +639,12 @@ Space 同样忽略 Shift。
 
 跨层交付
   → make test
+
+打包 / 发布门禁
+  → MOMO_PACKAGE_FORMAT=app|zip|dmg make check-release
+
+音频/播放/切源/loop 事件接线
+  → player_controller_integration / source_switch / transport_events / player_view / waveform_jobs 等 Node 回归
 ```
 
 检查器能力：
@@ -639,6 +660,10 @@ check_js.py
   禁止 NH / 测试 runtime 导出
   禁止越权创建 window.MomoApp / demo API
   不查运行时行为
+
+check_release.py
+  app / DMG 挂载内容 / ZIP 内容 / Info.plist / helper / 架构 / demucs 元数据 / codesign / VERSIONS
+  不验证真实 Demucs 分离或系统版本兼容
 ```
 
 ## 8. 专题文档

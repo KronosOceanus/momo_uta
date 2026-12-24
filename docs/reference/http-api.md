@@ -107,6 +107,8 @@ disabled：
 找不到 uid → 404 JSON。
 ```
 
+`vocals` 是请求时快照；前端在文档加载开始时捕获 status token，旧响应不得覆盖之后的任务终态或缓存刷新结果（见 [player-state](player-state.md) 与 [vocals-jobs](vocals-jobs.md)）。
+
 ### 1.4 `/audio/<uid>`
 
 ```text

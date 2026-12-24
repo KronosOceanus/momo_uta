@@ -77,9 +77,12 @@ state_machine.test.cjs
 transport_events.test.cjs
 ui_status.test.cjs
 update.test.cjs
+view_workflows.test.cjs
 vocals_frontend.test.cjs
 waveform_jobs.test.cjs
 ```
+
+发布/打包相关 Python 覆盖包括 `tests/test_check_release.py`（矩阵、VERSIONS、ZIP 内容校验）与 `tests/test_vocals_demucs_command.py`（冻结 Demucs 命令路径）。
 
 ## 3. 检查器能力边界
 
@@ -110,6 +113,15 @@ window.__MOMO_DEMO_API__ 只能由 platform/demo-api.js 定义
 
 ```text
 不查运行时行为，不保证 DOM 事件正确。
+```
+
+### `check_release.py`
+
+```text
+app 模式：版本 / helper / 架构 / codesign / arm64 demucs 元数据 / FFmpeg 排除
+DMG 模式：上述 app 检查 + hdiutil verify + 挂载后包内 Info.plist / helper / 架构 / codesign / demucs 元数据 + VERSIONS 对应 sha256
+ZIP 模式：zip 完整性 + FFmpeg 排除 + plist / helper 架构 / arm64 demucs 元数据 + VERSIONS 对应 sha256
+不验证真实 Demucs 分离、系统版本兼容或公证
 ```
 
 异常捕获不在静态检查器覆盖范围；边界分类、直接 pass 允许条件和清单见：
@@ -171,6 +183,10 @@ make app-zoom
 | 桌面桥 / demo | `test_desktop_bridge.py` / `momo_app_bridge.test.cjs` / `demo_api.test.cjs` |
 | 桌面壳生命周期 / 启动清理 / 退出握手 | `test_app_lifecycle.py` / `test_quit_coordinator.py` / `test_desktop_api.py` / `test_ui_smoke.py` |
 | 导入配对 / 部分成功 | `test_importing.py` / `test_importing_contract.py` |
+| 播放 / 切源 / loop / 意向收敛 | `player_controller_integration.test.cjs` / `source_switch.test.cjs` / `player_view.test.cjs` / `transport_events.test.cjs` |
+| 波形 / offset / 编辑时间线 | `waveform_jobs.test.cjs` / `lrc_editor.test.cjs` / `player_view.test.cjs` |
+| 人声状态快照 / 旧 payload | `vocals_frontend.test.cjs` / `lrc_editor.test.cjs` |
+| 发布门禁 / 打包校验 | `test_check_release.py` + `make check-release` |
 | API / 跨层 | `make test` |
 | 前端装配 | `check_js.py` + 相关 Node 测试 |
 
@@ -262,7 +278,7 @@ DEEPSEEK_API_KEY 环境变量优先。
 ```text
 产物：dist/<arch>/full/桃歌.app
 ZIP / DMG：仅在显式设置 MOMO_PACKAGE_FORMAT 时生成
-包校验：make check-release
+包校验：make check-release（app 默认；ZIP/DMG 显式设置 MOMO_PACKAGE_FORMAT，详见 packaging.md）
 ```
 
 ## 10. 数据安全
@@ -287,6 +303,7 @@ make clean-dist 清旧版本包，保留当前版本 app、dist/native 和 dist/
 4. macOS 发行包内置 demucs；发布 workflow 在缓存命中或冷缓存 best-effort seed 成功后运行真实模型烟测，seed 失败时跳过且不阻塞普通构建。
 5. 打包尚未纳入 Makefile 默认测试链。
 6. 整页热重载和重复应用挂载不支持。
+7. 真实 Demucs 热缓存/seed、macOS 12、Intel 真机、Gatekeeper 与公证仍需真实环境验收；下一版 tag 再验证新版 release workflow。
 ```
 
 ## 12. 相关
