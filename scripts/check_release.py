@@ -107,6 +107,13 @@ def inspect_app(app: Path, arch: str, variant: str, want: str, label: str, *,
     if arch == "arm64" and not _demucs_metadata_present(None, app):
         print(f"✗ {label}: 缺少 demucs 分发元数据，冻结包启动预取会失效")
         ok = False
+    demo_assets = (
+        app / "Contents" / "Frameworks" / "momo_uta_app" / "demo_driver.js",
+        app / "Contents" / "Resources" / "momo_uta_app" / "demo_driver.js",
+    )
+    if not any(path.is_file() for path in demo_assets):
+        print(f"✗ {label}: 缺少 demo_driver.js，冻结包 --demo 无法启动")
+        ok = False
     tools = [("app", exe), ("helper", helper), ("momo-media", media_helper)]
     for tool_label, path in tools:
         got_archs = archs(path) if path.is_file() else set()
@@ -178,6 +185,13 @@ def inspect_zip(zip_path: Path, arch: str, variant: str, want: str, label: str) 
             ok = _plist_checks(info, want, label)
             if arch == "arm64" and not _demucs_metadata_present(names, None):
                 print(f"✗ {label}: 缺少 demucs 分发元数据，冻结包启动预取会失效")
+                ok = False
+            demo_entries = (
+                f"{app_prefix}Contents/Frameworks/momo_uta_app/demo_driver.js",
+                f"{app_prefix}Contents/Resources/momo_uta_app/demo_driver.js",
+            )
+            if not any(entry in names for entry in demo_entries):
+                print(f"✗ {label}: zip 内缺少 demo_driver.js，冻结包 --demo 无法启动")
                 ok = False
             required = {
                 "app": f"{app_prefix}Contents/MacOS/momo-uta-{variant}",

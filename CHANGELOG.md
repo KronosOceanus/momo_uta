@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [1.7.1] - 2026-12-24
+
+> 基于 v1.7.0 的补丁版：包含第六/七轮的播放意图、切源、loop/timeline、Views 与发布门禁修复；不改变 v1.7.0 的 macOS full-only 发行矩阵和用户数据结构。
 
 ### 播放与切源收口（第六轮审计）
 
@@ -15,6 +17,7 @@
 - waveform 在音频 source（mix / vocals）切换时自动重载，并支持 `syncSource` 处理在途加载。
 - `/api/song` 的 vocals 状态增加文档加载 token 校验，旧 payload 不再覆盖更新的任务/刷新结果；`ended` 回调校验 source generation 与 URL。
 - 修复 metadata/durationchange 监听器引用未定义 `player` 的问题，补齐 source generation、timeline refresh 与 loop reconcile 的绑定测试。
+- 修复冻结包缺少 `demo_driver.js` 导致 `--demo` / `--demo-auto` 启动失败；`check-release` 增加冻结包/zip 的 demo 资产校验。
 - 修复 native `_emit` 同时调用监听器与 `onloadedmetadata` 导致的 metadata 重复处理；CI Demucs 缓存路径覆盖父目录并按 Demucs 版本区分 key。
 - `check-release` 校验 DMG 挂载内容、ZIP 内容、包内 Info.plist / helpers / 架构 / arm64 demucs 元数据及 `VERSIONS.txt`；拒绝空矩阵。
 - release workflow：真实 Demucs 检查在缓存命中或冷缓存 best-effort seed 成功后运行；发布前拒绝覆盖已有 Release，并强制校验两个架构 DMG 与 checksums。
