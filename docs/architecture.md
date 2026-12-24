@@ -641,7 +641,7 @@ Space 同样忽略 Shift。
   → make test
 
 打包 / 发布门禁
-  → MOMO_PACKAGE_FORMAT=app|zip|dmg make check-release
+  → MOMO_PACKAGE_FORMAT=app|dmg make check-release
 
 音频/播放/切源/loop 事件接线
   → player_controller_integration / source_switch / transport_events / player_view / waveform_jobs 等 Node 回归
@@ -662,7 +662,7 @@ check_js.py
   不查运行时行为
 
 check_release.py
-  app / DMG 挂载内容 / ZIP 内容 / Info.plist / helper / 架构 / demucs 元数据 / codesign / VERSIONS
+  app / DMG 挂载内容 / Info.plist / helper / 架构 / demucs 元数据 / codesign / demo_driver.js / VERSIONS
   不验证真实 Demucs 分离或系统版本兼容
 ```
 

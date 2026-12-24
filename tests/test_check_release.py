@@ -1,13 +1,11 @@
 import hashlib
-import plistlib
 import tempfile
 import unittest
-import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
 from scripts.check_release import (
-    check_no_ffmpeg_paths, ffmpeg_artifact, inspect_zip, matrix, verify_version_manifest,
+    check_no_ffmpeg_paths, ffmpeg_artifact, matrix, package_format, verify_version_manifest,
 )
 
 
@@ -59,6 +57,17 @@ class ReleaseFFmpegChecks(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, message):
                     matrix()
 
+    def test_package_format_accepts_only_app_and_dmg(self):
+        for value in ("app", "dmg"):
+            with self.subTest(value=value), patch.dict(
+                    "os.environ", {"MOMO_PACKAGE_FORMAT": value}, clear=True):
+                self.assertEqual(package_format(), value)
+        for value in ("zip", "both", ""):
+            with self.subTest(value=value), patch.dict(
+                    "os.environ", {"MOMO_PACKAGE_FORMAT": value}, clear=True):
+                with self.assertRaisesRegex(SystemExit, "use app or dmg"):
+                    package_format()
+
     def test_version_manifest_matches_only_the_corresponding_artifact(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -78,42 +87,6 @@ class ReleaseFFmpegChecks(unittest.TestCase):
                                                      root / "桃歌-1.7.0-full-x86_64.dmg"))
             dmg.write_bytes(b"tampered-payload")
             self.assertFalse(verify_version_manifest(manifest, "arm64", "full", dmg))
-
-    def test_zip_inspection_checks_plist_helpers_arch_and_demucs_metadata(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            good = root / "good.zip"
-            prefix = "桃歌.app/"
-            info = {"CFBundleShortVersionString": "1.7.0",
-                    "CFBundleDisplayName": "桃歌", "CFBundleName": "桃歌"}
-            with zipfile.ZipFile(good, "w") as zf:
-                zf.writestr(prefix + "Contents/Info.plist", plistlib.dumps(info))
-                zf.writestr(prefix + "Contents/MacOS/momo-uta-full", b"exe")
-                zf.writestr(prefix + "Contents/Helpers/momo-audio", b"audio")
-                zf.writestr(prefix + "Contents/Helpers/momo-media", b"media")
-                zf.writestr(prefix + "Contents/Resources/demucs-4.1.0.dist-info/METADATA", b"Name: demucs")
-                zf.writestr(prefix + "Contents/Resources/momo_uta_app/demo_driver.js", b"// demo")
-            with patch("scripts.check_release.archs", return_value={"arm64"}):
-                self.assertTrue(inspect_zip(good, "arm64", "full", "1.7.0", "test zip"))
-            bad = root / "bad.zip"
-            with zipfile.ZipFile(bad, "w") as zf:
-                zf.writestr(prefix + "Contents/Info.plist", plistlib.dumps({**info,
-                                                                             "CFBundleShortVersionString": "1.6.30"}))
-                zf.writestr(prefix + "Contents/MacOS/momo-uta-full", b"exe")
-                zf.writestr(prefix + "Contents/Helpers/momo-audio", b"audio")
-                zf.writestr(prefix + "Contents/Helpers/momo-media", b"media")
-            with patch("scripts.check_release.archs", return_value={"arm64"}):
-                self.assertFalse(inspect_zip(bad, "arm64", "full", "1.7.0", "bad zip"))
-
-            no_demo = root / "no-demo.zip"
-            with zipfile.ZipFile(no_demo, "w") as zf:
-                zf.writestr(prefix + "Contents/Info.plist", plistlib.dumps(info))
-                zf.writestr(prefix + "Contents/MacOS/momo-uta-full", b"exe")
-                zf.writestr(prefix + "Contents/Helpers/momo-audio", b"audio")
-                zf.writestr(prefix + "Contents/Helpers/momo-media", b"media")
-                zf.writestr(prefix + "Contents/Resources/demucs-4.1.0.dist-info/METADATA", b"Name: demucs")
-            with patch("scripts.check_release.archs", return_value={"arm64"}):
-                self.assertFalse(inspect_zip(no_demo, "arm64", "full", "1.7.0", "no-demo zip"))
 
 
 if __name__ == "__main__":

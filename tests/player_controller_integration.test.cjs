@@ -96,6 +96,37 @@ test('real controller and player preserve intent across a rapid second source sw
   assert.equal(controller.isSourceTransitioning(),false);
 });
 
+test('source switch restores captured volume and mute when native src resets them',async()=>{
+  const {audio,player}=await makeIntegrated();
+  audio.volume=0.37;
+  audio.muted=true;
+  const original=audio.preload;
+  audio.preload=async function(){
+    await original.call(this);
+    this.volume=1;
+    this.muted=false;
+  };
+  assert.equal(await player.toggleAccompaniment(),true);
+  assert.equal(audio.volume,0.37);
+  assert.equal(audio.muted,true);
+});
+
+test('ended snapshot never resumes when no newer play intent exists',async()=>{
+  const {audio,controller,player}=await makeIntegrated();
+  await controller.play();
+  audio.ended=true;
+  audio.paused=true;
+  const sourceTransitionState=controller.sourceTransitionState;
+  // Model an ended notification racing with source capture: the old logical
+  // play state is stale, so restoration must fall back to snapshot.ended.
+  controller.sourceTransitionState=token=>{
+    const state=sourceTransitionState(token);
+    return state ? {...state,userPlaying:null} : state;
+  };
+  assert.equal(await player.toggleAccompaniment(),true);
+  assert.equal(audio.paused,true);
+});
+
 test('real controller effective position clamps a shorter source before player rebuilds loop',async()=>{
   const {audio,controller,player,loops}=await makeIntegrated({accompanimentDuration:8});
   audio.currentTime=15;

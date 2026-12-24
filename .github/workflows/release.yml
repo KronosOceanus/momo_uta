@@ -200,19 +200,16 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
       - name: Guard against overwriting an existing release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
-          set -euo pipefail
-          if gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            echo "Release ${{ github.ref_name }} already exists; refusing to overwrite." >&2
-            echo "Use a new tag/version for a new workflow release, or finish a manual release deliberately." >&2
-            exit 1
-          fi
-
-      - uses: actions/checkout@v4
+          bash scripts/guard_release.sh
 
       - uses: actions/download-artifact@v4
         with:

@@ -55,8 +55,8 @@ make test
 当前基线：
 
 ```text
-745 Python（1 skipped）
-307 Node
+753 Python（1 skipped）
+312 Node
 WKWebView smoke：页面、歌单、歌词、shutdown_ready
 ```
 
@@ -82,7 +82,7 @@ vocals_frontend.test.cjs
 waveform_jobs.test.cjs
 ```
 
-发布/打包相关 Python 覆盖包括 `tests/test_check_release.py`（矩阵、VERSIONS、ZIP 内容校验）与 `tests/test_vocals_demucs_command.py`（冻结 Demucs 命令路径）。
+发布/打包相关 Python 覆盖包括 `tests/test_check_release.py`（矩阵、VERSIONS、app/DMG 格式校验）与 `tests/test_vocals_demucs_command.py`（冻结 Demucs 命令路径）。
 
 ## 3. 检查器能力边界
 
@@ -120,7 +120,6 @@ window.__MOMO_DEMO_API__ 只能由 platform/demo-api.js 定义
 ```text
 app 模式：版本 / helper / 架构 / codesign / arm64 demucs 元数据 / demo_driver.js / FFmpeg 排除
 DMG 模式：上述 app 检查 + hdiutil verify + 挂载后包内 Info.plist / helper / 架构 / codesign / demucs 元数据 / demo_driver.js + VERSIONS 对应 sha256
-ZIP 模式：zip 完整性 + FFmpeg 排除 + plist / helper 架构 / arm64 demucs 元数据 / demo_driver.js + VERSIONS 对应 sha256
 不验证真实 Demucs 分离、系统版本兼容或公证
 ```
 
@@ -277,8 +276,8 @@ DEEPSEEK_API_KEY 环境变量优先。
 
 ```text
 产物：dist/<arch>/full/桃歌.app
-ZIP / DMG：仅在显式设置 MOMO_PACKAGE_FORMAT 时生成
-包校验：make check-release（app 默认；ZIP/DMG 显式设置 MOMO_PACKAGE_FORMAT，详见 packaging.md）
+DMG：仅在显式设置 MOMO_PACKAGE_FORMAT=dmg 时生成（不再生成 ZIP）
+包校验：make check-release（app 默认；DMG 显式设置 MOMO_PACKAGE_FORMAT=dmg，详见 packaging.md）
 ```
 
 ## 10. 数据安全
@@ -303,7 +302,7 @@ make clean-dist 清旧版本包，保留当前版本 app、dist/native 和 dist/
 4. macOS 发行包内置 demucs；发布 workflow 在缓存命中或冷缓存 best-effort seed 成功后运行真实模型烟测，seed 失败时跳过且不阻塞普通构建。
 5. 打包尚未纳入 Makefile 默认测试链。
 6. 整页热重载和重复应用挂载不支持。
-7. v1.7.1 已验证 CI 两架构真实 Demucs seed/分离、本地打包应用热/冷缓存、app/DMG/ZIP 启动与 `--demo-auto`；macOS 12、Intel 真机、Gatekeeper/公证与 Windows 仍需真实环境验收。
+7. v1.7.1 已验证 CI 两架构真实 Demucs seed/分离、本地打包应用热/冷缓存、app/DMG（及当时 ZIP）启动与 `--demo-auto`；后续不再构建 ZIP。macOS 12、Intel 真机、Gatekeeper/公证与 Windows 仍需真实环境验收。
 ```
 
 ## 12. 相关

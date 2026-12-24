@@ -101,6 +101,31 @@ test('waveform syncSource supersedes an in-flight mix load when source flips',as
   assert.equal(f.got.filter(([kind])=>kind==='get').at(-1)[2], 'vocals');
 });
 
+test('clear invalidates a pending waveform result before leaving LRC',async()=>{
+  let resolveMix;
+  const mixPromise=new Promise(resolve=>{resolveMix=resolve;});
+  const f=await fixture({source:'mix',fetches:[mixPromise]});
+  const loading=f.waveform.load();
+  await new Promise(resolve=>setImmediate(resolve));
+  f.waveform.clear();
+  resolveMix({duration:12,step:.02,peaks:[],source:'mix'});
+  await loading;
+  assert.equal(f.waveform.hasData(),false);
+});
+
+test('waveform entering LRC after source changed reloads matching source data',async()=>{
+  const f=await fixture({source:'mix',fetches:[
+    {duration:12,step:.02,peaks:[],source:'mix'},
+    {duration:12,step:.02,peaks:[],source:'vocals'},
+  ]});
+  await f.waveform.load();
+  f.waveform.clear();
+  f.setSource('vocals');
+  await f.waveform.syncSource();
+  assert.equal(f.waveform.hasData(),true);
+  assert.equal(f.got.at(-1)[2],'vocals');
+});
+
 test('waveform applyOffset updates offset, draws, ticks, highlight and saves',async()=>{
   const f=await fixture({self:true, fetches:[{duration:12,step:.02,peaks:[],source:'mix'}]});
   await f.waveform.load();

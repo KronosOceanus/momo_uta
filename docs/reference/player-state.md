@@ -591,7 +591,7 @@ transport_events：metadata 单次处理、ended generation/URL 守卫、error/e
 waveform/vocals：source 重载、offset 保存、status token 防旧 payload
 ```
 
-当前测试基线见 [开发与测试](development.md)：745 Python（1 skipped）+ 307 Node。
+当前测试基线见 [开发与测试](development.md)：753 Python（1 skipped）+ 312 Node。
 
 ## 12. 相关
 
