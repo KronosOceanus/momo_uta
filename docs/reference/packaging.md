@@ -191,7 +191,7 @@ zip 文件名带版本和架构（当前仅 full），避免下载时混淆。�
 
 `.github/workflows/release.yml` 在推送 `v*` tag 时自动构建：
 
-> **v1.7.1 已发布**（2026-12-24 15:28 北京时间；release workflow 全自动构建 arm64 + x86_64）；`v1.7.0` 与 `v1.6.30` 已发布资产作为历史版本保留，不重建、不移动 tag。资产哈希、CI 过程与验证边界见[桃歌 v1.7.1 发布记录](../audits/桃歌1.7.1发布记录-2026-12-24.md)。
+> **v1.7.1 已发布**（2026-12-24 15:28 北京时间；release workflow 全自动构建 arm64 + x86_64）；`v1.7.0` 与 `v1.6.30` 已发布资产作为历史版本保留，不重建、不移动 tag。资产哈希、CI 过程与验证边界见[桃歌 v1.7.1 发布记录](../release/桃歌1.7.1发布记录-2026-12-24.md)。
 
 ```text
 arm64 full 与 x86_64 full（两个并行 job）
@@ -359,7 +359,7 @@ dist/VERSIONS.txt
 
 `VERSIONS.txt` 只在下一次非 app 格式（ZIP / DMG）构建时重写；`clean-dist` 会清理旧 thin app / ZIP / DMG，但不会回写旧 `VERSIONS.txt`。每次重新构建后需核对 `VERSIONS.txt` 与本地产物一致（`make check-release` 在 DMG/ZIP 模式会校验对应条目）。
 
-注意：`VERSIONS.txt` 只描述本机 `dist/` 产物。v1.7.1 Release 的 arm64 / x86_64 DMG 均来自 CI 构建，哈希与本地 arm64 构建不同；Release 资产以 GitHub Release 与[发布记录](../audits/桃歌1.7.1发布记录-2026-12-24.md)为准。`v1.7.0` 时本地 x86_64 与 Release 也不同的历史说明见 [v1.7.0 发布记录](../audits/桃歌1.7.0发布记录-2026-12-24.md)。
+注意：`VERSIONS.txt` 只描述本机 `dist/` 产物。v1.7.1 Release 的 arm64 / x86_64 DMG 均来自 CI 构建，哈希与本地 arm64 构建不同；Release 资产以 GitHub Release 与[发布记录](../release/桃歌1.7.1发布记录-2026-12-24.md)为准。`v1.7.0` 时本地 x86_64 与 Release 也不同的历史说明见 [v1.7.0 发布记录](../release/桃歌1.7.0发布记录-2026-12-24.md)。
 
 主要占用：
 
