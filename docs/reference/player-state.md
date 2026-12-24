@@ -9,6 +9,8 @@
 
 播放器只接收 `getState / refreshState / request / retryModelProbe` 窄端口；`refreshState(uid, {force?})` 带请求代次，切源失败时强制重读缓存。切源是 token-owned latest-wins 事务；`src` 是请求地址，不是加载确认。失败时不恢复旧 URL，而是暂停并清空当前 source；activeSource / 按钮状态在释放 pending 前同步提交。按钮状态区分用户意图与实际加载源；后台任务完成 pure/unavailable 时，未实际加载伴奏的待开意图立即撤销。切源期间歌词/播放时间跟随当前事务的有效位置与用户最新 seek，不冻结为旧源快照；预检失败只记日志，音频错误复用播放错误通道。
 
+`/api/song` 的 `vocals` 是请求时快照：文档加载捕获 `statusToken`（status epoch + refresh seq），任务/刷新推进 epoch 后旧文档 payload 不得覆盖更新状态；文档加载之后启动的 refresh 可以后写。waveform 按当前播放音频 source（`mix` / `vocals`）加载，source 变化或在途加载被取代时重载；offset 调整与 `#offchip` 重置统一经 waveform offset owner，查看 B/播放 A 时不得用 A 的播放时间高亮 B。
+
 ## 0. 一句话
 
 ```text
@@ -43,6 +45,10 @@
 | `draft.locked` | 编辑/flush 锁 |
 | `playing.loop` / `playing.loopRow` | 单句循环 |
 | `playing.mode` | 播放模式：`list` / `one` / `shuffle` |
+| `playing.rate` / `playing.key` | 用户变速/变调意图；切源后按新引擎状态恢复 |
+| `PlaybackIntent` / `EffectivePosition` | 用户最新播放意图与当前 source generation 的有效位置/时长 |
+| `waveform.data.source` / `waveform.loading` | 当前波形音源与在途加载 |
+| `vocals` status epoch / refresh seq | 文档快照、任务与缓存刷新的先后关系 |
 | `draft.translation` | 翻译列开关，只影响显示 |
 
 ## 2. 查看状态机
@@ -133,7 +139,14 @@ audio.paused
 controller.currentSongTime()
 controller.duration()
 player.playbackContext()
+player.sourceGeneration()
+player.refreshPlayingTimeline() / player.reconcileLoop()
 player.seekBy(delta) / player.seekRatio(ratio)
+```
+
+```text
+playbackContext() 返回 {time, duration, transitioning, revision, sourceToken, sourceGeneration}；
+time 在切源期间优先使用最新用户 seek / EffectivePosition，而不是旧源快照。
 ```
 
 ```text
@@ -193,22 +206,47 @@ commitAudio() 会把 PLAYING_UID 切到 S.uid。
 ```text
 原曲 / 伴奏切源是有序、可取消的事务：
   捕获有效位置、播放/暂停、natural-ended、倍速、key、loop 开关、音量
-  → 加载新源并等待 ready → seek → transform → volume → play
+  → 加载新源并等待 ready → seek → transform → loop → volume → play
   player 在 intent 稳定后，按 EffectivePosition + playing song timeline 重建 native loop；不跨源平移旧 loop 区间
   source transaction token 标识一次切源事务；PlaybackIntent.revision 只标识用户意图变化；
   jobId 标识后端任务；intentSeq 标识伴奏请求意图；
   cache_generation 标识磁盘缓存
   切歌 / 再次点击 / 新事务 → 旧事务令牌失效，旧回调不得写入新状态
-  load 或 seek / transform / loop / play 实际失败 → 不恢复旧 URL；暂停并清空当前 source，撤销伴奏 intent
+  load 或 seek / transform / loop / volume / play 实际失败 → 不恢复旧 URL；暂停并清空当前 source，撤销伴奏 intent
   token owner 在 pending/transition 释放前同步提交 activeSource 与按钮状态；未知 source URL 不能当作已确认加载
   用户 intent 仍在变化 → coalesced reconcile 继续到稳定或被更新 token 取代，不把 churn 当成 native failure
   切源失败复用播放错误通道，每个事务最多一次反馈；缓存预检错误只记日志
   seek 写回 native 实际 currentTime/duration；按新源时长 clamp seek 与 loop end；natural-ended 在显式重播动作前不保留 playing intent
   source URL 更新会重置 native rate/key；切源事务按目标与新引擎状态比较并重应用 transform
+  EffectivePosition 与 duration 绑定 source generation；换歌/切源开始立即失效旧值，duration 未知时不借用旧源时长
+  切源期间歌词/播放时间跟随当前有效位置与用户最新 seek，不冻结为旧源快照
   duration 未知时保留已有 loop intent、不发送 native range；metadata 到达后再构建有效 range
   应用内 K 调用伴奏开关；不作为系统级或全局媒体快捷键，输入/按钮/对话框焦点遵循 shortcuts.js 规则
   单键字母忽略未列出的修饰键组合；切换类动作忽略自动重复，方向键 / seek 允许重复
   原生音频失败按契约 §8 处理
+```
+
+### 3.4 波形、offset 与状态快照
+
+```text
+waveform 数据以 (uid, source) 标识；source（mix/vocals）变化时重载，
+  旧请求按 wave 请求代次丢弃；在途加载被取代时旧 loading 对象不得清掉新加载。
+offset 调整与 #offchip 重置走同一 offset owner：
+  更新 offset → 更新显示/编辑 chip → 重绘波形 → paintTicks → 保存 ui_offset。
+  仅当正在播放当前查看歌曲时按播放时间高亮；查看 B/播放 A 时不用 A 的时间高亮 B。
+```
+
+```text
+/api/song 的 vocals 快照：
+  文档加载前捕获 statusToken(epoch, refreshSeq)，响应到达时用同一 token 调 showSong；
+  epoch 已变化（任务/刷新已写状态）→ 保留最新 record，只重绘可见状态；
+  加载后启动了 refresh → 允许 refresh 响应后写；否则文档快照使旧 refresh 失效。
+```
+
+```text
+ended 回调：
+  step / loop-one 重播前校验 playing UID、playing.source generation 与 audio.src；
+  旧源或重载前的 ended 不得驱动新播放；意图纠正在事件到达时执行，旧源事件隔离依赖 native observer。
 ```
 
 ```text
@@ -261,6 +299,15 @@ playing.loopRow   当前播放位置所在句（由播放位置与 A 的 timelin
 
 循环关闭时 seek：
   只定位，不建立循环；之后开启循环时按当时播放位置所在句建环
+```
+
+```text
+timeline / loop 的统一入口：
+  播放歌曲 timeline 以 playing UID 为归属；文档替换、offset、LRC 草稿编辑、
+  metadata/durationchange、source commit 都通知 player.refreshPlayingTimeline() / reconcileLoop()。
+  未知时长：保留 loop 意图并清 native range；metadata 到达后按实际时长 clamp 并重建。
+  时长已知但目标句无法形成正长度 range，或 timeline 无 playable rows：关闭 loop。
+  查看 B 时不得用 B 的 rows/offset 计算 A 的 loop 目标。
 ```
 
 ```text
@@ -512,6 +559,8 @@ TRANS_EDIT
 4. 翻译列开关不是数据状态。
 5. 歌词正/负缓存与播放器状态无关。
 6. 没有统一 reducer；这是有意设计。
+7. 切源期间用户意图持续变化时事务保持 pending 并继续 coalesced reconcile，不设静默轮次上限；由新 token 或用户停止操作结束。
+8. 旧源 ended/error 的事件归属依赖 native observer；scheduled step/重播另有 generation + URL 守卫，意图纠错在事件到达时执行。
 ```
 
 ## 11. 测试
@@ -520,6 +569,12 @@ TRANS_EDIT
 tests/state_machine.test.cjs
 tests/lrc_editor.test.cjs
 tests/audio_engine.test.cjs
+tests/player_controller_integration.test.cjs
+tests/player_view.test.cjs
+tests/source_switch.test.cjs
+tests/transport_events.test.cjs
+tests/waveform_jobs.test.cjs
+tests/vocals_frontend.test.cjs
 ```
 
 覆盖：
@@ -530,7 +585,13 @@ loading → pending → matching → ready/failed
 旧 request 不能改新状态
 LRC 保存/撤销/替换
 音频 stale decode
+controller/player 真实装配：切源 latest-wins、fail-closed、rate/key 恢复、churn、提交窗口、未知时长 loop
+player_view：A/B timeline、offset/loop 重建、失败停止与 reload
+transport_events：metadata 单次处理、ended generation/URL 守卫、error/ended 意图
+waveform/vocals：source 重载、offset 保存、status token 防旧 payload
 ```
+
+当前测试基线见 [开发与测试](development.md)：745 Python（1 skipped）+ 307 Node。
 
 ## 12. 相关
 

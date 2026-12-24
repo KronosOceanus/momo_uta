@@ -180,6 +180,13 @@ x86_64 full（demucs 4.0.1）不做启动预取，实际从 torch hub / dl.fbaip
 首次分离可自行下载；模型预取失败保留提示，不改变 available。
 ```
 
+```text
+CI 发布门禁：缓存命中或冷缓存 best-effort seed 成功后运行真实 Demucs 烟测；
+seed 失败时跳过真实模型测试但不阻塞普通构建/发布。
+缓存覆盖 ~/.cache/torch 与 ~/.cache/huggingface，key 含 demucs 版本；
+详见 packaging.md 与 release.yml。
+```
+
 ## 8. 超时
 
 ```text
@@ -461,6 +468,14 @@ LRC 编辑触发分离不自动开启伴奏，也不自动切换音源。
 复用已有 queued/running job 时 jobId 不变；按钮以当前 intentSeq 订阅该 jobId；
 LRC 启动的 job 被按钮打开后完成，按钮开且 uid 相同时切伴奏。
 Demucs 可用性由后端 /api/vocals/model 的 available / reason 提供，前端不自行判断。
+```
+
+```text
+前端状态快照：
+  /api/song 返回的 vocals 是请求时快照；
+  文档加载捕获 statusToken(epoch, refreshSeq)，旧文档 payload 不得覆盖已完成的
+  任务终态或缓存刷新结果；任务/刷新更新推进 epoch；文档加载之后启动的 refresh 允许后写。
+  showSong 只更新可见状态与 record，不直接改变当前播放源；伴奏切源仍由 player/source-switch 提交。
 ```
 
 ## 17. 已知限制

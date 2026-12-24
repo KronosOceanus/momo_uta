@@ -51,6 +51,26 @@ lrcOpen token 仍然有效
 离开前会 flush 草稿。
 ```
 
+### 时间线、波形与 offset 同步
+
+```text
+offset 调整（波形 ±按钮、#offval 内联编辑）与 #offchip 重置走同一个 waveform offset owner：
+  更新 offset → 更新显示/编辑 chip → 重绘波形 → paintTicks → 保存 ui_offset。
+  只有正在播放当前查看歌曲时按播放时间高亮；查看 B、播放 A 时不用 A 的时间高亮 B。
+```
+
+```text
+播放歌曲的 timeline / loop 以 player 为 owner：
+  进入/离开编辑器、行编辑 markDirty、offset 提交、文档替换都会通知 refreshPlayingTimeline；
+  编辑中的行变化在 microtask 中按当前 owner 校验后刷新，不直接改 loop 状态。
+  查看 B 时编辑 B 不会覆盖正在播放 A 的 timeline/loop 目标。
+```
+
+```text
+waveform 按当前播放音频 source（mix / vocals）加载；
+  vchip/任务/缓存状态使 source 变化时自动重载；旧 source 请求按 wave 代次丢弃。
+```
+
 ## 2. 数据模型
 
 ```text
@@ -609,6 +629,8 @@ TRANS_EDIT
 
 ```text
 tests/lrc_editor.test.cjs
+tests/waveform_jobs.test.cjs（offset / waveform source）
+tests/player_view.test.cjs（timeline / loop 刷新与 A/B）
 ```
 
 覆盖：
@@ -625,6 +647,9 @@ tests/lrc_editor.test.cjs
 时间顺序校验
 IME 组合
 冲突选择
+offset 重置/保存走 waveform owner
+编辑后 timeline/loop 刷新
+waveform source 切换重载
 ```
 
 ## 17. 相关

@@ -122,16 +122,23 @@ Windows 版本单独维护在 [momo_uta_windows](https://github.com/KronosOceanu
 ## 文档
 
 ```text
+docs/契约.md                     项目总契约（运行时、播放、前端、打包与测试边界）
 docs/architecture.md             分层、数据归属、模块边界
+docs/reference/player-state.md   查看/播放/loop/Views 状态与切源语义
 docs/reference/nhlrc.md          歌词文件格式
 docs/reference/cache.md          缓存与持久化
 docs/reference/lyrics-matching.md 歌词匹配
 docs/reference/lrc-editor.md     LRC 编辑器
 docs/reference/audio.md          音频引擎
+docs/reference/http-api.md       本机 HTTP API
 docs/reference/media.md          native-only 原生媒体、格式与错误边界
 docs/reference/vocals-jobs.md    人声与 job
 docs/reference/library.md        曲库、歌单、导入
 docs/reference/packaging.md      打包与自动发布
+docs/reference/development.md    开发、测试与检查器
+docs/文档索引.md                 文档入口与发布/审计记录
+docs/audits/桃歌1.7.0发布记录-2026-12-24.md  v1.7.0 发布资产与验证边界
+docs/audits/只播伴奏第七轮审计-2026-12-24.md 最新一轮收口审计
 CHANGELOG.md                    版本记录
 THIRD_PARTY_NOTICES.md          第三方许可证
 docs/TODO.md                    长期优化方向

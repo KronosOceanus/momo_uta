@@ -109,6 +109,8 @@ data/cache/wave/<key>.<rate>.<step>.json
 
 删除后，下次 GET 探测返回 `pending:true`，由 `waveform` job 重新解码。启动清理删除旧参数的缓存和超过 30 天的波形缓存。 [波形接口](http-api.md#15-apiwaveuid)
 
+前端 waveform 以当前播放音频 source（`mix` / `vocals`）作为读取归属：source 变化或缓存就绪时重载并丢弃旧请求；offset 调整/重置由 waveform offset owner 保存并触发播放 timeline 刷新。缓存 key/接口本身不区分前端显示策略。
+
 ## 6. 曲库索引
 
 ```text
@@ -158,6 +160,13 @@ data/vocals/<uid>/
 新格式目录内遗留的固定名文件（如 vocals.wav）：按 legacy 保留，不读取、不参与孤儿清理、不主动删除，计入容量，等 LRU / 手动清理。
 
 布局、纯音乐、LRU、清理见 vocals-jobs.md。
+```
+
+```text
+Demucs 模型权重不在 data/cache，是工具级外部缓存：
+  arm64 demucs 4.1 → ~/.cache/huggingface/hub（adefossez/HTDemucs）
+  x86_64 demucs 4.0.1 → ~/.cache/torch/hub/checkpoints
+CI 发布缓存/seed 同时覆盖 ~/.cache/torch 与 ~/.cache/huggingface，key 含 Demucs 版本；见 packaging.md。
 ```
 
 ## 9. 临时文件
