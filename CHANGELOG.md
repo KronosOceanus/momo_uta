@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.7.2] - 2026-12-25
+
+> 补丁版：停止 ZIP 构建/校验，收口播放/Views 边界与发布门禁；不改变 v1.7.1 的 macOS full-only 矩阵和用户数据结构。
+
+### 打包与发布收口
+
+- 停止构建与校验 ZIP：移除 `build.sh` 的 `zip` / `both` 格式与 ZIP 分支、`check-release` 的 ZIP 模式与 ZIP 检查、`scripts/fix_zip_unicode.py`；`MOMO_PACKAGE_FORMAT` 只接受 `app` / `dmg`，历史 ZIP 仍由 `clean-dist` 清理。
+- `check-release` 的 demo 资产按运行时 `Frameworks/momo_uta_app/demo_driver.js` 校验；Release guard 在 checkout 后运行，分页列举并按 tag 检查，draft、published 和无 tag 的 draft 都阻止重发，API/网络错误 fail closed；同步发布记录与基线文档。
+
+### 播放与 Views 加固
+
+- 修复 `waveform.clear()` 未作废在途请求导致退出 LRC 后旧音源波形回写；补充切源 snapshot 的 volume/muted/ended 恢复与回归测试。
+
+测试基线更新为 753 Python（skipped=1）/ 312 Node；arm64 app 与 DMG 两条构建路径均通过本地重建和 `check-release`，DMG 经 `hdiutil verify` 验证。
+
 ## [1.7.1] - 2026-12-24
 
 > 基于 v1.7.0 的补丁版：包含第六/七轮的播放意图、切源、loop/timeline、Views 与发布门禁修复；不改变 v1.7.0 的 macOS full-only 发行矩阵和用户数据结构。

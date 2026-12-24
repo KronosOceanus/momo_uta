@@ -26,8 +26,8 @@ fi
 
 PACKAGE_FORMAT="${MOMO_PACKAGE_FORMAT:-app}"
 case "$PACKAGE_FORMAT" in
-  app|zip|dmg|both) ;;
-  *) echo "unsupported MOMO_PACKAGE_FORMAT=$PACKAGE_FORMAT (use app, zip, dmg or both)" >&2; exit 2 ;;
+  app|dmg) ;;
+  *) echo "unsupported MOMO_PACKAGE_FORMAT=$PACKAGE_FORMAT (use app or dmg)" >&2; exit 2 ;;
 esac
 
 PYTHON="${MOMO_PYTHON:-.venv/bin/python}"
@@ -66,9 +66,8 @@ require_arch "$PYTHON" "MOMO_PYTHON"
 require_script_arch "$PYINSTALLER" "MOMO_PYINSTALLER"
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)
 OUT="$DIST_ROOT/$ARCH/$VARIANT"
-ZIP="$DIST_ROOT/$ARCH/桃歌-${VERSION}-${VARIANT}-${ARCH}.zip"
 DMG="$DIST_ROOT/$ARCH/桃歌-${VERSION}-${VARIANT}-${ARCH}.dmg"
-mkdir -p "$OUT" "$(dirname "$ZIP")"
+mkdir -p "$OUT"
 
 MOMO_NATIVE_DIST_ROOT="$DIST_ROOT/native/$ARCH" MOMO_SWIFT_ARCH="$ARCH" ./native/momo-audio/build.sh
 MOMO_NATIVE_DIST_ROOT="$DIST_ROOT/native/$ARCH" MOMO_SWIFT_ARCH="$ARCH" ./native/momo-media/build.sh
@@ -104,17 +103,7 @@ else
   codesign --force --sign - "$MEDIA_HELPER"
   codesign --force --deep --sign - "$APP"
 fi
-if [ "$PACKAGE_FORMAT" = "zip" ] || [ "$PACKAGE_FORMAT" = "both" ]; then
-  rm -f "$ZIP"
-  if command -v ditto >/dev/null 2>&1; then
-    ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIP"
-  else
-    ZIP_ABS="$(pwd)/$ZIP"
-    (cd "$OUT" && zip -qry "$ZIP_ABS" "桃歌.app")
-  fi
-  "$PYTHON" scripts/fix_zip_unicode.py "$ZIP"
-fi
-if [ "$PACKAGE_FORMAT" = "dmg" ] || [ "$PACKAGE_FORMAT" = "both" ]; then
+if [ "$PACKAGE_FORMAT" = "dmg" ]; then
   ./packaging/dmg.sh "$APP" "$DMG"
 fi
 
@@ -130,11 +119,6 @@ else
     echo
     for a in arm64 x86_64; do
       for v in full; do
-        z="$DIST_ROOT/$a/桃歌-${VERSION}-${v}-${a}.zip"
-        if [ -f "$z" ]; then
-          sum=$(shasum -a 256 "$z" | awk '{print $1}')
-          echo "$a/$v  $z  sha256=$sum"
-        fi
         d="$DIST_ROOT/$a/桃歌-${VERSION}-${v}-${a}.dmg"
         if [ -f "$d" ]; then
           sum=$(shasum -a 256 "$d" | awk '{print $1}')
@@ -150,15 +134,9 @@ if [ -n "${MOMO_NOTARY_PROFILE:-}" ]; then
   if [ -f "$DMG" ]; then
     xcrun notarytool submit "$DMG" --keychain-profile "$MOMO_NOTARY_PROFILE" --wait
     xcrun stapler staple "$DMG"
-  elif [ -f "$ZIP" ]; then
-    xcrun notarytool submit "$ZIP" --keychain-profile "$MOMO_NOTARY_PROFILE" --wait
-    xcrun stapler staple "$APP"
   fi
 fi
 echo "built $APP"
-if [ "$PACKAGE_FORMAT" = "zip" ] || [ "$PACKAGE_FORMAT" = "both" ]; then
-  echo "built $ZIP"
-fi
-if [ "$PACKAGE_FORMAT" = "dmg" ] || [ "$PACKAGE_FORMAT" = "both" ]; then
+if [ "$PACKAGE_FORMAT" = "dmg" ]; then
   echo "built $DMG"
 fi

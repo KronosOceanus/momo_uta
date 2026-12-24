@@ -90,7 +90,7 @@ async function player(checkBridge, nativeState = () => ({})) {
     }
   });
   const editorState = {}, viewedState = {}, playingState = {}, libraryState = {};
-  const fixture = {};
+  const fixture = {activeWaveSource:'mix', waveLoads:[], waveHasData:false};
   const run = code => vm.runInContext(`with (fixture) { ${code}\n }`, context);
   context.fixture = fixture;
   if (checkBridge) {
@@ -157,8 +157,14 @@ async function player(checkBridge, nativeState = () => ({})) {
     }},
     './waveform.js': {createWaveform(ports) {
       const view = waveform.createWaveform(ports);
-      Object.assign(fixture, {loadWave() {}, measureCanvas() {}, syncWaveLabels() {}, syncFollow() {}});
-      return {...view, load: forward('loadWave'), measureCanvas: forward('measureCanvas'),
+      fixture.waveform=view;
+      Object.assign(fixture, {
+        loadWave() { fixture.waveLoads.push(fixture.activeWaveSource); },
+        measureCanvas() {}, syncWaveLabels() {}, syncFollow() {},
+      });
+      return {...view, hasData:()=>fixture.waveHasData,
+        clear:()=>{ view.clear(); fixture.waveHasData=false; },
+        load: forward('loadWave'), measureCanvas: forward('measureCanvas'),
         syncWaveLabels: forward('syncWaveLabels'), syncFollow: forward('syncFollow')};
     }},
     './vocals.js': {createVocals(ports) {
@@ -189,7 +195,10 @@ async function player(checkBridge, nativeState = () => ({})) {
     set(left = 320, right = 480) { lyr.scrollTop = left; side.scrollTop = right; },
     get() { return [lyr.scrollTop, side.scrollTop]; },
   };
-  return {calls, requests, run, edit, dispatch, document, clickSong, scroll};
+  return {calls, requests, run, edit, dispatch, document, clickSong, scroll,
+    waveform:fixture.waveform, waveLoads:fixture.waveLoads,
+    setWaveSource:source=>{fixture.activeWaveSource=source;},
+    setWaveData:value=>{fixture.waveHasData=!!value;}};
 }
 
 async function rematchDocument({createJob, transitioning = false, onPick, searchResult, searchState} = {}) {
@@ -847,6 +856,33 @@ test('entering LRC mode starts vocals for the viewed song', async () => {
   await opening;
   await nextTurn();
   assert.equal(p.run('globalThis.vstarted'), 'u0');
+});
+
+test('leaving LRC, changing waveform source, and reopening LRC reloads the new source', async () => {
+  const p = await player();
+  p.run("viewed.song={uid:'u0',version:'v'}; viewed.mode='normal';");
+  const firstOpen = p.run('openLrcEditor(true)');
+  assert.equal(p.calls[0]?.path, '/api/lrc');
+  p.requests[0].resolve({ok:true, rows:[]});
+  assert.equal(await firstOpen, true);
+  assert.deepEqual(p.waveLoads, ['mix']);
+
+  // Model the mix cache becoming ready, then leave through the real LRC button
+  // path; document.load must clear it before a different source is selected.
+  p.setWaveData(true);
+  const leaving = p.run("document.getElementById('lrcedit').onclick({})");
+  await nextTurn();
+  assert.equal(p.calls.at(-1).path, '/api/song/u0');
+  p.requests[1].resolve(song('0'));
+  assert.equal(await leaving, true);
+  if(p.requests[2]) p.requests[2].resolve(song('0'));
+  p.setWaveSource('vocals');
+
+  const secondOpen = p.run('openLrcEditor(true)');
+  assert.equal(p.calls.at(-1).path, '/api/lrc');
+  p.requests.at(-1).resolve({ok:true, rows:[]});
+  assert.equal(await secondOpen, true);
+  assert.deepEqual(p.waveLoads, ['mix', 'vocals']);
 });
 
 test('opening the editor keeps untimed file rows absent from playback', async () => {

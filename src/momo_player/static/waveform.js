@@ -371,7 +371,14 @@ export function createWaveform({settings = {}, dom, view, playback, offset, requ
   }
 
   return Object.freeze({
-    clear(){ wave.data = null; wave.loading = null; WAVE_RANGE = null; },
+    clear(){
+      // Clearing a view also revokes every in-flight result. Otherwise a
+      // request started for the previous LRC/source can repopulate this cache.
+      requests.begin();
+      wave.data = null; wave.loading = null; WAVE_RANGE = null;
+      const hint=dom.getElementById('wavehint');
+      if(hint) hint.textContent='';
+    },
     hasData: () => !!wave.data,
     mark: () => wave.mark,
     clearMark(){ wave.mark = null; },

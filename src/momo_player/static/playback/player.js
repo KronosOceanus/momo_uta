@@ -400,10 +400,12 @@ async function applyLatestPlaybackAfterSwitch(userSource,snapshot,sourceToken,is
     }else if(!await syncNativeLoop()) return false;
     if(!isCurrent()) return {stale:true};
     if((readUser()?.revision??0)!==before) continue;
-    if(latest.userVolume!==null && latest.userVolume!==undefined
-        || latest.userMuted!==null && latest.userMuted!==undefined){
-      const volume=latest.userVolume ?? controller.getVolume?.() ?? audio.volume;
-      const muted=latest.userMuted ?? controller.getMuted?.() ?? audio.muted;
+    const canApplyVolume=typeof controller.applyVolume==='function'
+      || typeof controller.setVolume==='function' || typeof controller.setMuted==='function';
+    if(canApplyVolume && (snapshot || latest.userVolume!==null && latest.userVolume!==undefined
+        || latest.userMuted!==null && latest.userMuted!==undefined)){
+      const volume=latest.userVolume ?? snapshot?.volume ?? controller.getVolume?.() ?? audio.volume;
+      const muted=latest.userMuted ?? snapshot?.muted ?? controller.getMuted?.() ?? audio.muted;
       try{
         const result=typeof controller.applyVolume==='function'
           ? await controller.applyVolume(volume,muted,{recordIntent:false})
@@ -414,7 +416,7 @@ async function applyLatestPlaybackAfterSwitch(userSource,snapshot,sourceToken,is
       if((readUser()?.revision??0)!==before) continue;
     }
     const shouldPlay=latest.userPlaying===null || latest.userPlaying===undefined
-      ? !!snapshot?.playing : !!latest.userPlaying;
+      ? (!!snapshot?.playing && !snapshot?.ended) : !!latest.userPlaying;
     try{
       if(shouldPlay) await controller.play?.({reportFailure:false,recordIntent:false});
       else await controller.pause?.({recordIntent:false});

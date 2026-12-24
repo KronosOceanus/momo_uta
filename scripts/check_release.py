@@ -10,7 +10,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -26,8 +25,8 @@ def version() -> str:
 
 def package_format() -> str:
     value = os.environ.get("MOMO_PACKAGE_FORMAT", "app")
-    if value not in ("app", "zip", "dmg", "both"):
-        raise SystemExit(f"unsupported MOMO_PACKAGE_FORMAT={value} (use app, zip, dmg or both)")
+    if value not in ("app", "dmg"):
+        raise SystemExit(f"unsupported MOMO_PACKAGE_FORMAT={value} (use app or dmg)")
     return value
 
 
@@ -109,7 +108,6 @@ def inspect_app(app: Path, arch: str, variant: str, want: str, label: str, *,
         ok = False
     demo_assets = (
         app / "Contents" / "Frameworks" / "momo_uta_app" / "demo_driver.js",
-        app / "Contents" / "Resources" / "momo_uta_app" / "demo_driver.js",
     )
     if not any(path.is_file() for path in demo_assets):
         print(f"✗ {label}: 缺少 demo_driver.js，冻结包 --demo 无法启动")
@@ -161,65 +159,6 @@ def inspect_dmg(dmg: Path, arch: str, variant: str, want: str, label: str) -> bo
         return ok
 
 
-def inspect_zip(zip_path: Path, arch: str, variant: str, want: str, label: str) -> bool:
-    """Inspect packed metadata, helpers and binary architectures without a full extract."""
-    try:
-        with zipfile.ZipFile(zip_path) as zf:
-            bad = zf.testzip()
-            if bad:
-                print(f"✗ {label}: zip 损坏 {bad}")
-                return False
-            names = zf.namelist()
-            if not check_no_ffmpeg_paths(names, label):
-                return False
-            plist_names = [n for n in names if n.endswith("Contents/Info.plist")]
-            if len(plist_names) != 1:
-                print(f"✗ {label}: zip 内应有且只有一个 Contents/Info.plist")
-                return False
-            plist_name = plist_names[0]
-            app_prefix = plist_name[:-len("Contents/Info.plist")]
-            if not app_prefix.endswith("桃歌.app/"):
-                print(f"✗ {label}: zip 内应用目录不是 桃歌.app ({app_prefix})")
-                return False
-            info = plistlib.loads(zf.read(plist_name))
-            ok = _plist_checks(info, want, label)
-            if arch == "arm64" and not _demucs_metadata_present(names, None):
-                print(f"✗ {label}: 缺少 demucs 分发元数据，冻结包启动预取会失效")
-                ok = False
-            demo_entries = (
-                f"{app_prefix}Contents/Frameworks/momo_uta_app/demo_driver.js",
-                f"{app_prefix}Contents/Resources/momo_uta_app/demo_driver.js",
-            )
-            if not any(entry in names for entry in demo_entries):
-                print(f"✗ {label}: zip 内缺少 demo_driver.js，冻结包 --demo 无法启动")
-                ok = False
-            required = {
-                "app": f"{app_prefix}Contents/MacOS/momo-uta-{variant}",
-                "helper": f"{app_prefix}Contents/Helpers/momo-audio",
-                "momo-media": f"{app_prefix}Contents/Helpers/momo-media",
-            }
-            for tool_label, entry in required.items():
-                if entry not in names:
-                    print(f"✗ {label}: zip 内没有 {tool_label}")
-                    ok = False
-            with tempfile.TemporaryDirectory(prefix="momo-release-zip-") as tmp:
-                for tool_label, entry in required.items():
-                    if entry not in names:
-                        continue
-                    target = Path(tmp) / tool_label
-                    with zf.open(entry) as src, target.open("wb") as dst:
-                        shutil.copyfileobj(src, dst)
-                    target.chmod(0o755)
-                    got_archs = archs(target)
-                    if arch not in got_archs:
-                        print(f"✗ {label}: zip 内 {tool_label} 架构 {sorted(got_archs) or '未知'} != {arch}")
-                        ok = False
-            return ok
-    except (OSError, zipfile.BadZipFile, plistlib.InvalidFileException, ValueError) as exc:
-        print(f"✗ {label}: 无法检查 zip: {exc}")
-        return False
-
-
 def version_entries(manifest: Path) -> list[tuple[str, str, str, str]]:
     """Return (arch, variant, path, sha256) entries from a VERSIONS.txt manifest."""
     entries: list[tuple[str, str, str, str]] = []
@@ -263,11 +202,9 @@ def verify_version_manifest(manifest: Path, arch: str, variant: str, artifact: P
 
 def check(variant: str, arch: str, want: str) -> bool:
     app = DIST / arch / variant / "桃歌.app"
-    z = DIST / arch / f"桃歌-{want}-{variant}-{arch}.zip"
     dmg = DIST / arch / f"桃歌-{want}-{variant}-{arch}.dmg"
     fmt = package_format()
-    want_zip = fmt in ("zip", "both")
-    want_dmg = fmt in ("dmg", "both")
+    want_dmg = fmt == "dmg"
     ok = inspect_app(app, arch, variant, want, f"{arch}/{variant} app")
     if want_dmg:
         if not dmg.is_file():
@@ -276,13 +213,6 @@ def check(variant: str, arch: str, want: str) -> bool:
         else:
             ok = inspect_dmg(dmg, arch, variant, want, f"{arch}/{variant} dmg") and ok
             ok = verify_version_manifest(DIST / "VERSIONS.txt", arch, variant, dmg) and ok
-    if want_zip:
-        if not z.is_file():
-            print(f"✗ {arch}/{variant}: 缺少 {z}")
-            ok = False
-        else:
-            ok = inspect_zip(z, arch, variant, want, f"{arch}/{variant} zip") and ok
-            ok = verify_version_manifest(DIST / "VERSIONS.txt", arch, variant, z) and ok
     if ok:
         print(f"✓ {arch}/{variant}: {want} / {arch} / helper / codesign / {fmt}")
     return ok

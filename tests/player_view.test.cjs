@@ -26,6 +26,7 @@ async function makePlayer(withView = false, {transitionState = false, transformW
        },
      setLoop: async (...args) => { loopCommands.push([audio.src, ...args]); },
      clearLoop: async () => { loopCommands.push([audio.src]); },
+     applyVolume: async (volume, muted) => { audio.volume=volume; audio.muted=muted; return true; },
      recordUserIntent() {}, applyInternalIntent() {},
   };
   if(transitionState){
