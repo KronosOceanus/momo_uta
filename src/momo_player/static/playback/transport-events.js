@@ -29,16 +29,15 @@ function bindTransport(){
     relativeSeek(10); };
   document.getElementById('volume').oninput=e=>{ const v=controller.setVolume(e.target.value); controller.setMuted(v===0); paintTransport(); };
   document.getElementById('mute').onclick=()=>{ controller.toggleMuted(); paintTransport(); };
-   ['timeupdate','loadedmetadata','durationchange','play','pause','volumechange'].forEach(ev=>
-     audio.addEventListener(ev, ()=>{
-       paintTransport();
-       if(ev==='loadedmetadata' || ev==='durationchange'){
-         controller.markSourceMetadata?.(sourceGeneration?.(),audio.duration);
-         refreshPlayingTimeline?.({uid:playingUid(),reason:ev});
-         reconcileLoop?.();
-         paintTicks();
-       }
-     }));
+   ['timeupdate','loadedmetadata','play','pause','volumechange'].forEach(ev=>
+     audio.addEventListener(ev, ()=>paintTransport()));
+   audio.addEventListener('durationchange', ()=>{
+     paintTransport();
+     controller.markSourceMetadata?.(sourceGeneration?.(),audio.duration);
+     refreshPlayingTimeline?.({uid:playingUid(),reason:'durationchange'});
+     reconcileLoop?.();
+     paintTicks();
+   });
 }
 function initRate(){
   const el=document.getElementById('rate');
@@ -55,6 +54,7 @@ function bindAudioState(){
     controller.markSourceMetadata?.(sourceGeneration?.(),audio.duration);
     refreshPlayingTimeline?.({uid:playingUid(),reason:'loadedmetadata'});
     reconcileLoop?.();
+    paintTicks();
     if(controller.isSourceTransitioning?.()) return;
     const song=viewedSong();
     if(!song || String(playingUid())!==String(song.uid)) return;
