@@ -28,6 +28,7 @@ datas = [
     (str(ROOT / "data" / "curated" / "counters.json"), "data/curated"),
     (str(ROOT / "data" / "corpus" / "ndl_reading_stats.json"), "data/corpus"),
     (str(ROOT / "src" / "momo_player" / "static"), "momo_player/static"),
+    (str(ROOT / "src" / "momo_uta_app" / "demo_driver.js"), "momo_uta_app"),
     (str(ROOT / "LICENSE"), "."),
     (str(ROOT / "THIRD_PARTY_NOTICES.md"), "."),
 ]

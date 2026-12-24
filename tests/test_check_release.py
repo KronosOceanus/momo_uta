@@ -92,6 +92,7 @@ class ReleaseFFmpegChecks(unittest.TestCase):
                 zf.writestr(prefix + "Contents/Helpers/momo-audio", b"audio")
                 zf.writestr(prefix + "Contents/Helpers/momo-media", b"media")
                 zf.writestr(prefix + "Contents/Resources/demucs-4.1.0.dist-info/METADATA", b"Name: demucs")
+                zf.writestr(prefix + "Contents/Resources/momo_uta_app/demo_driver.js", b"// demo")
             with patch("scripts.check_release.archs", return_value={"arm64"}):
                 self.assertTrue(inspect_zip(good, "arm64", "full", "1.7.0", "test zip"))
             bad = root / "bad.zip"
@@ -103,6 +104,16 @@ class ReleaseFFmpegChecks(unittest.TestCase):
                 zf.writestr(prefix + "Contents/Helpers/momo-media", b"media")
             with patch("scripts.check_release.archs", return_value={"arm64"}):
                 self.assertFalse(inspect_zip(bad, "arm64", "full", "1.7.0", "bad zip"))
+
+            no_demo = root / "no-demo.zip"
+            with zipfile.ZipFile(no_demo, "w") as zf:
+                zf.writestr(prefix + "Contents/Info.plist", plistlib.dumps(info))
+                zf.writestr(prefix + "Contents/MacOS/momo-uta-full", b"exe")
+                zf.writestr(prefix + "Contents/Helpers/momo-audio", b"audio")
+                zf.writestr(prefix + "Contents/Helpers/momo-media", b"media")
+                zf.writestr(prefix + "Contents/Resources/demucs-4.1.0.dist-info/METADATA", b"Name: demucs")
+            with patch("scripts.check_release.archs", return_value={"arm64"}):
+                self.assertFalse(inspect_zip(no_demo, "arm64", "full", "1.7.0", "no-demo zip"))
 
 
 if __name__ == "__main__":
