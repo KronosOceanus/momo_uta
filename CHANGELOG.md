@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.7.3] - 2026-12-25
+
+> 补丁版：收敛发布守卫与过度防御，清理 ZIP 残留并升级发布 action；不改变数据结构和发行矩阵。
+
+### 发布与打包
+
+- Release guard 只按当前 tag 拒绝重复发布；无 tag / `untagged-*` 历史 draft 只告警、不阻塞其他 tag；API/网络错误仍 fail closed；workflow 顺序测试改为解析 release job。
+- 发布 action 升级为 `softprops/action-gh-release@v3`（仍保留 guard；v3 默认会更新已有 Release）。
+- `clean-dist` 无条件删除 `dist` 下所有 ZIP（含当前版本历史 ZIP）；`check-release` 移除 ZIP 时代的死参数/分支。
+
+### 播放与 Views
+
+- 波形加载入口收口：进入 LRC 与伴奏状态变化统一走 `waveform.syncSource`；移除 vocals 完成后直接 `loadWave(true)`，由源切换/状态变化触发重载。
+- `applyLatest` 切源音量改为稳定 `applyVolume` 端口，保留 user intent → snapshot 顺序与 ended 兜底。
+
+测试基线 **753 Python（skipped=1）/ 312 Node**。
+
 ## [1.7.2] - 2026-12-25
 
 > 补丁版：停止 ZIP 构建/校验，收口播放/Views 边界与发布门禁；不改变 v1.7.1 的 macOS full-only 矩阵和用户数据结构。

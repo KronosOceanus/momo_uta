@@ -46,11 +46,11 @@ class TestCleanDist(unittest.TestCase):
             self.assertTrue((root / "native" / "keep").is_file())
             self.assertFalse((root / "test").exists())
             self.assertFalse((root / "tools").exists())
-            self.assertTrue(current_zip.is_file())
+            self.assertFalse(current_zip.exists())
             self.assertFalse(thin_zip.exists())
             self.assertFalse(old_zip.exists())
             self.assertIn(str(current), result["kept"])
-            self.assertIn(str(current_zip), result["kept"])
+            self.assertIn(str(current_zip), result["removed"])
 
     def test_removes_malformed_app_and_empty_arch_dir(self):
         with tempfile.TemporaryDirectory() as tmp:

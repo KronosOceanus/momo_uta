@@ -67,16 +67,11 @@ def _plist_checks(info: dict, want: str, label: str) -> bool:
     return ok
 
 
-def _demucs_metadata_present(names: list[str] | None, app: Path | None) -> bool:
-    if names is not None:
-        return any(re.search(r"demucs-[^/]+\.dist-info/METADATA$", name) for name in names)
-    if app is None:
-        return False
+def _demucs_metadata_present(app: Path) -> bool:
     return any(path.is_file() for path in app.glob("Contents/**/demucs-*.dist-info/METADATA"))
 
 
-def inspect_app(app: Path, arch: str, variant: str, want: str, label: str, *,
-                verify_codesign: bool = True) -> bool:
+def inspect_app(app: Path, arch: str, variant: str, want: str, label: str) -> bool:
     """Validate an unpacked (or mounted) macOS app bundle."""
     if not app.is_dir():
         print(f"✗ {label}: 缺少 {app}")
@@ -103,13 +98,11 @@ def inspect_app(app: Path, arch: str, variant: str, want: str, label: str, *,
     if not exe.is_file():
         print(f"✗ {label}: 缺少可执行文件 {exe}")
         ok = False
-    if arch == "arm64" and not _demucs_metadata_present(None, app):
+    if arch == "arm64" and not _demucs_metadata_present(app):
         print(f"✗ {label}: 缺少 demucs 分发元数据，冻结包启动预取会失效")
         ok = False
-    demo_assets = (
-        app / "Contents" / "Frameworks" / "momo_uta_app" / "demo_driver.js",
-    )
-    if not any(path.is_file() for path in demo_assets):
+    demo_driver = app / "Contents" / "Frameworks" / "momo_uta_app" / "demo_driver.js"
+    if not demo_driver.is_file():
         print(f"✗ {label}: 缺少 demo_driver.js，冻结包 --demo 无法启动")
         ok = False
     tools = [("app", exe), ("helper", helper), ("momo-media", media_helper)]
@@ -118,7 +111,7 @@ def inspect_app(app: Path, arch: str, variant: str, want: str, label: str, *,
         if arch not in got_archs:
             print(f"✗ {label}: {tool_label} 架构 {sorted(got_archs) or '未知'} != {arch}")
             ok = False
-    if verify_codesign and shutil.which("codesign"):
+    if shutil.which("codesign"):
         r = subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)],
                            capture_output=True, text=True)
         if r.returncode:
@@ -149,7 +142,7 @@ def inspect_dmg(dmg: Path, arch: str, variant: str, want: str, label: str) -> bo
         try:
             ok = check_no_ffmpeg_paths(list(mountpoint.rglob("*")), label)
             ok = inspect_app(mountpoint / "桃歌.app", arch, variant, want,
-                             f"{label} app", verify_codesign=True) and ok
+                             f"{label} app") and ok
         finally:
             detach = subprocess.run(["hdiutil", "detach", "-quiet", str(mountpoint)],
                                     capture_output=True, text=True)

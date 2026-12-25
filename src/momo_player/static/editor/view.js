@@ -11,7 +11,7 @@ export function createEditorView({
   refreshPlayingTimeline = () => {},
   applyOffset = null,
   setMode, setOffset, lineT, idxAt, highlight, currentSongTime, isSelfPlaying, seekIdx, playLine,
-  waveform, paintTicks, measureCanvas, syncWaveLabels, syncFollow, loadWave, drawWave, startVocals,
+  waveform, paintTicks, measureCanvas, syncWaveLabels, syncFollow, syncWaveSource = () => {}, drawWave, startVocals,
   load, doEdit, saveLrc, flushLrc, resolveLrcConflict,
 }) {
 const {lrcFmt, lrcParse, retokenizeRow, newLid, newRowId, rowKind, splitRow, mergeRows, editorRowIndex} = rows;
@@ -211,7 +211,7 @@ async function openLrcEditor(entering=false, opts={}){
   }
   paintTicks?.();
   refreshPlayingTimeline({uid:song.uid});
-  if(entering){ measureCanvas(); syncWaveLabels(); syncFollow(); if(!waveform.hasData()) loadWave(); }
+  if(entering){ measureCanvas(); syncWaveLabels(); syncFollow(); syncWaveSource(); }
   if(entering) startVocals?.(song.uid);
   return true;
 }

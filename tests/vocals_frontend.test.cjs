@@ -40,7 +40,7 @@ async function fixture({result, refreshed, current='u1', mode='normal', duringWa
     },
      refreshSong:refreshSong || (uid=>{calls.push(['refreshSong',uid]);
        return refreshError ? Promise.reject(refreshError) : Promise.resolve(refreshed);}),
-     loadWave:force=>calls.push(['loadWave',force]), done:()=>{}, reportClientError,
+      done:()=>{}, reportClientError,
   });
   return {service, chip, modelchip, cancelAll, calls, setCurrent:value=>{current=value;}};
 }
