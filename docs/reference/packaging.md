@@ -77,7 +77,7 @@ make check-release
 MOMO_RELEASE_MATRIX=arm64:full make check-release
 ```
 
-当前本地 `dist/` 为 v1.7.2 两架构 full 构建（arm64 + x86_64 app + DMG + `VERSIONS.txt`，无 ZIP）；检查本地用 `MOMO_RELEASE_MATRIX='arm64:full;x86_64:full' MOMO_PACKAGE_FORMAT=dmg make check-release`；重新构建前先按当前版本运行 `make clean-dist`。v1.7.2 Release 为本地构建手动补发（CI arm64 runner 排队取消）；后续版本仍优先 CI 自动发布。
+当前本地 `dist/` 为 v1.7.3 两架构 full 构建（arm64 + x86_64 app + DMG + `VERSIONS.txt`，无 ZIP）；检查本地用 `MOMO_RELEASE_MATRIX='arm64:full;x86_64:full' MOMO_PACKAGE_FORMAT=dmg make check-release`；重新构建前先按当前版本运行 `make clean-dist`。v1.7.3 Release 为本地构建手动补发（CI arm64 runner 排队 15 分钟取消）；后续版本仍优先 CI 自动发布。
 
 x86_64 构建必须使用 x86_64 Python、PyInstaller 和 Swift helper；
 只改 `target_arch` 不会把 arm64 扩展模块变成 x86_64。
@@ -187,7 +187,7 @@ arm64 与 x86_64 full 使用同一 App 显示名，分别放在 `dist/<arch>/ful
 
 `.github/workflows/release.yml` 在推送 `v*` tag 时自动构建：
 
-> **v1.7.2 已发布**（2026-12-25 02:29 北京时间；CI test 与 x86 build 成功，arm64 hosted runner 排队取消后从干净 tag 本地构建 arm64/x86 并手动补发）；`v1.7.1`、`v1.7.0` 与 `v1.6.30` 已发布资产作为历史版本保留，不重建、不移动 tag。资产哈希、CI 过程与验证边界见[桃歌 v1.7.2 发布记录](../release/桃歌1.7.2发布记录-2026-12-25.md)。
+> **v1.7.3 已发布**（2026-12-25 15:26 北京时间；CI test 与 x86 build 成功，arm64 hosted runner 排队 15 分钟取消后从干净 tag 本地构建 arm64/x86 并手动补发）；`v1.7.2`、`v1.7.1`、`v1.7.0` 与 `v1.6.30` 已发布资产作为历史版本保留，不重建、不移动 tag。资产哈希、CI 过程与验证边界见[桃歌 v1.7.3 发布记录](../release/桃歌1.7.3发布记录-2026-12-25.md)。
 
 ```text
 arm64 full 与 x86_64 full（两个并行 job）
@@ -359,7 +359,7 @@ dist/VERSIONS.txt
 
 `VERSIONS.txt` 只在下一次 DMG 构建时重写；`clean-dist` 会清理旧 thin app / ZIP / DMG，但不会回写旧 `VERSIONS.txt`。每次重新构建后需核对 `VERSIONS.txt` 与本地产物一致（`make check-release` 在 DMG 模式会校验对应条目）。
 
-注意：`VERSIONS.txt` 描述本机 `dist/` 产物。v1.7.2 Release 两架构均来自本机干净 tag 构建，哈希与本地 `VERSIONS.txt` 一致；v1.7.1 Release 的 arm64 / x86_64 DMG 来自 CI 构建，哈希与本地不同；v1.7.0 时本地 x86_64 与 Release 也不同。历史差异见各发布记录。
+注意：`VERSIONS.txt` 描述本机 `dist/` 产物。v1.7.3 / v1.7.2 Release 两架构均来自本机干净 tag 构建，哈希与本地 `VERSIONS.txt` 一致；v1.7.1 Release 的 arm64 / x86_64 DMG 来自 CI 构建，哈希与本地不同；v1.7.0 时本地 x86_64 与 Release 也不同。历史差异见各发布记录。
 
 主要占用：
 
@@ -542,7 +542,7 @@ Dock 重新显示
 3. 历史 thin 包仍可能保留在旧 release；当前不再构建或发布
 4. 尚未做 universal2
 5. 尚未做正式首启迁移
-6. v1.7.2 已验证本地两架构 app/DMG、check-release、hdiutil verify 与导入门禁；v1.7.1 已验证 CI 两架构真实 Demucs 与本地打包应用热/冷缓存；ZIP 已停止构建。仍待验收 macOS 12、Intel 真机/Rosetta、Gatekeeper、Developer ID/公证与 Windows
+6. v1.7.3 已验证本地两架构 app/DMG、check-release、hdiutil verify 与导入门禁；v1.7.1 已验证 CI 两架构真实 Demucs 与本地打包应用热/冷缓存；ZIP 已停止构建。仍待验收 macOS 12、Intel 真机/Rosetta、Gatekeeper、Developer ID/公证与 Windows
 ```
 
 ## 13. 相关
