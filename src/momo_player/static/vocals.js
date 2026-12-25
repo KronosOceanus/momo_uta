@@ -1,7 +1,7 @@
 /* 人声任务状态 / 任务列表 / 取消 */
 const MODEL_STATUS_MAX_FAILURES = 3;
 
-export function createVocals({autoStart, modelPrefetch, viewedSong, librarySongTitle, viewMode, api, waitJob, loadWave, refreshSong, done, reportClientError}) {
+export function createVocals({autoStart, modelPrefetch, viewedSong, librarySongTitle, api, waitJob, refreshSong, done, reportClientError}) {
 const state = {
   status: null,
   uid: null,
@@ -350,7 +350,6 @@ async function startVocals(uid, {explicit=false}={}){
             if(song && String(song.uid)===uid) setSongStatus(uid,song.vocals||committed,{known:true,job:'done'});
           }catch(_){ /* Keep the successful job result if the status reread fails. */ }
         }
-        if(isViewedSong(uid) && viewMode()==='lrc') loadWave(true);
       }else{
         setSongStatus(uid,{state:result.state==='canceled'?'canceled':'failed',
           error:result.error||(result.state==='canceled'?'已取消':'人声分离失败')},{known:false,job:result.state});

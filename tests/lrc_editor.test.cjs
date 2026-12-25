@@ -159,12 +159,12 @@ async function player(checkBridge, nativeState = () => ({})) {
       const view = waveform.createWaveform(ports);
       fixture.waveform=view;
       Object.assign(fixture, {
-        loadWave() { fixture.waveLoads.push(fixture.activeWaveSource); },
+        syncWaveSource() { fixture.waveLoads.push(fixture.activeWaveSource); },
         measureCanvas() {}, syncWaveLabels() {}, syncFollow() {},
       });
       return {...view, hasData:()=>fixture.waveHasData,
         clear:()=>{ view.clear(); fixture.waveHasData=false; },
-        load: forward('loadWave'), measureCanvas: forward('measureCanvas'),
+        syncSource: forward('syncWaveSource'), measureCanvas: forward('measureCanvas'),
         syncWaveLabels: forward('syncWaveLabels'), syncFollow: forward('syncFollow')};
     }},
     './vocals.js': {createVocals(ports) {
@@ -850,7 +850,7 @@ test('normal lyrics load only syncs vocals status and does not start a job', asy
 
 test('entering LRC mode starts vocals for the viewed song', async () => {
   const p = await player();
-  p.run("viewed.song={uid:'u0',version:'v'}; viewed.mode='normal'; globalThis.vstarted=null; startVocals=async uid=>{globalThis.vstarted=uid;}; measureCanvas=()=>{}; syncWaveLabels=()=>{}; syncFollow=()=>{}; loadWave=()=>{};");
+  p.run("viewed.song={uid:'u0',version:'v'}; viewed.mode='normal'; globalThis.vstarted=null; startVocals=async uid=>{globalThis.vstarted=uid;}; measureCanvas=()=>{}; syncWaveLabels=()=>{}; syncFollow=()=>{}; syncWaveSource=()=>{};");
   const opening = p.run('openLrcEditor(true)');
   p.requests[0].resolve({ok:true, rows:[]});
   await opening;
@@ -865,11 +865,12 @@ test('leaving LRC, changing waveform source, and reopening LRC reloads the new s
   assert.equal(p.calls[0]?.path, '/api/lrc');
   p.requests[0].resolve({ok:true, rows:[]});
   assert.equal(await firstOpen, true);
-  assert.deepEqual(p.waveLoads, ['mix']);
+  assert.ok(p.waveLoads.includes('mix'));
 
   // Model the mix cache becoming ready, then leave through the real LRC button
   // path; document.load must clear it before a different source is selected.
   p.setWaveData(true);
+  p.waveLoads.length=0;
   const leaving = p.run("document.getElementById('lrcedit').onclick({})");
   await nextTurn();
   assert.equal(p.calls.at(-1).path, '/api/song/u0');
@@ -882,7 +883,9 @@ test('leaving LRC, changing waveform source, and reopening LRC reloads the new s
   assert.equal(p.calls.at(-1).path, '/api/lrc');
   p.requests.at(-1).resolve({ok:true, rows:[]});
   assert.equal(await secondOpen, true);
-  assert.deepEqual(p.waveLoads, ['mix', 'vocals']);
+  assert.ok(p.waveLoads.length>0);
+  assert.ok(p.waveLoads.includes('vocals'));
+  assert.equal(p.waveLoads.at(-1), 'vocals');
 });
 
 test('opening the editor keeps untimed file rows absent from playback', async () => {

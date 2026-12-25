@@ -79,6 +79,10 @@ def clean(dist: Path = DIST, version: str | None = None) -> dict[str, list[str]]
             for artifact in sorted(arch_dir.iterdir()):
                 if not artifact.is_file() or artifact.suffix not in (".zip", ".dmg"):
                     continue
+                if artifact.suffix == ".zip":
+                    artifact.unlink()
+                    removed.append(str(artifact))
+                    continue
                 if "-thin-" in artifact.name:
                     artifact.unlink()
                     removed.append(str(artifact))

@@ -65,12 +65,12 @@ const libraryView = createLibraryView({
 const vocals = createVocals({
   autoStart: config.vocals?.auto_start,
   modelPrefetch: config.vocals?.model_prefetch,
-  viewedSong: () => lyrics.song(), viewMode: () => lyrics.mode(),
+  viewedSong: () => lyrics.song(),
   librarySongTitle(uid) {
     const song = library.findSong(uid);
     return song?.title || song?.orig;
   },
-  api, waitJob: (...args) => lyrics.waitJob(...args), loadWave: force => waveform.load(force),
+  api, waitJob: (...args) => lyrics.waitJob(...args),
   refreshSong: uid => api('/api/song/'+encodeURIComponent(uid)), done: ui.done, reportClientError,
 });
 const lyrics = createLyricsDocument({
@@ -161,7 +161,7 @@ const editor = createEditorView({
   waveform: {clearMark: waveform.clearMark, hasData: waveform.hasData, setPosition: waveform.setPosition, mark: waveform.mark},
   paintTicks: () => player.paintTicks(), measureCanvas: waveform.measureCanvas,
   syncWaveLabels: waveform.syncWaveLabels, syncFollow: waveform.syncFollow,
-  loadWave: waveform.load, drawWave: waveform.draw, startVocals: vocals.startVocals,
+  syncWaveSource: waveform.syncSource, drawWave: waveform.draw, startVocals: vocals.startVocals,
   load: (...args) => viewWorkflows.switchViewedSong(...args), doEdit: reader.doEdit,
   saveLrc: (...args) => editorSession.saveLrc(...args), flushLrc: () => editorSession.flushLrc(),
   resolveLrcConflict: () => editorSession.resolveLrcConflict(),

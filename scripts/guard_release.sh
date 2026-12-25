@@ -20,10 +20,12 @@ if [ "$status" -ne 0 ]; then
 fi
 
 matches=''
+orphans=''
 while IFS=$'\x1f' read -r tag id draft; do
-  if [[ "$tag" == "$RELEASE_TAG" ]] ||
-      { [[ "$draft" == "true" ]] && { [[ -z "$tag" ]] || [[ "$tag" == untagged-* ]]; }; }; then
+  if [[ "$tag" == "$RELEASE_TAG" ]]; then
     matches="${matches}${id} (draft=${draft})\n"
+  elif [[ "$draft" == "true" ]] && { [[ -z "$tag" ]] || [[ "$tag" == untagged-* ]]; }; then
+    orphans="${orphans}${id}\n"
   fi
 done <<< "$releases"
 
@@ -33,4 +35,8 @@ if [ -n "$matches" ]; then
   exit 1
 fi
 
+if [ -n "$orphans" ]; then
+  echo "Warning: unrelated untagged draft Release(s) exist; they do not block ${RELEASE_TAG}:" >&2
+  printf '%b' "$orphans" >&2
+fi
 echo "No draft or published Release for ${RELEASE_TAG}; safe to continue."

@@ -400,21 +400,14 @@ async function applyLatestPlaybackAfterSwitch(userSource,snapshot,sourceToken,is
     }else if(!await syncNativeLoop()) return false;
     if(!isCurrent()) return {stale:true};
     if((readUser()?.revision??0)!==before) continue;
-    const canApplyVolume=typeof controller.applyVolume==='function'
-      || typeof controller.setVolume==='function' || typeof controller.setMuted==='function';
-    if(canApplyVolume && (snapshot || latest.userVolume!==null && latest.userVolume!==undefined
-        || latest.userMuted!==null && latest.userMuted!==undefined)){
-      const volume=latest.userVolume ?? snapshot?.volume ?? controller.getVolume?.() ?? audio.volume;
-      const muted=latest.userMuted ?? snapshot?.muted ?? controller.getMuted?.() ?? audio.muted;
-      try{
-        const result=typeof controller.applyVolume==='function'
-          ? await controller.applyVolume(volume,muted,{recordIntent:false})
-          : (controller.setVolume?.(volume,{recordIntent:false}), controller.setMuted?.(muted,{recordIntent:false}));
-        if(result===false || result===null) return false;
-      }catch(_){ return false; }
-      if(!isCurrent()) return {stale:true};
-      if((readUser()?.revision??0)!==before) continue;
-    }
+    const volume=latest.userVolume ?? snapshot.volume;
+    const muted=latest.userMuted ?? snapshot.muted;
+    try{
+      const result=await controller.applyVolume(volume,muted,{recordIntent:false});
+      if(result===false || result===null) return false;
+    }catch(_){ return false; }
+    if(!isCurrent()) return {stale:true};
+    if((readUser()?.revision??0)!==before) continue;
     const shouldPlay=latest.userPlaying===null || latest.userPlaying===undefined
       ? (!!snapshot?.playing && !snapshot?.ended) : !!latest.userPlaying;
     try{

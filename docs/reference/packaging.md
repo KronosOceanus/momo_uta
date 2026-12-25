@@ -51,7 +51,7 @@ MOMO_PACKAGE_FORMAT=dmg 时生成：
   VERSIONS.txt
 ```
 
-ZIP 已停止构建：不再生成、不再上传、`check-release` 不再接受 `zip` 格式。旧版本 ZIP 保留为历史发行物；本地历史 ZIP 已清理，`clean-dist` 在版本升级时清理旧 ZIP。
+ZIP 已停止构建：不再生成、不再上传、`check-release` 不再接受 `zip` 格式。旧版本 ZIP 只作为历史发行物保留在外部 Release；本地 `clean-dist` 会删除 `dist` 下所有 ZIP，避免残留文件被误认为可发布产物。
 
 `MOMO_TARGET_ARCH` 默认取 `uname -m`，`amd64` 会归一为 `x86_64`。
 Apple Silicon 与 Intel 的产物互不覆盖。
@@ -169,17 +169,19 @@ Bundle ID 影响系统身份
 
 arm64 与 x86_64 full 使用同一 App 显示名，分别放在 `dist/<arch>/full/`。
 
-`make clean-dist` 按 `pyproject.toml` 的当前版本判断：
+`make clean-dist` 按 `pyproject.toml` 的当前版本清理：
 
 ```text
 保留  dist/<arch>/full/桃歌.app（当前版本）
-删除  所有旧 thin app / ZIP / DMG
+保留  dist/<arch>/桃歌-<version>-full-<arch>.dmg（当前版本）
+删除  dist 下所有 .zip（含当前版本历史 ZIP）
+删除  thin app 与旧版本 .app / DMG
 保留  dist/native/
 保留  dist/build/（构建中间目录）
-删除  旧版本 .app、旧 ZIP / DMG、dist/test、dist/tools
+删除  dist/test、dist/tools
 ```
 
-当前不再生成 ZIP；`clean-dist` 保留对历史 `.zip` 的清理。旧的 `scripts/fix_zip_unicode.py` 已随 ZIP 打包路径一并移除。
+当前不再生成 ZIP；`clean-dist` 无条件删除 `dist` 下所有 `.zip`（不再按版本保留）。旧的 `scripts/fix_zip_unicode.py` 已随 ZIP 打包路径一并移除。
 
 ## 0.2 自动发版
 
@@ -228,7 +230,7 @@ seed 失败 → 跳过真实模型测试，但不阻塞普通构建/发布
 
 v1.7.1 的 run `51533906384` 首次验证了这条完整链路：arm64 与 x86_64 均成功 seed 并运行真实 Demucs（分别 14.43s / 48.22s），两架构 `check-release` 通过，release job 通过 checksums 校验后自动发布。
 
-workflow 已关闭 `cancel-in-progress`；发布 job 先 checkout，再运行守卫脚本。发布前会用带分页的 Release 列表按 `tag_name` 检查，draft 与已发布 Release 都会阻止重复发布；无 tag / `untagged-*` 的 draft 视为歧义并 fail closed，列表 API 失败也 fail closed。随后强制校验两个架构的 DMG 与 checksums。不要通过移动已发布 tag 触发重跑；发布失败时优先修复并仅补发缺失产物（手动兜底流程见下）。
+workflow 已关闭 `cancel-in-progress`；发布 job 先 checkout，再运行守卫脚本。发布前会用带分页的 Release 列表按 `tag_name` 检查，当前 tag 对应的 draft 或已发布 Release 会阻止重复发布；无 tag / `untagged-*` 的历史 draft 只告警，不阻塞不相关的新 tag，列表 API 失败仍 fail closed。随后强制校验两个架构的 DMG 与 checksums。不要通过移动已发布 tag 触发重跑；发布失败时优先修复并仅补发缺失产物（手动兜底流程见下）。
 
 Release 正文由 `scripts/release_notes.py` 从 `CHANGELOG.md` 提取当前版本段，
 不再使用 GitHub 自动生成的 commit 摘要。因此发版前必须补好对应版本条目。
