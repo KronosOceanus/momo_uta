@@ -77,7 +77,7 @@ make check-release
 MOMO_RELEASE_MATRIX=arm64:full make check-release
 ```
 
-当前本地 `dist/` 为 v1.7.3 两架构 full 构建（arm64 + x86_64 app + DMG + `VERSIONS.txt`，无 ZIP）；检查本地用 `MOMO_RELEASE_MATRIX='arm64:full;x86_64:full' MOMO_PACKAGE_FORMAT=dmg make check-release`；重新构建前先按当前版本运行 `make clean-dist`。v1.7.3 Release 为本地构建手动补发（CI arm64 runner 排队 15 分钟取消）；后续版本仍优先 CI 自动发布。
+当前本地 `dist/` 经 `make clean-dist` 后保留本机 arm64 v1.7.4 full 构建（app + DMG + `VERSIONS.txt`，无 ZIP；x86_64 旧本地构建已清理）。检查本地用 `MOMO_RELEASE_MATRIX=arm64:full MOMO_PACKAGE_FORMAT=dmg make check-release`；重新构建前先按当前版本运行 `make clean-dist`。v1.7.4 Release 两架构均为 CI 构建，本地 arm64 仅作独立验证/兜底准备，哈希不同，以 Release 为准。
 
 x86_64 构建必须使用 x86_64 Python、PyInstaller 和 Swift helper；
 只改 `target_arch` 不会把 arm64 扩展模块变成 x86_64。
@@ -187,7 +187,7 @@ arm64 与 x86_64 full 使用同一 App 显示名，分别放在 `dist/<arch>/ful
 
 `.github/workflows/release.yml` 在推送 `v*` tag 时自动构建：
 
-> **v1.7.3 已发布**（2026-12-25 15:26 北京时间；CI test 与 x86 build 成功，arm64 hosted runner 排队 15 分钟取消后从干净 tag 本地构建 arm64/x86 并手动补发）；`v1.7.2`、`v1.7.1`、`v1.7.0` 与 `v1.6.30` 已发布资产作为历史版本保留，不重建、不移动 tag。资产哈希、CI 过程与验证边界见[桃歌 v1.7.3 发布记录](../release/桃歌1.7.3发布记录-2026-12-25.md)。
+> **v1.7.4 已发布**（2026-12-25 21:18 北京时间；**首次完整 CI 自动发布成功**：test、arm64/x86_64 真实 Demucs、guard 与 `action-gh-release@v3` 全部通过；维护版本，无功能变更）；`v1.7.3`、`v1.7.2`、`v1.7.1`、`v1.7.0` 与 `v1.6.30` 已发布资产作为历史版本保留，不重建、不移动 tag。资产哈希、CI 过程与验证边界见[桃歌 v1.7.4 发布记录](../release/桃歌1.7.4发布记录-2026-12-25.md)。
 
 ```text
 arm64 full 与 x86_64 full（两个并行 job）
@@ -250,15 +250,15 @@ git push origin <version>
 
 ### 0.2.1 手动补发（hosted runner 失败兜底）
 
-当两个架构的自动构建/发布无法完成时，允许按以下顺序手动补齐，并在 `docs/audits/` 写发布记录：
+当两个架构的自动构建/发布无法完成时，允许按以下顺序手动补齐，并在 `docs/release/` 写发布记录：
 
 ```text
 1. 本地构建 arm64 full app + DMG，执行 check-release / hdiutil verify / 冻结包导入门禁；
-2. 从成功的 CI build artifact 下载另一架构 DMG，核对来源 run 与 hdiutil verify；
+2. 另一架构优先从成功的 CI build artifact 下载并核对来源 run 与 hdiutil verify；artifact 不可用或下载受限时，用 .venv-x86-311 从同一 tag commit 本地交叉构建并验证；
 3. 将两个 DMG 重命名为 GitHub 可接受的 ASCII 资产名，生成 checksums.txt；
-4. 先核对 tag 指向的 commit，再创建/补传资产；不要移动已发布 tag；
-5. 用 scripts/release_notes.py 生成正文，补齐发布记录；
-6. 记录本地 VERSIONS 与 Release 资产不同的哈希，以及真实 Demucs / macOS 12 / Intel 等未验收项。
+4. 先核对 tag 指向的 commit 与当前 tag 尚无 Release（手动路径绕过 guard），再创建/补传资产；不要覆盖已有 Release 或移动已发布 tag；
+5. 用 scripts/release_notes.py 生成正文，补齐发布记录，并在 Release 正文补发布记录链接；
+6. 记录两架构来源：若均为本地构建，本地 VERSIONS 与 Release 哈希一致；若含 CI 构建，记录差异；同时记录真实 Demucs / macOS 12 / Intel 等未验收项。
 ```
 
 手动补发只是兜底；下一次 tag 发布仍应优先走 workflow，并在发布前确认两个架构资产与 checksums 都实际存在。
@@ -359,7 +359,7 @@ dist/VERSIONS.txt
 
 `VERSIONS.txt` 只在下一次 DMG 构建时重写；`clean-dist` 会清理旧 thin app / ZIP / DMG，但不会回写旧 `VERSIONS.txt`。每次重新构建后需核对 `VERSIONS.txt` 与本地产物一致（`make check-release` 在 DMG 模式会校验对应条目）。
 
-注意：`VERSIONS.txt` 描述本机 `dist/` 产物。v1.7.3 / v1.7.2 Release 两架构均来自本机干净 tag 构建，哈希与本地 `VERSIONS.txt` 一致；v1.7.1 Release 的 arm64 / x86_64 DMG 来自 CI 构建，哈希与本地不同；v1.7.0 时本地 x86_64 与 Release 也不同。历史差异见各发布记录。
+注意：`VERSIONS.txt` 描述本机 `dist/` 产物。v1.7.4 Release 两架构均来自 CI 构建，与本地 arm64 构建哈希不同；v1.7.3 / v1.7.2 Release 两架构来自本机干净 tag 构建，哈希与当时本地 `VERSIONS.txt` 一致；v1.7.1 Release 的 arm64 / x86_64 DMG 来自 CI 构建，哈希与本地不同；v1.7.0 时本地 x86_64 与 Release 也不同。历史差异见各发布记录。
 
 主要占用：
 
@@ -542,7 +542,7 @@ Dock 重新显示
 3. 历史 thin 包仍可能保留在旧 release；当前不再构建或发布
 4. 尚未做 universal2
 5. 尚未做正式首启迁移
-6. v1.7.3 已验证本地两架构 app/DMG、check-release、hdiutil verify 与导入门禁；v1.7.1 已验证 CI 两架构真实 Demucs 与本地打包应用热/冷缓存；ZIP 已停止构建。仍待验收 macOS 12、Intel 真机/Rosetta、Gatekeeper、Developer ID/公证与 Windows
+6. v1.7.4 已验证完整 CI 自动发布：两架构真实 Demucs、check-release、guard、action-gh-release@v3；v1.7.3 已验证本地两架构 app/DMG、check-release、hdiutil verify 与导入门禁；ZIP 已停止构建。仍待验收 macOS 12、Intel 真机/Rosetta、Gatekeeper、Developer ID/公证与 Windows
 ```
 
 ## 13. 相关
