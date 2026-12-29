@@ -31,6 +31,8 @@ datas = [
     (str(ROOT / "src" / "momo_uta_app" / "demo_driver.js"), "momo_uta_app"),
     (str(ROOT / "LICENSE"), "."),
     (str(ROOT / "THIRD_PARTY_NOTICES.md"), "."),
+    (str(ROOT / "packaging" / "licenses"), "licenses"),
+    (str(ROOT / "data" / "corpus" / "NOTICE.md"), "data/corpus"),
 ]
 datas += collect_data_files("sudachidict_core")
 datas += collect_data_files("sudachipy")
@@ -43,7 +45,7 @@ hiddenimports = [
     "AppKit",
     "Foundation",
     "PyObjCTools",
-    "mutagen",
+    "tinytag",
     "sudachipy",
     "sudachidict_core",
     "momo_yomi.annotate",

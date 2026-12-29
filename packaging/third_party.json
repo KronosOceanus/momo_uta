@@ -1,0 +1,99 @@
+{
+  "_comment": "Components bundled in the macOS full app (PyInstaller TOC + native .so/dylib). Run scripts/collect_licenses.py after changing runtime dependencies.",
+  "python_packages": [
+    "anyio",
+    "bottle",
+    "certifi",
+    "charset-normalizer",
+    "click",
+    "demucs",
+    "einops",
+    "filelock",
+    "fsspec",
+    "h11",
+    "hf-xet",
+    "httpcore2",
+    "httpx2",
+    "huggingface_hub",
+    "idna",
+    "Jinja2",
+    "julius",
+    "lameenc",
+    "MarkupSafe",
+    "mpmath",
+    "networkx",
+    "numpy",
+    "packaging",
+    "proxy_tools",
+    "pyobjc-core",
+    "pyobjc-framework-Cocoa",
+    "pyobjc-framework-UniformTypeIdentifiers",
+    "pyobjc-framework-WebKit",
+    "pywebview",
+    "PyYAML",
+    "requests",
+    "safetensors",
+    "setuptools",
+    "sphn",
+    "sudachidict-core",
+    "SudachiPy",
+    "sympy",
+    "tinytag",
+    "torch",
+    "tqdm",
+    "truststore",
+    "typing_extensions",
+    "urllib3"
+  ],
+  "native": [
+    {
+      "name": "Python (CPython)",
+      "version": "3.11 / 3.13",
+      "license": "PSF-2.0",
+      "source": "https://www.python.org/",
+      "license_dir": "native/python"
+    },
+    {
+      "name": "PyInstaller bootloader",
+      "version": "6.22.3",
+      "license": "GPL-2.0-or-later with bootloader exception",
+      "source": "https://pyinstaller.org/",
+      "license_dir": "native/pyinstaller"
+    },
+    {
+      "name": "OpenSSL",
+      "version": "3.5.9",
+      "license": "Apache-2.0",
+      "source": "https://www.openssl.org/",
+      "license_dir": "native/openssl"
+    },
+    {
+      "name": "LLVM libomp",
+      "version": "bundled with torch",
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "source": "https://openmp.llvm.org/",
+      "license_dir": "native/libomp"
+    },
+    {
+      "name": "liblzma (XZ Utils)",
+      "version": "5.x",
+      "license": "0BSD",
+      "source": "https://tukaani.org/xz/",
+      "license_dir": "native/liblzma"
+    },
+    {
+      "name": "SQLite",
+      "version": "bundled with Python",
+      "license": "Public Domain",
+      "source": "https://www.sqlite.org/",
+      "license_dir": "native/sqlite"
+    },
+    {
+      "name": "libmpdec",
+      "version": "bundled with Python",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/python/cpython/tree/3.13/Modules/_decimal/libmpdec",
+      "license_dir": "native/libmpdec"
+    }
+  ]
+}

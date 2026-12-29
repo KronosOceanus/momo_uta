@@ -5,7 +5,8 @@ PY := $(shell [ -x .venv/bin/python ] && echo .venv/bin/python || echo python3)
         build-tables build-resource build-holdout build-prose build-lyrics \
         eval-dummy eval eval-real eval-kanji eval-gen eval-test eval-llm \
         ceiling stats tables-check build-stats audit gold-audit audit-patches \
-        clean-cache clean-index clean-vocals clean-tmp clean-dist all api check-release
+        clean-cache clean-index clean-vocals clean-tmp clean-dist all api check-release \
+        check-local-lyrics
 
 help:
 	@echo "make test            # 完整检查（需要支持 --test 和 --experimental-vm-modules 的 Node.js）"
@@ -18,11 +19,11 @@ help:
 	@echo "make api             # 命令行跑一次接口，验证可用"
 	@echo ""
 	@echo "make build-tables    # JMdict → data/tables/*.json"
-	@echo "make build-resource  # Uta-Net 非评测歌 → data/corpus/resource.json"
+	@echo "make build-resource  # 本地：Uta-Net 非评测歌 → data/corpus/resource.json"
 	@echo "make gold-audit      # 抽检 gold 本身（人工判）"
 	@echo "make build-prose     # 青空文庫 → eval/gold/gold.jsonl"
-	@echo "make build-lyrics    # Uta-Net 动漫榜 → eval/gold/lyrics.jsonl"
-	@echo "make build-holdout   # Uta-Net 新歌 → eval/gold/lyrics_test.jsonl"
+	@echo "make build-lyrics    # 本地：Uta-Net 动漫榜 → eval/gold/lyrics.jsonl"
+	@echo "make build-holdout   # 本地：Uta-Net 新歌 → eval/gold/lyrics_test.jsonl"
 	@echo ""
 	@echo "make eval-real       # 开发集（含拉丁）"
 	@echo "make eval-kanji      # 开发集（只看日文 span，默认规则）"
@@ -68,46 +69,50 @@ lint-python:
 check-release:
 	$(PY) scripts/check_release.py
 
+check-local-lyrics:
+	@test -f tools/fetch/fetch_jpop.py && test -f eval/gold/lyrics.jsonl || { \
+		echo "本地歌词评测数据/抓取工具不随仓库分发；请在本机保留 eval/gold/lyrics*.jsonl 与 tools/fetch/fetch_jpop.py" >&2; exit 2; }
+
 build-tables:
 	$(PY) -m tools.build.build_tables
 
-build-resource:
+build-resource: check-local-lyrics
 	$(PY) -m tools.fetch.fetch_jpop --resource --songs 25
 
-build-holdout:
+build-holdout: check-local-lyrics
 	$(PY) -m tools.fetch.fetch_jpop --holdout
 
 build-prose:
 	$(PY) -m tools.build.build_gold --works 40
 
-build-lyrics:
+build-lyrics: check-local-lyrics
 	$(PY) -m tools.fetch.fetch_jpop --top 30
 
-eval-dummy:
+eval-dummy: check-local-lyrics
 	$(PY) -m tools.eval.evalkit run --dummy --lyrics
 
-eval:
+eval: check-local-lyrics
 	$(PY) -m tools.eval.evalkit run --annotator "$(CMD)" --lyrics
 
-eval-real:
+eval-real: check-local-lyrics
 	$(PY) -m tools.eval.evalkit run --annotator "$(PY) -m momo_yomi.annotate --stdio" --lyrics
 
-eval-kanji:
+eval-kanji: check-local-lyrics
 	$(PY) -m tools.eval.evalkit run --annotator "$(PY) -m momo_yomi.annotate --stdio" --lyrics --exclude-latin
 
-eval-gen:
+eval-gen: check-local-lyrics
 	$(PY) -m tools.eval.evalkit run --gold eval/gold/lyrics_gen.jsonl --annotator "$(PY) -m momo_yomi.annotate --stdio" --exclude-latin
 
-eval-test:
+eval-test: check-local-lyrics
 	$(PY) -m tools.eval.evalkit run --gold eval/gold/lyrics_test.jsonl --annotator "$(PY) -m momo_yomi.annotate --stdio"
 
-eval-llm:
+eval-llm: check-local-lyrics
 	$(PY) -m tools.eval.evalkit run --annotator "$(PY) -m momo_yomi.annotate --stdio --llm --llm-min-conf 0.95" --lyrics
 
-ceiling:
+ceiling: check-local-lyrics
 	$(PY) -m tools.eval.evalkit ceiling
 
-stats:
+stats: check-local-lyrics
 	$(PY) -m tools.eval.evalkit stats
 
 tables-check:
@@ -116,7 +121,7 @@ tables-check:
 build-stats:
 	$(PY) -m tools.build.build_corpus_stats
 
-audit:
+audit: check-local-lyrics
 	$(PY) -m tools.eval.evalkit audit
 
 gold-audit:

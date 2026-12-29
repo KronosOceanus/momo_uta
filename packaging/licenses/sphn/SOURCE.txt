@@ -1,0 +1,3 @@
+sphn 0.2.1
+License: Apache-2.0
+Source: https://pypi.org/project/sphn/

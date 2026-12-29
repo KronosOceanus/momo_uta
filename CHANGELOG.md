@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.7.5] - 2026-12-29
+
+> 合规与数据来源整改版本：清理公开仓库中的 Uta-Net 歌词/抓取工具，替换 GPL 的 mutagen，补齐 JMdict/Aozora/NDL 与随包第三方许可通知；无用户功能变更。
+
+### 版权与数据来源
+
+- `eval/gold/lyrics*.jsonl`（Uta-Net 歌词）与 `tools/fetch/fetch_jpop.py` 退出公开仓库与历史，仅保留在本机原路径并加入 `.gitignore`；新增数据来源回归测试。
+- JMdict 派生表（EDRDG，CC BY-SA 4.0）补充署名、修改说明与许可全文；Aozora 评测数据补充来源/许可说明；NDL 读音统计补充来源说明。
+- 文档树调整：方案/实施记录迁入 `docs/historical/features/`，审计迁入 `docs/historical/audits/`。
+
+### 第三方许可
+
+- `mutagen`（GPL-2.0-or-later）替换为 MIT 的 `tinytag`（仅读取音频时长，WAV 兜底保留）。
+- `lameenc` 保留并补充 LGPL-3.0-or-later 通知；补全随包 Python/原生组件许可清单（`packaging/third_party.json`、`scripts/collect_licenses.py`、`packaging/licenses/`、`THIRD_PARTY_NOTICES.md`）。
+- `check-release` 增加第三方/数据许可通知校验。
+
+测试基线 **761 Python（skipped=1）/ 312 Node**。
+
 ## [1.7.4] - 2026-12-25
 
 > 维护版本：用于验证 v1.7.3 之后的完整 CI 自动发布链路；无应用功能变更。

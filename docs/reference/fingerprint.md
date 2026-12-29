@@ -55,7 +55,7 @@ uid = sha1(raw).hexdigest()[:12]
 ### 2.1 时长
 
 ```text
-用 mutagen 读取音频时长
+用 tinytag（MIT）读取音频时长
 保留 1 位小数
 读不到时使用 "na"
 ```

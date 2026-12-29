@@ -112,14 +112,14 @@ def flush() -> bool:
 
 def _duration(path: Path) -> float | None:
     try:
-        from mutagen import File as MFile
-        info = MFile(str(path))
-        if info is not None and getattr(info, "info", None):
-            return float(info.info.length)
+        from tinytag import TinyTag
+        tag = TinyTag.get(str(path))
+        if tag is not None and tag.duration is not None:
+            return float(tag.duration)
     except Exception:
-        # mutagen 读不了时继续用标准库 wav 兜底，不阻断指纹。
+        # 读不了时继续用标准库 wav 兜底，不阻断指纹。
         pass
-    # mutagen 读不了 wav 时（没有 INFO 块）用标准库补
+    # 读不了 wav 时用标准库补
     try:
         if path.suffix.lower() == ".wav":
             import wave

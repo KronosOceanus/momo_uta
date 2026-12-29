@@ -55,7 +55,7 @@ make test
 当前基线：
 
 ```text
-753 Python（1 skipped）
+761 Python（1 skipped）
 312 Node
 WKWebView smoke：页面、歌单、歌词、shutdown_ready
 ```
@@ -119,6 +119,7 @@ window.__MOMO_DEMO_API__ 只能由 platform/demo-api.js 定义
 
 ```text
 app 模式：版本 / helper / 架构 / codesign / arm64 demucs 元数据 / demo_driver.js / FFmpeg 排除
+        + 第三方/数据许可通知（THIRD_PARTY_NOTICES.md、licenses/、data/tables/NOTICE.md、data/corpus/NOTICE.md）
 DMG 模式：上述 app 检查 + hdiutil verify + 挂载后包内 Info.plist / helper / 架构 / codesign / demucs 元数据 / demo_driver.js + VERSIONS 对应 sha256
 不验证真实 Demucs 分离、系统版本兼容或公证
 ```
@@ -131,6 +132,8 @@ docs/historical/features/异常收窄审计清单-2026-12-16.md
 ```
 
 新增/修改 `except Exception` 时，同步更新审计清单；不要为了减少数量把日志/诊断边界改成会递归抛出的写法。
+
+本地 Uta-Net 歌词评测数据（`eval/gold/lyrics*.jsonl`）与抓取工具（`tools/fetch/fetch_jpop.py`）不随仓库分发；`make build-lyrics` / `eval-*` 等目标只在本机保留这些文件时可用，干净 clone/CI 会给出明确提示。完整第三方与数据许可见仓库根 `THIRD_PARTY_NOTICES.md`、`data/tables/NOTICE.md`、`eval/gold/NOTICE.md`。
 
 ## 4. 前端入口
 

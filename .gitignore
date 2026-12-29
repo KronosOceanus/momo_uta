@@ -33,6 +33,12 @@ eval/reports/
 demo/out/
 *.log
 
+# 本地歌词评测数据与 Uta-Net 抓取工具：仅本机保留，不随仓库/发行物分发
+eval/gold/lyrics.jsonl
+eval/gold/lyrics_gen.jsonl
+eval/gold/lyrics_test.jsonl
+tools/fetch/fetch_jpop.py
+
 # 测试用媒体
 music_test/
 

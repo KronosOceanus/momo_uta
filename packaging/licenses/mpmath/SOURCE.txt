@@ -1,0 +1,3 @@
+mpmath 1.3.0
+License: BSD
+Source: https://pypi.org/project/mpmath/

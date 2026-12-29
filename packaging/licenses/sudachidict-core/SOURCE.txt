@@ -1,0 +1,3 @@
+sudachidict-core 20261015
+License: Apache-2.0
+Source: https://pypi.org/project/sudachidict-core/

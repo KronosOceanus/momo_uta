@@ -1,0 +1,3 @@
+torch 2.15.0
+License: Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND MIT AND others (see license files)
+Source: https://pypi.org/project/torch/

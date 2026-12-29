@@ -1,0 +1,3 @@
+hf-xet 1.8.0
+License: Apache-2.0
+Source: https://pypi.org/project/hf-xet/

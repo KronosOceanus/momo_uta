@@ -288,12 +288,18 @@ src/momo_uta_app
 config/defaults.json
 static/player.html/.css/.js
 data/tables/jmdict_*.json
+data/tables/NOTICE.md
+data/tables/LICENSE-CC-BY-SA-4.0.txt
 data/curated/glossary_lyrics.json
 data/curated/counters.json
 data/curated/lyrics_exclude.json
 data/curated/qq_lyrics_aliases.json
 data/corpus/ndl_reading_stats.json
+data/corpus/NOTICE.md
 assets/momo-uta-logo.icns
+LICENSE
+THIRD_PARTY_NOTICES.md
+packaging/licenses/          （随包 third-party license 全文）
 ```
 
 ```text
@@ -302,8 +308,17 @@ pyobjc-core
 pyobjc-framework-Cocoa
 SudachiPy
 sudachidict_core
-mutagen
+tinytag
 ```
+
+### 2.1 许可与数据来源
+
+- 原创代码/文档为 MIT；随包第三方组件、版本、许可与来源由 `scripts/collect_licenses.py` 根据 `packaging/third_party.json` 生成到 `THIRD_PARTY_NOTICES.md`，完整 license 文本在 `packaging/licenses/`（app 内 `Contents/Resources/licenses/`）；`check-release` 会校验通知与关键许可文件存在。
+- `mutagen`（GPL-2.0-or-later）已替换为 MIT 的 `tinytag`；`lameenc`（LGPL-3.0-or-later，demucs 依赖）以动态库随包并附许可/来源说明；PyInstaller 使用带 bootloader exception 的 GPL；FFmpeg 自 v1.7.0 起不随包，旧 `ffmpeg-GPLv3.txt` 仅归档在 `packaging/licenses-archive/`。
+- `data/tables/jmdict_*.json` 来自 EDRDG JMdict，按 CC BY-SA 4.0 使用；署名/修改/许可见 `data/tables/NOTICE.md` 与 `LICENSE-CC-BY-SA-4.0.txt`。
+- `eval/gold/gold.jsonl`、`plain.txt` 来自青空文庫公有领域文本（书目元数据 CC BY 4.0）；`data/corpus/ndl_reading_stats.json` 来自 NDL 青空文庫コーパス频次统计；说明见各自 `NOTICE.md`。
+- `eval/gold/lyrics*.jsonl` 与 `tools/fetch/fetch_jpop.py` 为本地 Uta-Net 评测数据/工具，不随仓库和发行包分发。
+- v1.6.x–v1.7.4 旧 Release 资产在本通知机制之前发布，未重建/未删除；其许可与源码获取说明见当前仓库 `THIRD_PARTY_NOTICES.md` 与历史发布记录。
 
 ## 3. 不能打包
 

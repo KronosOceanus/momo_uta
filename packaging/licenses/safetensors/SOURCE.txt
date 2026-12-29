@@ -1,0 +1,3 @@
+safetensors 0.8.0
+License: Apache-2.0
+Source: https://pypi.org/project/safetensors/

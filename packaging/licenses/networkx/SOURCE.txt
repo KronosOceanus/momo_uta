@@ -1,0 +1,3 @@
+networkx 3.7
+License: BSD-3-Clause
+Source: https://pypi.org/project/networkx/

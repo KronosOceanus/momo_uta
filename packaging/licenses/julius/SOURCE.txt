@@ -1,0 +1,3 @@
+julius 0.2.8
+License: MIT License
+Source: https://pypi.org/project/julius/

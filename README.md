@@ -119,6 +119,12 @@ Windows 版本单独维护在 [momo_uta_windows](https://github.com/KronosOceanu
 
 歌词、歌单、读音、翻译、offset 和人声分离结果都保存在本机，不上传。
 
+本地歌词评测数据（`eval/gold/lyrics*.jsonl`）与 Uta-Net 抓取工具（`tools/fetch/fetch_jpop.py`）不随仓库/发行物分发，仅保留在本机开发环境。
+
+## 许可与第三方
+
+原创代码与文档使用 MIT License；随包第三方组件、数据来源与许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。其中 `data/tables/jmdict_*.json` 为 EDRDG JMdict 的 CC BY-SA 4.0 衍生表（见 [data/tables/NOTICE.md](data/tables/NOTICE.md)）；评测/语料来源见 [eval/gold/NOTICE.md](eval/gold/NOTICE.md) 与 [data/corpus/NOTICE.md](data/corpus/NOTICE.md)。
+
 ## 文档
 
 ```text

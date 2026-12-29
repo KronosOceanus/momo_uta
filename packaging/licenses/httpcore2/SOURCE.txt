@@ -1,0 +1,3 @@
+httpcore2 2.16.2
+License: BSD-3-Clause
+Source: https://pypi.org/project/httpcore2/

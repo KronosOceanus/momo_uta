@@ -1,0 +1,3 @@
+einops 0.8.2
+License: MIT
+Source: https://pypi.org/project/einops/

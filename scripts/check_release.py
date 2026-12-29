@@ -71,6 +71,37 @@ def _demucs_metadata_present(app: Path) -> bool:
     return any(path.is_file() for path in app.glob("Contents/**/demucs-*.dist-info/METADATA"))
 
 
+def inspect_notices(app: Path, label: str) -> bool:
+    """Check that the bundled third-party/data notices and license texts are present."""
+    resources = app / "Contents" / "Resources"
+    notice = resources / "THIRD_PARTY_NOTICES.md"
+    ok = True
+    if not notice.is_file():
+        print(f"✗ {label}: 缺少 THIRD_PARTY_NOTICES.md")
+        return False
+    text = notice.read_text(encoding="utf-8", errors="ignore").lower()
+    for marker in ("jmdict", "edrdg", "cc by-sa 4.0", "sudachipy", "torch", "demucs",
+                   "tinytag", "lameenc", "pyinstaller", "openssl", "python"):
+        if marker not in text:
+            print(f"✗ {label}: THIRD_PARTY_NOTICES.md 缺少 {marker} 声明")
+            ok = False
+    licenses = resources / "licenses"
+    required_dirs = (
+        "tinytag", "torch", "demucs", "sudachipy", "lameenc", "numpy",
+        "native/python", "native/pyinstaller", "native/openssl",
+    )
+    for rel in required_dirs:
+        d = licenses / rel
+        if not d.is_dir() or not any(d.iterdir()):
+            print(f"✗ {label}: 缺少许可文本 licenses/{rel}")
+            ok = False
+    for rel in ("data/tables/NOTICE.md", "data/tables/LICENSE-CC-BY-SA-4.0.txt", "data/corpus/NOTICE.md"):
+        if not (resources / rel).is_file():
+            print(f"✗ {label}: 缺少数据许可文件 {rel}")
+            ok = False
+    return ok
+
+
 def inspect_app(app: Path, arch: str, variant: str, want: str, label: str) -> bool:
     """Validate an unpacked (or mounted) macOS app bundle."""
     if not app.is_dir():
@@ -117,6 +148,8 @@ def inspect_app(app: Path, arch: str, variant: str, want: str, label: str) -> bo
         if r.returncode:
             print(f"✗ {label}: codesign 失败\n{r.stderr.strip()}")
             ok = False
+    if not inspect_notices(app, label):
+        ok = False
     return ok
 
 
