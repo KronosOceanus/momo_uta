@@ -4,7 +4,7 @@
 
 **四期接入与自动化集成验收完成**
 
-正式页面通过统一接口提交耗时任务、查询实际阶段和请求取消。运行时与 HTTP 字段以当前参考文档为准。本文保留各阶段的边界、兼容决策和验收清单。 [项目规划第 3 项](<../TODO.md#3-统一异步任务-runtime>) · [任务 runtime](../reference/jobs.md) · [本机 HTTP API](../reference/http-api.md)
+正式页面通过统一接口提交耗时任务、查询实际阶段和请求取消。运行时与 HTTP 字段以当前参考文档为准。本文保留各阶段的边界、兼容决策和验收清单。 [项目规划第 3 项](<../../TODO.md#3-统一异步任务-runtime>) · [任务 runtime](../../reference/jobs.md) · [本机 HTTP API](../../reference/http-api.md)
 
 ## 分期实施
 
@@ -15,7 +15,7 @@
 | 三、`waveform` | GET 快速探测缓存。页面在未命中时提交共享 job，等待解码和写缓存，再用 `result.key` 与 `result.source` 回读峰值。 | 命中不触发解码、并发复用、切换音源后旧结果失效、ffmpeg 终止回收，以及源文件版本变化拦截。 |
 | 四、`pick` | 页面提交独立 job，传候选展示时捕获的歌词版本。抓正文和校验后，在单曲锁内重查版本、备份并写入。 | 分别控制取消和提交先通过边界时的文件状态与单一终态。验证 `failed` / `version_conflict` 携带冲突结果及成功后刷新。 |
 
-[首期手动匹配细案](<手动歌词匹配任务实施方案.md>) · [执行器编排](../../src/momo_player/service/jobs.py) · [曲库重建](../../src/momo_player/core/library.py#L429) · [波形执行器](../../src/momo_player/core/waveform.py#L356) · [版本化写入](../../src/momo_player/core/lrc_files.py#L552)
+[首期手动匹配细案](<手动歌词匹配任务实施方案.md>) · [执行器编排](../../../src/momo_player/service/jobs.py) · [曲库重建](../../../src/momo_player/core/library.py#L429) · [波形执行器](../../../src/momo_player/core/waveform.py#L356) · [版本化写入](../../../src/momo_player/core/lrc_files.py#L552)
 
 ## 兼容与所有权
 

@@ -127,7 +127,7 @@ DMG 模式：上述 app 检查 + hdiutil verify + 挂载后包内 Info.plist / h
 
 ```text
 docs/契约.md §15
-docs/implementation/异常收窄审计清单-2026-12-16.md
+docs/historical/features/异常收窄审计清单-2026-12-16.md
 ```
 
 新增/修改 `except Exception` 时，同步更新审计清单；不要为了减少数量把日志/诊断边界改成会递归抛出的写法。

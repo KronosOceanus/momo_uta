@@ -3,7 +3,7 @@
 > 本机桌面应用使用，只绑定 127.0.0.1。
 > 需要 `X-Momo-Token`；页面 token 通过 URL fragment 传递，不出现在 HTML 里。
 > 总线和分层见 [architecture](../architecture.md)。
-> 2026-12-23：已实施只播伴奏的 `/audio` source 参数及 vocals 新字段，见[只播伴奏实施方案](../implementation/只播伴奏实施方案-2026-12-23.md)。
+> 2026-12-23：已实施只播伴奏的 `/audio` source 参数及 vocals 新字段，见[只播伴奏实施方案](../historical/features/只播伴奏实施方案-2026-12-23.md)。
 
 `/api/vocals/model` 保留 `available / reason / modelState`。前端由明确的布尔值映射 `available / unavailable`，未确认时为 `unknown`；网络失败不是 `no_demucs`，模型预取状态不决定环境能力。
 
@@ -352,7 +352,7 @@ native bridge 的 query 规则与 HTTP 相同：
 重复 source、额外参数、空值、未知值拒绝。
 ```
 
-原生音频只使用 v1 事件协议：命令响应附带 `ipc:{v,epoch,seq,load_id}`，观察者以 `{"action":"events","epoch":"…","after":42}` 短批次读取事件。查询要求本机 token，不启动 helper，不改变播放状态；无效游标返回 `400` / `invalid_cursor`。见[原生音频事件化实施方案](../implementation/原生音频事件化实施方案.md#2-python--js短批次旁路观察)。
+原生音频只使用 v1 事件协议：命令响应附带 `ipc:{v,epoch,seq,load_id}`，观察者以 `{"action":"events","epoch":"…","after":42}` 短批次读取事件。查询要求本机 token，不启动 helper，不改变播放状态；无效游标返回 `400` / `invalid_cursor`。见[原生音频事件化实施方案](../historical/features/原生音频事件化实施方案.md#2-python--js短批次旁路观察)。
 
 ### 2.9 `/api/jobs`
 

@@ -2,7 +2,7 @@
 
 > 已配置 PyInstaller onedir；当前 macOS 只构建 arm64 / x86_64 的 full `.app`。
 
-> Intel / x86_64 适配方案见 [Intel Mac x86_64 适配方案](<../implementation/Intel Mac x86_64适配方案-2026-12-02.md>)。
+> Intel / x86_64 适配方案见 [Intel Mac x86_64 适配方案](<../historical/features/Intel Mac x86_64适配方案-2026-12-02.md>)。
 
 ## 0. 当前状态
 

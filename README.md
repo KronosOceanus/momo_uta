@@ -111,7 +111,7 @@ make app
 
 ## 安装包
 
-macOS 安装包最低系统版本配置为 macOS 12；macOS 12 与 Intel 真机兼容性仍须以 full 包实测为准。当前 macOS 发行矩阵只提供 Apple Silicon（arm64）与 Intel（x86_64）完整版。既往版本曾同时提供 thin/full；旧版验证情况见 [v1.6.19 发布审计](docs/audits/从1.6.12开始的更新审计-2026-12-11.md)、[v1.6.30 发布记录](docs/release/桃歌1.6.30发布记录-2026-12-23.md) 与 [第四轮审计](docs/audits/只播伴奏第四轮审计-2026-12-23.md)。**v1.7.4 已发布**（2026-12-25，**首次完整 CI 自动发布成功**：test、arm64/x86_64 真实 Demucs、guard 与 `action-gh-release@v3` 全部通过；维护版本，无功能变更），资产哈希、来源与验证边界见[桃歌 v1.7.4 发布记录](docs/release/桃歌1.7.4发布记录-2026-12-25.md)；v1.7.3、v1.7.2、v1.7.1、v1.7.0 与 v1.6.30 资产作为历史版本保留。macOS 12、Intel 真机、Gatekeeper、Developer ID、公证及外部分发仍未验收；v1.7.2 起不再构建 ZIP。
+macOS 安装包最低系统版本配置为 macOS 12；macOS 12 与 Intel 真机兼容性仍须以 full 包实测为准。当前 macOS 发行矩阵只提供 Apple Silicon（arm64）与 Intel（x86_64）完整版。既往版本曾同时提供 thin/full；旧版验证情况见 [v1.6.19 发布审计](docs/historical/audits/从1.6.12开始的更新审计-2026-12-11.md)、[v1.6.30 发布记录](docs/release/桃歌1.6.30发布记录-2026-12-23.md) 与 [第四轮审计](docs/historical/audits/只播伴奏第四轮审计-2026-12-23.md)。**v1.7.4 已发布**（2026-12-25，**首次完整 CI 自动发布成功**：test、arm64/x86_64 真实 Demucs、guard 与 `action-gh-release@v3` 全部通过；维护版本，无功能变更），资产哈希、来源与验证边界见[桃歌 v1.7.4 发布记录](docs/release/桃歌1.7.4发布记录-2026-12-25.md)；v1.7.3、v1.7.2、v1.7.1、v1.7.0 与 v1.6.30 资产作为历史版本保留。macOS 12、Intel 真机、Gatekeeper、Developer ID、公证及外部分发仍未验收；v1.7.2 起不再构建 ZIP。
 
 Windows 版本单独维护在 [momo_uta_windows](https://github.com/KronosOceanus/momo_uta_windows)，其完整版和轻量版不属于本仓库 macOS 发行矩阵。
 
@@ -142,7 +142,9 @@ docs/release/桃歌1.7.3发布记录-2026-12-25.md  v1.7.3 发布资产、CI 与
 docs/release/桃歌1.7.2发布记录-2026-12-25.md  v1.7.2 发布资产、CI 与验证边界
 docs/release/桃歌1.7.1发布记录-2026-12-24.md  v1.7.1 发布资产、CI 与验证边界
 docs/release/桃歌1.7.0发布记录-2026-12-24.md  v1.7.0 发布资产与验证边界
-docs/audits/只播伴奏第七轮审计-2026-12-24.md 最新一轮收口审计
+docs/historical/features/         开发/实施方案（以后写这里）
+docs/historical/audits/           审计记录（以后写这里）
+docs/historical/audits/只播伴奏第七轮审计-2026-12-24.md 最新一轮收口审计
 CHANGELOG.md                    版本记录
 THIRD_PARTY_NOTICES.md          第三方许可证
 docs/TODO.md                    长期优化方向

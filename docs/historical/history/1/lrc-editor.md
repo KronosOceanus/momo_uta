@@ -168,5 +168,5 @@ http/routes.py          /api/lrc 与 /api/wave
 · 行内拖动排序、歌单内拖动排序
 · 版本历史（只有一份 .bak）
 · 打点补偿（系统音频延迟 100–200ms）
-见 [`../TODO.md`](../TODO.md)
+见 [`../TODO.md`](../../../TODO.md)
 ```
