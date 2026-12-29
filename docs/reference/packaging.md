@@ -77,7 +77,7 @@ make check-release
 MOMO_RELEASE_MATRIX=arm64:full make check-release
 ```
 
-当前本地 `dist/` 为本地构建的 **v1.7.5（未发布）** 两架构 full 产物（重写后 main 重建；`VERSIONS.txt` 记录构建时 HEAD；app + DMG，无 ZIP）。检查本地用 `MOMO_RELEASE_MATRIX='arm64:full;x86_64:full' MOMO_PACKAGE_FORMAT=dmg make check-release`；重新构建前先按当前版本运行 `make clean-dist`。最新已发布版本仍为 v1.7.4（CI 构建）；本地 1.7.5 仅作验证/本地使用，哈希与 Release 不同。
+当前本地 `dist/` 为本地构建的 **v1.7.5** 两架构 full 产物（重写后 main 重建；`VERSIONS.txt` 记录构建时 HEAD `eeccbb9`；app + DMG，无 ZIP）。检查本地用 `MOMO_RELEASE_MATRIX='arm64:full;x86_64:full' MOMO_PACKAGE_FORMAT=dmg make check-release`；重新构建前先按当前版本运行 `make clean-dist`。v1.7.5 Release 两架构为 CI 构建，与本地哈希不同；本地 1.7.5 仅作验证/本地使用，Release 以 CI 产物为准。
 
 x86_64 构建必须使用 x86_64 Python、PyInstaller 和 Swift helper；
 只改 `target_arch` 不会把 arm64 扩展模块变成 x86_64。
@@ -187,7 +187,7 @@ arm64 与 x86_64 full 使用同一 App 显示名，分别放在 `dist/<arch>/ful
 
 `.github/workflows/release.yml` 在推送 `v*` tag 时自动构建：
 
-> **v1.7.4 已发布**（2026-12-25 21:18 北京时间；**首次完整 CI 自动发布成功**：test、arm64/x86_64 真实 Demucs、guard 与 `action-gh-release@v3` 全部通过；维护版本，无功能变更）；`v1.7.3`、`v1.7.2`、`v1.7.1`、`v1.7.0` 与 `v1.6.30` 已发布资产作为历史版本保留，不重建、不移动 tag。资产哈希、CI 过程与验证边界见[桃歌 v1.7.4 发布记录](../release/桃歌1.7.4发布记录-2026-12-25.md)。
+> **v1.7.5 已发布**（2026-12-29 20:59 北京时间；**合规整改版**：公开历史清理 Uta-Net 数据、`mutagen`→`tinytag`、JMdict/Aozora/NDL 与第三方许可通知；完整 CI 自动发布成功）；`v1.7.4` 及更早资产作为历史版本保留，不删除；2026-12-29 历史重写后旧 commit/tag 对象 hash 失效，见[发布记录索引](../release/README.md)。资产哈希、CI 过程与验证边界见[桃歌 v1.7.5 发布记录](../release/桃歌1.7.5发布记录-2026-12-29.md)。
 
 ```text
 arm64 full 与 x86_64 full（两个并行 job）
@@ -376,7 +376,7 @@ dist/VERSIONS.txt
 
 `VERSIONS.txt` 只在下一次 DMG 构建时重写；`clean-dist` 会清理旧 thin app / ZIP / DMG，但不会回写旧 `VERSIONS.txt`。每次重新构建后需核对 `VERSIONS.txt` 与本地产物一致（`make check-release` 在 DMG 模式会校验对应条目）。
 
-注意：`VERSIONS.txt` 描述本机 `dist/` 产物。v1.7.4 Release 两架构均来自 CI 构建，与本地 arm64 构建哈希不同；v1.7.3 / v1.7.2 Release 两架构来自本机干净 tag 构建，哈希与当时本地 `VERSIONS.txt` 一致；v1.7.1 Release 的 arm64 / x86_64 DMG 来自 CI 构建，哈希与本地不同；v1.7.0 时本地 x86_64 与 Release 也不同。历史差异见各发布记录。
+注意：`VERSIONS.txt` 描述本机 `dist/` 产物。v1.7.5 / v1.7.4 Release 两架构均来自 CI 构建，与本地构建哈希不同；v1.7.3 / v1.7.2 Release 两架构来自本机干净 tag 构建，哈希与当时本地 `VERSIONS.txt` 一致；v1.7.1 Release 的 arm64 / x86_64 DMG 来自 CI 构建；v1.7.0 时本地 x86_64 与 Release 也不同。历史差异见各发布记录。
 
 主要占用：
 
@@ -559,7 +559,7 @@ Dock 重新显示
 3. 历史 thin 包仍可能保留在旧 release；当前不再构建或发布
 4. 尚未做 universal2
 5. 尚未做正式首启迁移
-6. v1.7.5（未发布）本地重建已验证：mutagen→tinytag、许可/数据通知、check-release、hdiutil verify、两架构导入门禁；v1.7.4 已验证完整 CI 自动发布；v1.6.x–v1.7.4 旧 Release 资产未重建/未删除，其许可缺口见 `THIRD_PARTY_NOTICES.md`。仍待验收 macOS 12、Intel 真机/Rosetta、Gatekeeper、Developer ID/公证与 Windows
+6. v1.7.5 已通过完整 CI 自动发布（mutagen→tinytag、许可/数据通知、两架构真实 Demucs、check-release、guard、action v3）；本地重建亦通过 check-release / hdiutil verify / 导入门禁；v1.6.x–v1.7.4 旧 Release 资产未重建/未删除，其许可缺口见 `THIRD_PARTY_NOTICES.md`。仍待验收 macOS 12、Intel 真机/Rosetta、Gatekeeper、Developer ID/公证与 Windows
 ```
 
 ## 13. 相关

@@ -305,7 +305,7 @@ make clean-dist 清旧版本包，保留当前版本 app、dist/native 和 dist/
 4. macOS 发行包内置 demucs；发布 workflow 在缓存命中或冷缓存 best-effort seed 成功后运行真实模型烟测，seed 失败时跳过且不阻塞普通构建。
 5. 打包尚未纳入 Makefile 默认测试链。
 6. 整页热重载和重复应用挂载不支持。
-7. v1.7.4 首次完整 CI 自动发布成功：test、arm64/x86_64 真实 Demucs、`check-release`、guard 与 `action-gh-release@v3` 全部通过；v1.7.3 已验证本地干净 tag 构建与导入门禁；ZIP 已停止构建。macOS 12、Intel 真机、Gatekeeper/公证与 Windows 仍需真实环境验收。
+7. v1.7.5 合规整改版已通过完整 CI 自动发布：test、arm64/x86_64 真实 Demucs、`check-release`（含许可/数据通知）、guard 与 `action-gh-release@v3`；v1.7.4 首次验证完整自动发布；ZIP 已停止构建。macOS 12、Intel 真机、Gatekeeper/公证与 Windows 仍需真实环境验收。
 ```
 
 ## 12. 相关
