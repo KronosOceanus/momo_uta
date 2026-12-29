@@ -77,7 +77,7 @@ make check-release
 MOMO_RELEASE_MATRIX=arm64:full make check-release
 ```
 
-当前本地 `dist/` 为本地构建的 **v1.7.5（未发布）** 两架构 full 产物（重写后 main `a8edc85` 重建；app + DMG + `VERSIONS.txt`，无 ZIP）。检查本地用 `MOMO_RELEASE_MATRIX='arm64:full;x86_64:full' MOMO_PACKAGE_FORMAT=dmg make check-release`；重新构建前先按当前版本运行 `make clean-dist`。最新已发布版本仍为 v1.7.4（CI 构建）；本地 1.7.5 仅作验证/本地使用，哈希与 Release 不同。
+当前本地 `dist/` 为本地构建的 **v1.7.5（未发布）** 两架构 full 产物（重写后 main 重建；`VERSIONS.txt` 记录构建时 HEAD；app + DMG，无 ZIP）。检查本地用 `MOMO_RELEASE_MATRIX='arm64:full;x86_64:full' MOMO_PACKAGE_FORMAT=dmg make check-release`；重新构建前先按当前版本运行 `make clean-dist`。最新已发布版本仍为 v1.7.4（CI 构建）；本地 1.7.5 仅作验证/本地使用，哈希与 Release 不同。
 
 x86_64 构建必须使用 x86_64 Python、PyInstaller 和 Swift helper；
 只改 `target_arch` 不会把 arm64 扩展模块变成 x86_64。
