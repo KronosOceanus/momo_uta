@@ -7,6 +7,7 @@
 ### 版权与数据来源
 
 - `eval/gold/lyrics*.jsonl`（Uta-Net 歌词）与 `tools/fetch/fetch_jpop.py` 退出公开仓库与历史，仅保留在本机原路径并加入 `.gitignore`；新增数据来源回归测试。
+- 公开历史经 `git filter-repo` 重写并强推（52 个 tag 指向新 commit；旧 commit hash 失效）；Release 资产/下载量保留；详见 `docs/release/README.md` 与 `docs/historical/features/版权与许可整改-2026-12-29.md`。
 - JMdict 派生表（EDRDG，CC BY-SA 4.0）补充署名、修改说明与许可全文；Aozora 评测数据补充来源/许可说明；NDL 读音统计补充来源说明。
 - 文档树调整：方案/实施记录迁入 `docs/historical/features/`，审计迁入 `docs/historical/audits/`。
 

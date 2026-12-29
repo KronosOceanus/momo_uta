@@ -77,7 +77,7 @@ make check-release
 MOMO_RELEASE_MATRIX=arm64:full make check-release
 ```
 
-当前本地 `dist/` 为本地构建的 v1.7.4 两架构 full 产物（arm64 12-25 从 tag `3701f5f`；x86_64 12-28 从 main `c62203c` 用 `.venv-x86-311` 交叉构建；app + DMG + `VERSIONS.txt`，无 ZIP）。检查本地用 `MOMO_RELEASE_MATRIX='arm64:full;x86_64:full' MOMO_PACKAGE_FORMAT=dmg make check-release`；重新构建前先按当前版本运行 `make clean-dist`。v1.7.4 Release 两架构均为 CI 构建，本地两架构仅作独立验证/本地使用，哈希与 CI 不同，Release 以 CI 产物为准。
+当前本地 `dist/` 为本地构建的 **v1.7.5（未发布）** 两架构 full 产物（重写后 main `a8edc85` 重建；app + DMG + `VERSIONS.txt`，无 ZIP）。检查本地用 `MOMO_RELEASE_MATRIX='arm64:full;x86_64:full' MOMO_PACKAGE_FORMAT=dmg make check-release`；重新构建前先按当前版本运行 `make clean-dist`。最新已发布版本仍为 v1.7.4（CI 构建）；本地 1.7.5 仅作验证/本地使用，哈希与 Release 不同。
 
 x86_64 构建必须使用 x86_64 Python、PyInstaller 和 Swift helper；
 只改 `target_arch` 不会把 arm64 扩展模块变成 x86_64。
@@ -239,6 +239,8 @@ Release 正文由 `scripts/release_notes.py` 从 `CHANGELOG.md` 提取当前版�
 这种 post-release 文档提交不会移动或重打既有 tag，因此检出 tag 得到的是发布时快照，
 不保证包含后补的 `docs/release/` 发布记录。若某版本要求 tag 快照内也可追溯完整验收记录，
 则必须在创建 tag 前提交该记录及 README/TODO 更新。
+
+2026-12-29 的版权/许可整改额外做了一次全历史重写（移除 Uta-Net 歌词与抓取工具）：52 个 tag 的 commit 指向全部改变，旧发布记录中的 commit/tag 对象 hash 与 `VERSIONS` commit 字段不再解析；tag 名、Release 资产、下载量与发布时间保持不变。说明见 [发布记录索引](../release/README.md) 与 [版权与许可整改记录](../historical/features/版权与许可整改-2026-12-29.md)。
 
 ```bash
 git tag <version>
@@ -557,7 +559,7 @@ Dock 重新显示
 3. 历史 thin 包仍可能保留在旧 release；当前不再构建或发布
 4. 尚未做 universal2
 5. 尚未做正式首启迁移
-6. v1.7.4 已验证完整 CI 自动发布：两架构真实 Demucs、check-release、guard、action-gh-release@v3；v1.7.3 已验证本地两架构 app/DMG、check-release、hdiutil verify 与导入门禁；ZIP 已停止构建。仍待验收 macOS 12、Intel 真机/Rosetta、Gatekeeper、Developer ID/公证与 Windows
+6. v1.7.5（未发布）本地重建已验证：mutagen→tinytag、许可/数据通知、check-release、hdiutil verify、两架构导入门禁；v1.7.4 已验证完整 CI 自动发布；v1.6.x–v1.7.4 旧 Release 资产未重建/未删除，其许可缺口见 `THIRD_PARTY_NOTICES.md`。仍待验收 macOS 12、Intel 真机/Rosetta、Gatekeeper、Developer ID/公证与 Windows
 ```
 
 ## 13. 相关
