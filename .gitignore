@@ -14,6 +14,7 @@ data/sources/
 # 运行时表随仓库提供；语料只提交档位统计
 data/corpus/*
 !data/corpus/ndl_reading_stats.json
+!data/corpus/NOTICE.md
 data/cache/
 data/tmp/
 data/vocals/
